@@ -1,0 +1,8 @@
+{
+  "name": "CIV-BIO 文明生命发育沙盘",
+  "description": "基于第一性原理物质 DNA、需求竞标代偿、文明双极激素、大氧化熵债与历史变构酶的动态像素生态沙盘推演模型。",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
