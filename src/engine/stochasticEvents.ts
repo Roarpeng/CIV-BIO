@@ -37,8 +37,10 @@ interface EventTemplate {
 
 export interface RollContext {
   epoch: EpochNumber;
-  glassActive: boolean;
-  rubberActive: boolean;
+  /** 0..1 continuous physical stress from opaque/scarce optical & vessel channels */
+  opticsOpacityStress: number;
+  /** 0..1 continuous physical stress from inelastic/high-rigidity sealing & mobility channels */
+  sealRigidityStress: number;
   maxGapDemand: DemandKey;
   crafts: Record<CraftKey, number>;
   body: Record<BodyKey, number>;
@@ -113,7 +115,7 @@ const EVENT_POOL: EventTemplate[] = [
     maxEpoch: 3,
     summary: '无透明器皿的盲试炼金意外烧结出耐压复合釉料，强行加速了化工与合成材料发育。',
     impactTag: '化工 +13 · 冶金 +8 · 实证 +7',
-    weight: (ctx) => (!ctx.glassActive ? 2.6 : 0.4),
+    weight: (ctx) => 0.4 + ctx.opticsOpacityStress * 2.2,
     apply: (ctx) => {
       ctx.crafts.chemistry = clamp(ctx.crafts.chemistry + 13);
       ctx.crafts.metallurgy = clamp(ctx.crafts.metallurgy + 8);
@@ -129,7 +131,7 @@ const EVENT_POOL: EventTemplate[] = [
     maxEpoch: 4,
     summary: '垄断稀缺观测权与账本的祭司官僚集团发动宫廷政变，将技术验证权彻底关入黑箱。',
     impactTag: '异化债 +13 · 平权 -11 · 秩序 +9',
-    weight: (ctx) => (!ctx.glassActive || ctx.hormones.ser < 48 ? 2.2 : 0.6),
+    weight: (ctx) => (ctx.opticsOpacityStress > 0.45 || ctx.hormones.ser < 48 ? 2.2 : 0.6),
     apply: (ctx) => {
       ctx.debts.ali = clamp(ctx.debts.ali + 13);
       ctx.hormones.ser = clamp(ctx.hormones.ser - 11);
@@ -145,7 +147,7 @@ const EVENT_POOL: EventTemplate[] = [
     maxEpoch: 4,
     summary: '缺乏柔性缓冲迫使社会全面采用齿轮时刻表管理人力，精度飙升但人与人彻底原子化。',
     impactTag: '精密 +9 · 秩序 +10 · 共情 -9',
-    weight: (ctx) => (!ctx.rubberActive ? 2.8 : 0.5),
+    weight: (ctx) => 0.5 + ctx.sealRigidityStress * 2.3,
     apply: (ctx) => {
       ctx.body.precision = clamp(ctx.body.precision + 9);
       ctx.hormones.cor = clamp(ctx.hormones.cor + 10);
@@ -311,7 +313,7 @@ interface StructureTemplate {
   persistNote: string;
   weight: (ctx: RollContext) => number;
   applyImmediate: (ctx: RollContext) => void;
-  applyPersist: (ctx: Omit<RollContext, 'epoch' | 'glassActive' | 'rubberActive' | 'maxGapDemand'>) => void;
+  applyPersist: (ctx: Omit<RollContext, 'epoch' | 'opticsOpacityStress' | 'sealRigidityStress' | 'maxGapDemand'>) => void;
 }
 
 const EMERGENT_STRUCTURE_POOL: StructureTemplate[] = [
@@ -326,7 +328,7 @@ const EMERGENT_STRUCTURE_POOL: StructureTemplate[] = [
     summary: '工匠群体在无玻璃条件下自发筑起巨型青铜暗箱廊道，以针孔投影和抛物面镜重构观测权。',
     impactTag: '传感 +10 · 秩序 +6 · 异化 +5',
     persistNote: '后续纪元持续提升传感精度，但微幅推高观测垄断异化。',
-    weight: (ctx) => (!ctx.glassActive ? 3.2 : ctx.maxGapDemand === 'optics' ? 1.8 : 0.4),
+    weight: (ctx) => (ctx.opticsOpacityStress > 0.45 ? 3.0 : ctx.maxGapDemand === 'optics' ? 1.8 : 0.4),
     applyImmediate: (ctx) => {
       ctx.crafts.sensing = clamp(ctx.crafts.sensing + 10);
       ctx.hormones.cor = clamp(ctx.hormones.cor + 6);
@@ -348,7 +350,7 @@ const EMERGENT_STRUCTURE_POOL: StructureTemplate[] = [
     summary: '城市群沿河谷建起巨型青铜号角与地下共鸣腔，将声波频谱化作全境信息总线。',
     impactTag: '传感 +9 · 编码 +8 · 实证 +7',
     persistNote: '后续纪元持续滋养编码与实证直觉。',
-    weight: (ctx) => (!ctx.glassActive || ctx.maxGapDemand === 'info' ? 2.5 : 0.7),
+    weight: (ctx) => (ctx.opticsOpacityStress > 0.45 || ctx.maxGapDemand === 'info' ? 2.5 : 0.7),
     applyImmediate: (ctx) => {
       ctx.crafts.sensing = clamp(ctx.crafts.sensing + 9);
       ctx.crafts.coding = clamp(ctx.crafts.coding + 8);
@@ -370,7 +372,7 @@ const EMERGENT_STRUCTURE_POOL: StructureTemplate[] = [
     summary: '避开刚性轮轨桎梏，聚落间培育出互惠共生的地下菌丝传感与营养物流网络。',
     impactTag: '通达 +9 · 共情 +8 · 生态债 -7',
     persistNote: '后续纪元持续缓解生态熵债并温和维持社会共情。',
-    weight: (ctx) => (!ctx.rubberActive || ctx.maxGapDemand === 'mobility' ? 2.6 : 0.9),
+    weight: (ctx) => (ctx.sealRigidityStress > 0.45 || ctx.maxGapDemand === 'mobility' ? 2.6 : 0.9),
     applyImmediate: (ctx) => {
       ctx.body.reach = clamp(ctx.body.reach + 9);
       ctx.hormones.oxy = clamp(ctx.hormones.oxy + 8);
@@ -392,7 +394,7 @@ const EMERGENT_STRUCTURE_POOL: StructureTemplate[] = [
     summary: '全城政务被编入巨型青铜差分齿轮阵列，效率暴增却令个体彻底沦为时刻表刻痕。',
     impactTag: '编码 +11 · 精密 +8 · 共情 -8',
     persistNote: '后续纪元持续拉高精密与秩序，但蚕食共情。',
-    weight: (ctx) => (!ctx.rubberActive || ctx.hormones.cor > 62 ? 2.8 : 0.7),
+    weight: (ctx) => (ctx.sealRigidityStress > 0.45 || ctx.hormones.cor > 62 ? 2.8 : 0.7),
     applyImmediate: (ctx) => {
       ctx.crafts.coding = clamp(ctx.crafts.coding + 11);
       ctx.body.precision = clamp(ctx.body.precision + 8);
@@ -459,7 +461,7 @@ const EMERGENT_STRUCTURE_POOL: StructureTemplate[] = [
     summary: '用活性韧带与甲壳膜取代橡胶密封圈，诞生了令人敬畏又战栗的半生物机械工艺流派。',
     impactTag: '精密 +9 · 异化债 +10 · 敬畏 -6',
     persistNote: '后续纪元持续提升精密，但加深伦理异化债。',
-    weight: (ctx) => (!ctx.rubberActive || ctx.maxGapDemand === 'seal' ? 2.4 : 0.5),
+    weight: (ctx) => (ctx.sealRigidityStress > 0.45 || ctx.maxGapDemand === 'seal' ? 2.4 : 0.5),
     applyImmediate: (ctx) => {
       ctx.body.precision = clamp(ctx.body.precision + 9);
       ctx.debts.ali = clamp(ctx.debts.ali + 10);

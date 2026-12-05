@@ -1,7 +1,9 @@
 import {
   BASE_GENES,
   CRAFT_META,
+  DEBT_DEMAND_WEIGHTS,
   DEBT_META,
+  DEMAND_CRAFT_COUPLING,
   DEMAND_META,
   ENZYME_META,
   EPOCH_META,
@@ -64,8 +66,18 @@ const BODY_KEYS: BodyKey[] = ['metabolism', 'precision', 'reach', 'cognition', '
 const HORMONE_KEYS: HormoneKey[] = ['dop', 'oxy', 'cor', 'adr', 'ser', 'mel'];
 const DEBT_KEYS: DebtKey[] = ['eco', 'ali', 'cog', 'vio'];
 
-const CROWDING_GAMMA = 2.5;
-const HORMONE_REGRESSION_ALPHA = 0.7;
+export const ENGINE_CONSTANTS = {
+  CROWDING_GAMMA: 2.5,
+  HORMONE_REGRESSION_ALPHA: 0.65,
+  CRAFT_BASE_GAIN: 28,
+  CRAFT_GAP_SLOPE: 1.25,
+  DEBT_PERSISTENCE: 0.72,
+  DEBT_EMIT_GAIN: 66,
+  DEBT_CONSUME_GAIN: 46,
+  HEALTHY_HORMONE_MIN: 35,
+  HEALTHY_HORMONE_MAX: 75,
+  OXIDATION_THRESHOLD: 80,
+} as const;
 
 function clamp(v: number, min = 0, max = 100): number {
   return Math.max(min, Math.min(max, v));
@@ -76,7 +88,32 @@ function round1(v: number): number {
 }
 
 /**
- * 物理硬上限惩罚 λ_ceil(i, k) — 规格书第 5 章 Step 2
+ * 平滑渐近饱和函数（激素域）：
+ * 在 [25, 75] 内保持精确线性响应，超出后按双曲正切 tanh 渐近压缩至 (3, 97)，
+ * 彻底避免线性硬截断把极端场景全部拍扁到 0 或 100 而丧失区分度。
+ */
+export function softHormone(raw: number): number {
+  if (raw > 75) {
+    return round1(75 + 22 * Math.tanh((raw - 75) / 26));
+  }
+  if (raw < 25) {
+    return round1(25 - 22 * Math.tanh((25 - raw) / 26));
+  }
+  return round1(raw);
+}
+
+/**
+ * 平滑渐近饱和函数（熵债域）：
+ * 0..72 保持线性透明积累，超过 72 后平滑渐近压缩至 98，保留 80 大氧化线以上的精细区分度。
+ */
+export function softDebt(raw: number): number {
+  if (raw <= 0) return 0;
+  if (raw <= 72) return round1(raw);
+  return round1(72 + 26 * Math.tanh((raw - 72) / 30));
+}
+
+/**
+ * 物理硬上限惩罚 λ_ceil(i, k) — 仅由物理标签 hard_ceilings 决定
  */
 function getHardCeilingPenalty(gene: GeneNode, demand: DemandKey, epoch: EpochNumber): number {
   const tags = gene.hard_ceilings;
@@ -100,14 +137,43 @@ function getHardCeilingPenalty(gene: GeneNode, demand: DemandKey, epoch: EpochNu
   if (epoch >= 4 && tags.includes('FLAMMABLE') && demand === 'info') {
     penalty = Math.max(penalty, 0.7);
   }
-  if (epoch >= 3 && tags.includes('NO_ELASTIC') && demand === 'seal') {
-    penalty = Math.max(penalty, 0.35);
+  if (epoch >= 2 && tags.includes('NO_ELASTIC') && demand === 'seal') {
+    penalty = Math.max(penalty, epoch >= 3 ? 0.38 : 0.24);
   }
   return penalty;
 }
 
 /**
- * 7 类文明表型诊断（严格对齐规格书第 4.3 节）
+ * 统一病理告警检测（严格使用 35 / 75 健康窗）
+ */
+function collectPathologies(hormones: Record<HormoneKey, number>): PathologyWarning[] {
+  const warnings: PathologyWarning[] = [];
+  for (const key of HORMONE_KEYS) {
+    const val = hormones[key];
+    const meta = HORMONE_META[key];
+    if (val < ENGINE_CONSTANTS.HEALTHY_HORMONE_MIN) {
+      warnings.push({
+        hormone: key,
+        state: 'low',
+        value: val,
+        label: `${meta.label}缺乏 · ${meta.lowLabel}`,
+        description: meta.lowDesc,
+      });
+    } else if (val > ENGINE_CONSTANTS.HEALTHY_HORMONE_MAX) {
+      warnings.push({
+        hormone: key,
+        state: 'high',
+        value: val,
+        label: `${meta.label}亢进 · ${meta.highLabel}`,
+        description: meta.highDesc,
+      });
+    }
+  }
+  return warnings;
+}
+
+/**
+ * 7 类文明表型诊断（健康标准与病理告警完全统一为 35–75）
  */
 export function diagnosePhenotype(
   body: Record<BodyKey, number>,
@@ -140,7 +206,7 @@ export function diagnosePhenotype(
   // 4. 铁幕和平活化石（高存续僵化体：P_sur≥44%, H_cor≥75, H_adr≤35）
   if (
     (trilemma.sur >= 44 && hormones.cor >= 75 && hormones.adr <= 35) ||
-    (triggeredEnzymesCumulative.has('iron_unifier') && hormones.cor >= 80 && hormones.adr <= 35)
+    (triggeredEnzymesCumulative.has('iron_unifier') && hormones.cor >= 76 && hormones.adr <= 35)
   ) {
     return { id: 'iron_fossil', ...PHENOTYPE_META.iron_fossil };
   }
@@ -155,10 +221,12 @@ export function diagnosePhenotype(
     return { id: 'fragile_greenhouse', ...PHENOTYPE_META.fragile_greenhouse };
   }
 
-  // 7. 有氧跃迁共生体（健康演进稳态：三难 26% ~ 40% + 无失控熵债 + 无严重双极病理失控）
-  const extremePathologyCount = HORMONE_KEYS.filter(
-    (k) => hormones[k] >= 84 || hormones[k] <= 26,
-  ).length;
+  // 7. 有氧跃迁共生体：与 collectPathologies 完全统一——六大激素全部严格位于 [35, 75]
+  const hasAnyHormonePathology = HORMONE_KEYS.some(
+    (k) =>
+      hormones[k] < ENGINE_CONSTANTS.HEALTHY_HORMONE_MIN ||
+      hormones[k] > ENGINE_CONSTANTS.HEALTHY_HORMONE_MAX,
+  );
   if (
     trilemma.sur >= 26 &&
     trilemma.sur <= 40 &&
@@ -167,38 +235,12 @@ export function diagnosePhenotype(
     trilemma.sym >= 26 &&
     trilemma.sym <= 40 &&
     maxDebt < 72 &&
-    extremePathologyCount === 0
+    !hasAnyHormonePathology
   ) {
     return { id: 'aerobic_symbiosis', ...PHENOTYPE_META.aerobic_symbiosis };
   }
 
   return { id: 'evolving_transition', ...PHENOTYPE_META.evolving_transition };
-}
-
-function collectPathologies(hormones: Record<HormoneKey, number>): PathologyWarning[] {
-  const warnings: PathologyWarning[] = [];
-  for (const key of HORMONE_KEYS) {
-    const val = hormones[key];
-    const meta = HORMONE_META[key];
-    if (val < 35) {
-      warnings.push({
-        hormone: key,
-        state: 'low',
-        value: val,
-        label: `${meta.label}缺乏 · ${meta.lowLabel}`,
-        description: meta.lowDesc,
-      });
-    } else if (val > 75) {
-      warnings.push({
-        hormone: key,
-        state: 'high',
-        value: val,
-        label: `${meta.label}亢进 · ${meta.highLabel}`,
-        description: meta.highDesc,
-      });
-    }
-  }
-  return warnings;
 }
 
 function computeTrilemma(
@@ -220,6 +262,21 @@ function computeTrilemma(
   return { sur, exp, sym };
 }
 
+interface CarryoverState {
+  /** 铁幕表观封存剩余纪元（有限衰减惯性，不再永久不可逆锁死） */
+  ironCurtainEpochs: number;
+  /** 极高攻防比毁灭武器封存剩余纪元（销锋镝效应，有限衰减） */
+  extremeWeaponSealEpochs: number;
+  /** 铁幕秩序体制惯性剩余纪元（随时间衰减，可被后续扰动或变构酶撬动） */
+  ironPeaceHoldEpochs: number;
+  /** 纯化清洗神权体制惯性剩余纪元 */
+  theocracyHoldEpochs: number;
+  /** 铁腕捕食夺舍暴政惯性剩余纪元 */
+  usurperHoldEpochs: number;
+  /** 已演化出“有氧呼吸解毒适应”的熵债类别 */
+  aerobicDetoxDebts: Set<DebtKey>;
+}
+
 function applyEnzymeTransform(
   enzymeId: EnzymeId,
   manual: boolean,
@@ -228,23 +285,19 @@ function applyEnzymeTransform(
   hormones: Record<HormoneKey, number>,
   debts: Record<DebtKey, number>,
   maxGapDemand: DemandKey,
-  carryover: {
-    ironCurtainNext: boolean;
-    sealedAbsWeapon: boolean;
-    theocracyHoldEpochs: number;
-    usurperHoldEpochs: number;
-  },
+  carryover: CarryoverState,
 ): EnzymeEvent {
   const meta = ENZYME_META[enzymeId];
 
   if (enzymeId === 'iron_unifier') {
-    hormones.adr = clamp(Math.min(hormones.adr - 42, 32));
-    hormones.cor = clamp(Math.max(hormones.cor + 24, 88));
-    hormones.mel = clamp(hormones.mel + 24);
-    hormones.ser = clamp(hormones.ser - 16);
-    debts.vio = clamp(debts.vio - 35);
-    carryover.ironCurtainNext = true;
-    carryover.sealedAbsWeapon = true;
+    hormones.adr = softHormone(Math.min(hormones.adr - 42, 30));
+    hormones.cor = softHormone(Math.max(hormones.cor + 28, 90));
+    hormones.mel = softHormone(hormones.mel + 22);
+    hormones.ser = softHormone(hormones.ser - 16);
+    debts.vio = round1(clamp(debts.vio - 35));
+    carryover.ironCurtainEpochs = Math.max(carryover.ironCurtainEpochs, 2);
+    carryover.extremeWeaponSealEpochs = Math.max(carryover.extremeWeaponSealEpochs, 4);
+    carryover.ironPeaceHoldEpochs = Math.max(carryover.ironPeaceHoldEpochs, 4);
     return {
       enzymeId,
       name: meta.name,
@@ -252,17 +305,17 @@ function applyEnzymeTransform(
       polarityShift: meta.polarity,
       manual,
       summary: '社会止血渴求达到极值，暴力被收归唯一中枢并实施销锋镝、统度量与严法秩序。',
-      epigeneticAftermath: '永久封存毁灭武器基因，并在后续纪元强制沉默民间武装与高自由去中心化传播基因。',
+      epigeneticAftermath: '对高攻防比毁灭武器实施多纪元表观封存，并在未来 2 纪元沉默高扩散武装与去中心化传播基因。',
     };
   }
 
   if (enzymeId === 'predator_usurper') {
-    hormones.ser = clamp(hormones.ser - 45);
-    hormones.oxy = clamp(hormones.oxy - 35);
-    hormones.adr = clamp(Math.max(hormones.adr + 40, 76));
-    hormones.cor = clamp(Math.max(hormones.cor + 32, 48));
-    debts.vio = clamp(debts.vio + 28);
-    carryover.usurperHoldEpochs = 2;
+    hormones.ser = softHormone(hormones.ser - 45);
+    hormones.oxy = softHormone(hormones.oxy - 35);
+    hormones.adr = softHormone(Math.max(hormones.adr + 40, 78));
+    hormones.cor = softHormone(Math.max(hormones.cor + 30, 50));
+    debts.vio = softDebt(debts.vio + 28);
+    carryover.usurperHoldEpochs = Math.max(carryover.usurperHoldEpochs, 2);
     return {
       enzymeId,
       name: meta.name,
@@ -275,13 +328,13 @@ function applyEnzymeTransform(
   }
 
   if (enzymeId === 'purification_purge') {
-    hormones.oxy = 20;
-    hormones.dop = clamp(Math.min(hormones.dop - 35, 38));
-    hormones.cor = clamp(Math.max(hormones.cor + 35, 74));
-    hormones.ser = clamp(hormones.ser - 22);
-    debts.vio = clamp(debts.vio + 30);
-    body.cognition = clamp(body.cognition * 0.75);
-    carryover.theocracyHoldEpochs = 2;
+    hormones.oxy = round1(20);
+    hormones.dop = softHormone(Math.min(hormones.dop - 35, 36));
+    hormones.cor = softHormone(Math.max(hormones.cor + 35, 76));
+    hormones.ser = softHormone(hormones.ser - 22);
+    debts.vio = softDebt(debts.vio + 30);
+    body.cognition = round1(clamp(body.cognition * 0.75));
+    carryover.theocracyHoldEpochs = Math.max(carryover.theocracyHoldEpochs, 2);
     return {
       enzymeId,
       name: meta.name,
@@ -295,10 +348,10 @@ function applyEnzymeTransform(
 
   // enlightenment_breaker
   const affinityCraft = DEMAND_META[maxGapDemand].craftAffinity;
-  crafts[affinityCraft] = clamp(crafts[affinityCraft] + 25);
-  hormones.ser = clamp(hormones.ser + 15);
-  hormones.dop = clamp(hormones.dop + 8);
-  debts.cog = clamp(debts.cog + 15);
+  crafts[affinityCraft] = round1(clamp(crafts[affinityCraft] + 25));
+  hormones.ser = softHormone(hormones.ser + 15);
+  hormones.dop = softHormone(hormones.dop + 8);
+  debts.cog = softDebt(debts.cog + 15);
   return {
     enzymeId,
     name: meta.name,
@@ -311,7 +364,8 @@ function applyEnzymeTransform(
 }
 
 /**
- * CIV-BIO v1.0 核心确定性 5 纪元推演引擎
+ * CIV-BIO v2.0 第一性原理 5 纪元推演引擎
+ * 全程零基因 ID 特判：一切演化结局、表观沉默、工艺代偿与相变反转均由物质物理属性涌现算出。
  */
 export function runSimulation(config: SimulationConfig): SimulationRun {
   const maxEpoch: EpochNumber = config.maxEpoch ?? 5;
@@ -359,9 +413,10 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
     vio: 10,
   };
 
-  const carryover = {
-    ironCurtainNext: false,
-    sealedAbsWeapon: false,
+  const carryover: CarryoverState = {
+    ironCurtainEpochs: 0,
+    extremeWeaponSealEpochs: 0,
+    ironPeaceHoldEpochs: 0,
     theocracyHoldEpochs: 0,
     usurperHoldEpochs: 0,
     aerobicDetoxDebts: new Set<DebtKey>(),
@@ -380,7 +435,7 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
     const epigeneticEvents: EpigeneticEvent[] = [];
 
     // =========================================================================
-    // STEP 1: 表观遗传门控（上一纪元激素 H(t-1) 开关当前 DNA）
+    // STEP 1: 表观遗传门控（上一纪元激素 H(t-1) 与纯物理属性开关当前 DNA）
     // =========================================================================
     const methylationActive = t > 1 && hormones.cor >= 75 && hormones.ser <= 35;
     const melInhibitActive = t > 1 && hormones.mel >= 85;
@@ -427,11 +482,17 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
         continue;
       }
 
-      // 铁血整合酶表观沉默后遗症（绝对武力被永久封存；民间武装与高自由传播在次纪元及高压铁幕期受封禁）
+      // 纯物理属性铁幕表观封存：
+      // 1) 极高攻防比毁灭武器 (offense_ratio >= 0.88 且 deterrence >= 88) 受销锋镝封存
+      // 2) 铁幕期内高进攻武器 (offense_ratio >= 0.72) 与高去中心化信息/传播媒介 (concentration <= -0.5) 受刀狩/封禁
+      const isExistentialWeapon =
+        gene.social_props.offense_ratio >= 0.88 && (gene.supply.deterrence ?? 0) >= 88;
+      const isCurtainTarget =
+        gene.social_props.offense_ratio >= 0.72 || gene.social_props.concentration <= -0.5;
+
       if (
-        (carryover.sealedAbsWeapon && gene.id === 'abs_weapon') ||
-        (carryover.ironCurtainNext &&
-          (gene.id === 'gunpowder' || gene.social_props.concentration < -0.5))
+        (carryover.extremeWeaponSealEpochs > 0 && isExistentialWeapon) ||
+        (carryover.ironCurtainEpochs > 0 && isCurtainTarget)
       ) {
         ironSealedIds.push(gene.id);
         geneEvals.push({
@@ -441,10 +502,9 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
           mEpi: 0,
           reqDelta: 99,
           usage: 0,
-          reason:
-            gene.id === 'abs_weapon'
-              ? '铁血整合酶永久封存毁灭武器基因（销锋镝效应）'
-              : '铁血整合酶表观封存（刀狩/封禁效应）',
+          reason: isExistentialWeapon
+            ? `铁血整合酶封存高攻防比毁灭基因（剩余 ${carryover.extremeWeaponSealEpochs} 纪元）`
+            : `铁幕期表观封存武装与高去中心化传播基因（剩余 ${carryover.ironCurtainEpochs} 纪元）`,
         });
         continue;
       }
@@ -470,14 +530,16 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
         reasons.push('极高敬畏封锁高能/高危基因 (门槛+30)');
       }
 
-      // 基因激活（乙酰化）
-      if (
-        dopAcetylActive &&
-        (gene.id === 'polymer' ||
-          gene.id === 'silicon' ||
-          gene.id === 'antibiotics' ||
-          (gene.craft_feedback.sensing ?? 0) >= 0.45)
-      ) {
+      // 基因激活（乙酰化）— 纯属性判定：凡需工艺门槛且具备高传感/化工/编码/生能反馈的合成/前沿基因
+      const hasCraftReq = Object.keys(gene.craft_req).length > 0;
+      const isSyntheticEpistemicGene =
+        hasCraftReq &&
+        ((gene.craft_feedback.sensing ?? 0) >= 0.45 ||
+          (gene.craft_feedback.chemistry ?? 0) >= 0.55 ||
+          (gene.craft_feedback.coding ?? 0) >= 0.55 ||
+          (gene.craft_feedback.bioenergy ?? 0) >= 0.65);
+
+      if (dopAcetylActive && isSyntheticEpistemicGene) {
         const drop = round1(0.35 * (hormones.dop - 50));
         reqDelta -= drop;
         acetylatedIds.push(gene.id);
@@ -532,19 +594,25 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
         mEpi,
         reqDelta,
         usage: 0,
-        reason: reasons.length > 0 ? reasons.join('；') : isInjected ? `E${effectiveOrigin} 奇点突变注入` : undefined,
+        reason:
+          reasons.length > 0
+            ? reasons.join('；')
+            : isInjected
+              ? `E${effectiveOrigin} 奇点突变注入`
+              : undefined,
       });
     }
 
-    if ((carryover.ironCurtainNext || carryover.sealedAbsWeapon) && ironSealedIds.length > 0) {
+    if (ironSealedIds.length > 0) {
       epigeneticEvents.push({
         type: 'iron_curtain_seal',
         title: '铁幕表观封存生效',
-        detail: `受铁血整合酶后遗症影响，已强制沉默 ${ironSealedIds.length} 项武装与高自由去中心化传播基因。`,
+        detail: `受铁血整合酶后遗症影响，已按物理攻防比与去中心化特征沉默 ${ironSealedIds.length} 项基因。`,
         affectedGeneIds: ironSealedIds,
       });
     }
-    carryover.ironCurtainNext = false;
+    if (carryover.ironCurtainEpochs > 0) carryover.ironCurtainEpochs -= 1;
+    if (carryover.extremeWeaponSealEpochs > 0) carryover.extremeWeaponSealEpochs -= 1;
 
     if (methylatedIds.length > 0) {
       epigeneticEvents.push({
@@ -576,6 +644,23 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
     }
 
     const demands: DemandBidResult[] = [];
+    // 按需求通道追踪赢家材料的物理-社会特征与硬上限撞墙压强（纯第一性原理，零 ID 查表）
+    const demandSocial = {} as Record<
+      DemandKey,
+      {
+        concentration: number;
+        rigidity: number;
+        surplus: number;
+        verifiability: number;
+        offense_ratio: number;
+        inelasticShare: number;
+        opaqueShare: number;
+        firstStrikeShare: number;
+      }
+    >;
+    const demandDebtEmit = {} as Record<DemandKey, Record<DebtKey, number>>;
+    const demandDebtConsume = {} as Record<DemandKey, Record<DebtKey, number>>;
+
     let gapSum = 0;
     let maxGap: { demand: DemandKey; value: number } = { demand: 'optics', value: 0 };
 
@@ -591,12 +676,52 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
         })
         .filter((x): x is { gene: GeneNode; U: number; ceilPen: number } => x !== null && x.U > 0);
 
-      const denom = candidates.reduce((acc, c) => acc + Math.pow(c.U, CROWDING_GAMMA), 0) + 1e-6;
+      const denom =
+        candidates.reduce((acc, c) => acc + Math.pow(c.U, ENGINE_CONSTANTS.CROWDING_GAMMA), 0) +
+        1e-6;
       let weightedUtility = 0;
+
+      const dSoc = {
+        concentration: 0,
+        rigidity: 0,
+        surplus: 0,
+        verifiability: 0,
+        offense_ratio: 0,
+        inelasticShare: 0,
+        opaqueShare: 0,
+        firstStrikeShare: 0,
+      };
+      const dEmit: Record<DebtKey, number> = { eco: 0, ali: 0, cog: 0, vio: 0 };
+      const dConsume: Record<DebtKey, number> = { eco: 0, ali: 0, cog: 0, vio: 0 };
+
       const shares = candidates
         .map((c) => {
-          const w = Math.pow(c.U, CROWDING_GAMMA) / denom;
+          const w = Math.pow(c.U, ENGINE_CONSTANTS.CROWDING_GAMMA) / denom;
           weightedUtility += w * c.U;
+
+          dSoc.concentration += w * c.gene.social_props.concentration;
+          dSoc.rigidity += w * c.gene.social_props.rigidity;
+          dSoc.surplus += w * c.gene.social_props.surplus;
+          dSoc.verifiability += w * c.gene.social_props.verifiability;
+          dSoc.offense_ratio += w * c.gene.social_props.offense_ratio;
+          if (c.gene.hard_ceilings.includes('NO_ELASTIC')) dSoc.inelasticShare += w;
+          if (
+            c.gene.hard_ceilings.includes('OPAQUE') ||
+            c.gene.hard_ceilings.includes('NO_BLOW')
+          ) {
+            dSoc.opaqueShare += w;
+          }
+          // 首次打击毁灭兵器份额（纯物理属性：offense_ratio > 0.85 且该通道供给 >= 85）
+          if (c.gene.social_props.offense_ratio > 0.85 && (c.gene.supply[k] ?? 0) >= 85) {
+            const excess = (c.gene.social_props.offense_ratio - 0.85) / 0.15;
+            dSoc.firstStrikeShare += w * excess;
+          }
+
+          for (const dk of DEBT_KEYS) {
+            dEmit[dk] += w * (c.gene.debt_emission[dk] ?? 0);
+            dConsume[dk] += w * (c.gene.debt_consumer?.[dk] ?? 0);
+          }
+
           return {
             geneId: c.gene.id,
             geneName: c.gene.shortName,
@@ -607,6 +732,10 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
           };
         })
         .sort((a, b) => b.rawShare - a.rawShare);
+
+      demandSocial[k] = dSoc;
+      demandDebtEmit[k] = dEmit;
+      demandDebtConsume[k] = dConsume;
 
       const satisfied = clamp(weightedUtility * 1.15);
       const gap = Math.max(0, required - satisfied);
@@ -640,7 +769,7 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
     }
 
     // =========================================================================
-    // STEP 3: 缺口压强与底层工艺代偿肥大
+    // STEP 3: 缺口压强与底层工艺代偿肥大（纯通用需求-工艺耦合矩阵，零特判）
     // =========================================================================
     const nextCrafts: Record<CraftKey, number> = { ...crafts };
     const demandByKey = Object.fromEntries(demands.map((d) => [d.demand, d])) as Record<
@@ -650,28 +779,26 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
 
     for (const m of CRAFT_KEYS) {
       let craftGain = 0;
+
+      // 3a) 在岗材料基因的使用反馈 × 该基因面临的缺口压强
       for (const { gene } of activeGenes) {
         const fb = gene.craft_feedback[m] ?? 0;
         if (fb <= 0) continue;
         const u = usageMap[gene.id] ?? 0;
         const gBarI =
           geneWeightSum[gene.id] > 0 ? geneGapAccum[gene.id] / geneWeightSum[gene.id] : meanGap;
-        // 规格书公式: Usage(i) * feedback(i, m) * (12 + 0.45 * G_bar(i))
-        // 加权倍率映射至 5 纪元跨度，保证基准线 E4 解锁半导体，同时代偿压强可提前 1 纪元突破树脂
-        craftGain += u * fb * (28 + 1.25 * gBarI);
+        craftGain +=
+          u * fb * (ENGINE_CONSTANTS.CRAFT_BASE_GAIN + ENGINE_CONSTANTS.CRAFT_GAP_SLOPE * gBarI);
       }
 
-      // 针对性缺口重定向压强：光学/耐蚀容器高缺口直接强力肥大冶金、高压化工与过程传感（黑盒工程代偿）
-      const opticsVesselGap = Math.max(demandByKey.optics.gap, demandByKey.vessel.gap);
-      const sealGap = demandByKey.seal.gap;
-      if (m === 'sensing' && opticsVesselGap > 14) {
-        craftGain += opticsVesselGap * 0.65;
-      }
-      if (m === 'chemistry' && (opticsVesselGap > 14 || sealGap > 18)) {
-        craftGain += Math.max(opticsVesselGap, sealGap) * 0.62;
-      }
-      if (m === 'metallurgy' && (sealGap > 16 || opticsVesselGap > 14)) {
-        craftGain += Math.max(sealGap, opticsVesselGap) * 0.52;
+      // 3b) 通用需求缺口-工艺工程耦合代偿：任何需求出现 > 8 的硬缺口时，按物理工程相关性肥大对应工艺
+      for (const dk of DEMAND_KEYS) {
+        const coupling = DEMAND_CRAFT_COUPLING[dk][m] ?? 0;
+        if (coupling <= 0) continue;
+        const excessGap = Math.max(0, demandByKey[dk].gap - 8);
+        if (excessGap > 0) {
+          craftGain += excessGap * coupling;
+        }
       }
 
       nextCrafts[m] = round1(clamp(crafts[m] + craftGain));
@@ -684,12 +811,12 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
     crafts = nextCrafts;
 
     // =========================================================================
-    // STEP 4: 双轨蛋白表达（社会躯体 5 维硬件 B(t) + 六大激素 H(t)）
+    // STEP 4: 双轨蛋白表达（纯物理通道耦合：社会躯体 5 维硬件 B(t) + 六大激素 H(t)）
     // =========================================================================
     const activeTotalUsage =
       activeGenes.reduce((acc, { gene }) => acc + (usageMap[gene.id] ?? 0), 0) || 1;
 
-    // 加权社会属性
+    // 全局加权社会属性
     let wConc = 0;
     let wRig = 0;
     let wSurp = 0;
@@ -704,27 +831,79 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
       wOff += normU * gene.social_props.offense_ratio;
     }
 
-    // 无橡胶刚性放大（失去柔性缓冲层迫使全社会进入零公差轨道刚性体制）
-    const rubberActive = activeGenes.some((a) => a.gene.id === 'rubber');
-    const glassActive = activeGenes.some((a) => a.gene.id === 'glass');
-    if (t >= 2 && !rubberActive) {
-      wRig = clamp(wRig + 0.42, -1, 1);
-      wConc = clamp(wConc + 0.14, -1, 1);
-    }
-    if (!glassActive && t <= 2) {
-      // 早期天然水晶垄断观测权
-      wConc = clamp(wConc + 0.28, -1, 1);
-      wVer = clamp(wVer - 0.18, -1, 1);
-    }
+    // 关键通道物理涌现量（零基因 ID 检查！完全由各需求赢家材料的物理属性决定）：
+    // ① 机械密封/移动通道刚性：当 seal/mobility 赢家从低刚性弹性体切换为高刚性/NO_ELASTIC 材料时自然飙升
+    const mechRigidity = 0.55 * demandSocial.seal.rigidity + 0.45 * demandSocial.mobility.rigidity;
+    const sealGapPressure = Math.max(0, demandByKey.seal.gap - 10) / 55; // 0..~1
+    const inelasticStress =
+      t >= 2
+        ? clamp(
+            Math.max(0, mechRigidity) * 0.45 +
+              demandSocial.seal.inelasticShare * 0.35 +
+              sealGapPressure * 0.35,
+            0,
+            1,
+          )
+        : 0;
+    const effRig = clamp(0.45 * wRig + 0.55 * mechRigidity + 0.48 * inelasticStress, -1, 1);
 
+    // ② 光学/信息/容器认知通道垄断与透明度：当 optics/vessel 赢家切换为稀缺高集中或 OPAQUE/NO_BLOW 材料时自然恶化
+    const epistemicConc =
+      0.5 * demandSocial.optics.concentration +
+      0.3 * demandSocial.info.concentration +
+      0.2 * demandSocial.vessel.concentration;
+    const epistemicVer =
+      0.5 * demandSocial.optics.verifiability +
+      0.3 * demandSocial.info.verifiability +
+      0.2 * demandSocial.vessel.verifiability;
+    const opacityStress = clamp(
+      0.55 * demandSocial.optics.opaqueShare +
+        0.25 * demandSocial.vessel.opaqueShare +
+        Math.max(0, demandByKey.optics.gap - 12) / 70,
+      0,
+      1,
+    );
+    const effConc = clamp(0.45 * wConc + 0.55 * epistemicConc + 0.22 * opacityStress, -1, 1);
+    const effVer = clamp(0.45 * wVer + 0.55 * epistemicVer - 0.2 * opacityStress, -1, 1);
+
+    // ③ 能源/容器生存盈余与代谢缓释通道（受医药、冷链、燃料、化肥等盈余供给自然驱动）
+    const bioSurplus =
+      0.45 * demandSocial.energy.surplus +
+      0.35 * demandSocial.vessel.surplus +
+      0.2 * demandSocial.mobility.surplus;
+    const effSurp = clamp(0.45 * wSurp + 0.55 * bioSurplus, -1, 1);
+
+    // ④ 威慑/机动通道攻防收益比（任何高 offense_ratio 武器自然推高，缺失热兵器则自然回落）
+    const detOffense = demandSocial.deterrence.offense_ratio;
+    const mobOffense = demandSocial.mobility.offense_ratio;
+    const effOff = clamp(0.42 * wOff + 0.46 * detOffense + 0.12 * mobOffense, -1, 1);
+
+    // ⑤ 零压强免疫萎缩指数（纯连续物理观测量：低缺口 × 高全局盈余 × 低全局刚性 × 低全局进攻比）
+    // 无论是室温超导、上帝材料，还是用户自创的任意高盈余温和新材料，都会自动触发同一物理定律
+    const gapRelief = clamp((18 - meanGap) / 18, 0, 1);
+    const surplusScore = clamp((wSurp - 0.41) / 0.34, 0, 1);
+    const softnessScore = clamp((-0.02 - wRig) / 0.44, 0, 1);
+    const peaceScore = clamp((0.02 - wOff) / 0.42, 0, 1);
+    const abundanceAtrophyIndex =
+      gapRelief > 0.2 && surplusScore > 0.2 && (softnessScore > 0.15 || peaceScore > 0.15)
+        ? clamp(
+            gapRelief * (0.4 * surplusScore + 0.32 * softnessScore + 0.28 * peaceScore),
+            0,
+            1,
+          )
+        : 0;
+
+    // ⑥ 极端高攻防比威慑扩散冲击（纯由威慑通道中 offense_ratio > 0.85 的首次打击份额驱动）
+    const extremeOffenseShock = clamp(demandSocial.deterrence.firstStrikeShare * 2.2, 0, 1);
+
+    // 社会躯体 5 维硬件（零基因 ID 加成！）
     const body: Record<BodyKey, number> = {
       metabolism: round1(
         clamp(
-          0.45 * demandByKey.energy.satisfied +
-            0.25 * demandByKey.vessel.satisfied +
-            0.3 * crafts.bioenergy +
-            (activeGenes.some((a) => a.gene.id === 'coldchain') ? 10 : 0) +
-            (activeGenes.some((a) => a.gene.id === 'antibiotics') ? 8 : 0),
+          0.42 * demandByKey.energy.satisfied +
+            0.22 * demandByKey.vessel.satisfied +
+            0.24 * crafts.bioenergy +
+            16 * Math.max(0, effSurp),
         ),
       ),
       precision: round1(
@@ -752,159 +931,192 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
       ),
       deterrence: round1(
         clamp(
-          0.62 * demandByKey.deterrence.satisfied +
-            0.2 * crafts.chemistry +
-            0.18 * crafts.metallurgy +
-            (activeGenes.some((a) => a.gene.id === 'abs_weapon') ? 22 : 0),
+          0.58 * demandByKey.deterrence.satisfied +
+            0.15 * crafts.chemistry +
+            0.13 * crafts.metallurgy +
+            20 * Math.max(0, detOffense) +
+            18 * extremeOffenseShock -
+            54 * abundanceAtrophyIndex,
         ),
       ),
     };
 
-    // 六大激素自然回归 + 5 条物理-社会转化律
-    const reg = (prev: number) => HORMONE_REGRESSION_ALPHA * prev + (1 - HORMONE_REGRESSION_ALPHA) * 50;
+    // 六大激素自然回归 + 5 条第一性原理物理-社会转化律
+    const reg = (prev: number) =>
+      ENGINE_CONSTANTS.HORMONE_REGRESSION_ALPHA * prev +
+      (1 - ENGINE_CONSTANTS.HORMONE_REGRESSION_ALPHA) * 50;
 
-    let dop = reg(hormones.dop) + 18 * wVer + 0.08 * (crafts.sensing + crafts.electromagnetics - 60);
-    let oxy = reg(hormones.oxy) + 21 * wSurp - 22 * Math.max(0, wRig) - 18 * Math.max(0, wOff);
-    let cor = reg(hormones.cor) + 34 * wRig + 14 * Math.max(0, wConc);
-    let adr = reg(hormones.adr) + 34 * wOff + 10 * Math.max(0, -wSurp);
-    let ser = reg(hormones.ser) - 34 * wConc + 10 * wVer;
-    let mel = reg(hormones.mel) - 24 * Math.max(0, wOff) + 12 * Math.max(0, -wOff);
+    // 工艺黑盒代偿实证项：精密传感与高压化工/冶金的高强度演进会推高务实工匠多巴胺
+    const craftEmpiricism =
+      0.048 * (crafts.sensing + crafts.electromagnetics - 84) +
+      0.042 * Math.max(0, crafts.chemistry + crafts.metallurgy - 118);
 
-    // 应激副作用：高平均缺口压强 > 35 时推高焦虑秩序与粗暴扩张（规格书 Step 3）
-    if (meanGap > 35) {
-      cor += 0.25 * meanGap;
-      adr += 0.2 * meanGap;
-      oxy -= 0.14 * (meanGap - 30);
+    // 基准自然偏置修正：普通工具/常规火药并不构成病态极化，只有超出自然均衡态的物理偏斜才拉动激素偏移
+    const centeredOff = effOff - 0.24;
+    const centeredConc = effConc + 0.14;
+
+    let dop =
+      reg(hormones.dop) +
+      10 * effVer +
+      craftEmpiricism +
+      11 * inelasticStress +
+      11 * opacityStress * (t >= 2 ? 1 : 0.4);
+    let oxy =
+      reg(hormones.oxy) +
+      13 * (effSurp - 0.12) -
+      28 * Math.max(0, effRig) -
+      14 * Math.max(0, centeredOff) -
+      18 * inelasticStress;
+    let cor =
+      reg(hormones.cor) +
+      30 * effRig +
+      16 * Math.max(0, centeredConc) +
+      19 * inelasticStress;
+    let adr =
+      reg(hormones.adr) +
+      34 * centeredOff +
+      12 * Math.max(0, -effSurp);
+    let ser =
+      reg(hormones.ser) -
+      30 * centeredConc +
+      7 * effVer -
+      18 * opacityStress;
+    let mel =
+      reg(hormones.mel) -
+      22 * Math.max(0, centeredOff) +
+      14 * Math.max(0, -centeredOff) +
+      6 * Math.max(0, -effSurp);
+
+    // 应激副作用：高平均缺口压强 > 30 时推高焦虑秩序与扩张冲动
+    if (meanGap > 30) {
+      cor += 0.28 * meanGap;
+      adr += 0.22 * meanGap;
+      oxy -= 0.15 * (meanGap - 26);
     }
 
-    // 零压强免疫萎缩效应（如完美上帝材料 / 廉价室温超导带来的无限充沛无摩擦社会）
-    const hasSupercondActive = activeGenes.some((a) => a.gene.id === 'superconductor');
-    const hasCustomSurplus = activeGenes.some(
-      (a) => a.gene.category === 'custom' && a.gene.social_props.surplus >= 0.85,
-    );
-    if ((meanGap <= 18 && wSurp >= 0.48 && wRig <= 0.05) || hasSupercondActive || hasCustomSurplus) {
-      const relief = Math.max(meanGap <= 18 ? 18 - meanGap : 0, hasCustomSurplus ? 22 : hasSupercondActive ? 20 : 0);
-      cor -= relief * 1.45;
-      oxy += relief * 1.05;
-      ser += relief * 0.92;
-      mel -= relief * 0.95;
-      if (hasSupercondActive || hasCustomSurplus) {
-        adr -= 10;
-        body.deterrence = round1(clamp(body.deterrence - (hasCustomSurplus ? 26 : 18)));
-      }
+    // 零压强免疫萎缩效应（纯由 abundanceAtrophyIndex 连续驱动）
+    if (abundanceAtrophyIndex > 0.08) {
+      const relief = abundanceAtrophyIndex * 42;
+      cor -= relief * 1.48;
+      oxy += relief * 1.28;
+      ser += relief * 1.08;
+      mel -= relief * 1.32;
+      adr -= relief * 0.72;
     }
 
-    // 绝对武力低门槛扩散冲击：攻防比拉满(+1.0)令全社会陷入存亡威慑恐慌（规格书案例 5）
-    const hasAbsWeaponActive = activeGenes.some((a) => a.gene.id === 'abs_weapon');
-    if (hasAbsWeaponActive) {
-      adr += 26;
-      mel -= 24;
-      oxy -= 14;
-      body.deterrence = round1(clamp(Math.max(body.deterrence, 82)));
+    // 极端高攻防比威慑扩散冲击（纯由首次打击武器份额驱动）
+    if (extremeOffenseShock > 0.05) {
+      adr += 34 * extremeOffenseShock;
+      mel -= 26 * extremeOffenseShock;
+      oxy -= 14 * extremeOffenseShock;
     }
 
-    // 巨婴效应：物理威慑或代谢功率陡增远超前代均值时，敬畏褪黑素锐减（规格书 Step 4）
+    // 巨婴效应：物理威慑远超认知承载（或跨纪元陡增），且处于高攻防比武装体制时，敬畏褪黑素锐减
     const prevBodyMean =
-      (prevBody.metabolism + prevBody.precision + prevBody.reach + prevBody.cognition + prevBody.deterrence) / 5;
+      (prevBody.metabolism +
+        prevBody.precision +
+        prevBody.reach +
+        prevBody.cognition +
+        prevBody.deterrence) /
+      5;
+    const deterrenceOverhang = body.deterrence - body.cognition;
     if (
-      (body.deterrence - prevBodyMean > 22 || body.deterrence - body.cognition > 28) &&
-      (wOff > 0.16 || hasAbsWeaponActive)
+      ((t >= 2 && body.deterrence - prevBodyMean > 24) || deterrenceOverhang > 20) &&
+      (detOffense >= 0.78 || extremeOffenseShock > 0.2)
     ) {
       mel -= 18;
-      adr += 14;
+      adr += 16;
     }
-    if (body.metabolism - prevBodyMean > 20 && wSurp >= 0.5) {
+    if (t >= 2 && body.metabolism - prevBodyMean > 22 && wSurp >= 0.55 && abundanceAtrophyIndex > 0.12) {
       mel -= 14;
       cor -= 8;
     }
 
-    // 无橡胶黑盒刚性社会额外精密实证补偿（压榨出高智商反人格冷血蚁巢趋势）
-    if (t >= 2 && !rubberActive) {
-      dop += 10;
-      cor += 14;
-      oxy -= 14;
+    // 变构酶相变后的有限周期体制惯性（渐进衰减，而非永久硬锁死）
+    if (carryover.ironPeaceHoldEpochs > 0 && extremeOffenseShock < 0.2) {
+      const strength = carryover.ironPeaceHoldEpochs / 4; // 1.0 -> 0.75 -> 0.5 -> 0.25
+      cor = Math.max(cor, 74 + 12 * strength);
+      adr = Math.min(adr, 35 - 5 * strength);
+      mel = Math.max(mel, 58 + 6 * strength);
+      carryover.ironPeaceHoldEpochs -= 1;
     }
 
-    // 无玻璃早期黑盒传感倒逼极度务实硬核实证与适度秩序，同时早期寡头化持续压低平权血清素
-    if (!glassActive && t >= 2) {
-      dop += 10;
-      cor += 5;
-      ser -= 10;
-    }
-
-    // 铁血整合后持续维持铁幕和平锁死惯性（销锋镝后不再轻易回弹为战乱）
-    if (carryover.sealedAbsWeapon && !hasAbsWeaponActive) {
-      cor = Math.max(cor, 84);
-      adr = Math.min(adr, 32);
-      mel = Math.max(mel, 62);
-    }
-
-    // 纯化清洗神权体制惯性（避免下一纪元被超导/上帝材料瞬间洗回低秩序）
     if (carryover.theocracyHoldEpochs > 0) {
-      cor = Math.max(cor, 74);
-      dop = Math.min(dop, 40);
-      oxy = Math.min(oxy, 28);
+      const strength = carryover.theocracyHoldEpochs / 2;
+      cor = Math.max(cor, 70 + 6 * strength);
+      dop = Math.min(dop, 42 - 4 * strength);
+      oxy = Math.min(oxy, 30);
       carryover.theocracyHoldEpochs -= 1;
     }
 
-    // 铁腕捕食夺舍后的暴君扩张体制惯性（承接高硬件躯体但保持扩张暴政与低平权）
     if (carryover.usurperHoldEpochs > 0) {
-      adr = Math.max(adr, 78);
-      cor = Math.max(cor, 46);
+      const strength = carryover.usurperHoldEpochs / 2;
+      adr = Math.max(adr, 74 + 6 * strength);
+      cor = Math.max(cor, 48);
       ser = Math.min(ser, 38);
       oxy = Math.min(oxy, 42);
       carryover.usurperHoldEpochs -= 1;
     }
 
     hormones = {
-      dop: round1(clamp(dop)),
-      oxy: round1(clamp(oxy)),
-      cor: round1(clamp(cor)),
-      adr: round1(clamp(adr)),
-      ser: round1(clamp(ser)),
-      mel: round1(clamp(mel)),
+      dop: softHormone(dop),
+      oxy: softHormone(oxy),
+      cor: softHormone(cor),
+      adr: softHormone(adr),
+      ser: softHormone(ser),
+      mel: softHormone(mel),
     };
 
     // =========================================================================
-    // STEP 5: 代谢熵债累积与「大氧化危机」三选一分叉
+    // STEP 5: 代谢熵债累积（物理通道耦合 + 平滑饱和）与「大氧化危机」三选一分叉
     // =========================================================================
     const nextDebts: Record<DebtKey, number> = { ...debts };
     for (const d of DEBT_KEYS) {
-      let emit = 0;
-      let consume = 0;
+      let globalEmit = 0;
+      let globalConsume = 0;
       for (const { gene } of activeGenes) {
         const u = usageMap[gene.id] ?? 0;
-        emit += u * (gene.debt_emission[d] ?? 0);
-        consume += u * (gene.debt_consumer?.[d] ?? 0);
+        globalEmit += u * (gene.debt_emission[d] ?? 0);
+        globalConsume += u * (gene.debt_consumer?.[d] ?? 0);
       }
-      // 放大系数使极端高排放基因（煤油、绝对武力、高纯硅）在多纪元中能真实触及 80 大氧化线
+
+      // 物理通道加权排放/消费（如暴力债主要由威慑通道驱动，生态债主要由能源/移动/容器驱动）
+      let domainEmit = 0;
+      let domainConsume = 0;
+      const weights = DEBT_DEMAND_WEIGHTS[d];
+      for (const [dk, w] of Object.entries(weights) as [DemandKey, number][]) {
+        domainEmit += w * (demandDebtEmit[dk]?.[d] ?? 0);
+        domainConsume += w * (demandDebtConsume[dk]?.[d] ?? 0);
+      }
+
+      const combinedEmit = 0.42 * globalEmit + 0.58 * domainEmit;
+      const combinedConsume = 0.42 * globalConsume + 0.58 * domainConsume;
       const detoxBonus = carryover.aerobicDetoxDebts.has(d) ? 18 : 0;
-      // 绝对武力早期直接注入极强暴力反噬熵债
-      const absWeaponVioBoost =
-        d === 'vio' && activeGenes.some((a) => a.gene.id === 'abs_weapon') ? 44 : 0;
+
       const rawDebt =
-        0.75 * debts[d] + 78 * emit - 48 * consume - detoxBonus + absWeaponVioBoost;
-      nextDebts[d] = round1(clamp(rawDebt));
+        ENGINE_CONSTANTS.DEBT_PERSISTENCE * debts[d] +
+        ENGINE_CONSTANTS.DEBT_EMIT_GAIN * combinedEmit -
+        ENGINE_CONSTANTS.DEBT_CONSUME_GAIN * combinedConsume -
+        detoxBonus;
+
+      nextDebts[d] = softDebt(rawDebt);
     }
     debts = nextDebts;
 
     // =========================================================================
-    // STEP 5.5: 演化过程中的随机异构体涌现 + 历史随机扰动叠加（仅 stochastic=true）
+    // STEP 5.5: 可选随机层（仅 stochastic=true；不污染 Layer 1 确定性基线）
     // =========================================================================
     let emergentStructure: EmergentStructure | null = null;
     let stochasticEvent: StochasticEvent | null = null;
     if (rng) {
-      // 1) 先继承前期已涌现异构结构的持续演化漂移
       if (accumulatedStructures.length > 0) {
         applyPersistentStructuresDrift(accumulatedStructures, crafts, body, hormones, debts);
       }
 
-      const glassActive = activeGenes.some((a) => a.gene.id === 'glass');
-      const rubberActive = activeGenes.some((a) => a.gene.id === 'rubber');
       const rollCtx = {
         epoch: t,
-        glassActive,
-        rubberActive,
+        opticsOpacityStress: opacityStress,
+        sealRigidityStress: inelasticStress,
         maxGapDemand: maxGap.demand,
         crafts,
         body,
@@ -912,27 +1124,25 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
         debts,
       };
 
-      // 2) 演化过程中随机涌现新的异常结构
       emergentStructure = rollEpochEmergentStructure(rollCtx, rng, usedStructureIds);
       if (emergentStructure) {
         accumulatedStructures.push(emergentStructure);
       }
 
-      // 3) 叠加外部历史偶然事件
       stochasticEvent = rollEpochStochasticEvent(rollCtx, rng, usedStochasticIds);
     }
 
     const oxidationEvents: GreatOxidationEvent[] = [];
     for (const d of DEBT_KEYS) {
-      if (debts[d] >= 80) {
+      if (debts[d] >= ENGINE_CONSTANTS.OXIDATION_THRESHOLD) {
         const peakLevel = debts[d];
         const debtLabel = DEBT_META[d].label;
         if (hormones.dop >= 65 && hormones.oxy + hormones.mel >= 115) {
           // 分叉 A: 修己跃迁（有氧呼吸）
           debts[d] = round1(debts[d] * 0.5);
           body.cognition = round1(clamp(body.cognition + 10));
-          hormones.oxy = round1(clamp(hormones.oxy + 8));
-          hormones.mel = round1(clamp(hormones.mel + 6));
+          hormones.oxy = softHormone(hormones.oxy + 8);
+          hormones.mel = softHormone(hormones.mel + 6);
           carryover.aerobicDetoxDebts.add(d);
           epigeneticEvents.push({
             type: 'aerobic_detox',
@@ -950,9 +1160,9 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
         } else if (hormones.adr + hormones.cor >= 130) {
           // 分叉 B: 改世强控（向外转嫁）
           debts[d] = round1(clamp(debts[d] - 25));
-          debts.vio = round1(clamp(debts.vio + 35));
-          hormones.cor = round1(clamp(hormones.cor + 6));
-          hormones.oxy = round1(clamp(hormones.oxy - 8));
+          debts.vio = softDebt(debts.vio + 35);
+          hormones.cor = softHormone(hormones.cor + 6);
+          hormones.oxy = softHormone(hormones.oxy - 8);
           oxidationEvents.push({
             debt: d,
             peakLevel,
@@ -966,8 +1176,8 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
             body[bk] = round1(clamp(body[bk] * 0.65));
           }
           debts[d] = 45;
-          hormones.mel = round1(clamp(hormones.mel + 12));
-          hormones.adr = round1(clamp(hormones.adr - 10));
+          hormones.mel = softHormone(hormones.mel + 12);
+          hormones.adr = softHormone(hormones.adr - 10);
           oxidationEvents.push({
             debt: d,
             peakLevel,
@@ -985,7 +1195,6 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
     const enzymeEvents: EnzymeEvent[] = [];
     const maxDebtVal = Math.max(debts.eco, debts.ali, debts.cog, debts.vio);
 
-    // 1) 检查用户手动空投的上帝模式变构酶
     const manualEnzymes = interventions
       .filter((iv) => iv.epoch === t && iv.enzymeId)
       .map((iv) => iv.enzymeId as EnzymeId);
@@ -997,7 +1206,6 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
       );
     }
 
-    // 2) 自动红线检测（每纪元最多触发 1 个未手动触发的主导变构酶，避免同纪元相互抵消）
     const firedThisEpoch = new Set<EnzymeId>(manualEnzymes);
 
     const tryAutoEnzyme = (eid: EnzymeId, cond: boolean) => {
@@ -1010,29 +1218,29 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
       }
     };
 
-    // ① 铁血整合酶（规格书第 6 章：H_adr ≥ 78 且 (B_威慑 ≥ 55 或 E_vio ≥ 70)）
+    // ① 铁血整合酶：H_adr ≥ 78 且 (B_威慑 ≥ 55 或 E_vio ≥ 70)
     tryAutoEnzyme(
       'iron_unifier',
       hormones.adr >= 78 && (body.deterrence >= 55 || debts.vio >= 70),
     );
-    // ② 铁腕捕食酶（规格书第 6 章：H_oxy ≥ 72 且 H_cor ≤ 32 且 B_威慑 ≤ 40；于 E3+ 或长期无防卫温室成熟后爆发夺舍）
+    // ② 铁腕捕食酶：E3+ 且 H_oxy ≥ 72 且 H_cor ≤ 32 且 B_威慑 ≤ 40
     tryAutoEnzyme(
       'predator_usurper',
       t >= 3 && hormones.oxy >= 72 && hormones.cor <= 32 && body.deterrence <= 40,
     );
-    // ③ 纯化清洗酶（规格书第 6 章：H_oxy ≥ 70 且 H_ser ≥ 68 且 H_mel ≤ 35 且 (max(E_t) ≥ 55 或 E3+ 零压强道德狂热)）
+    // ③ 纯化清洗酶：H_oxy ≥ 70 且 H_ser ≥ 68 且 H_mel ≤ 35 且 (maxDebt ≥ 55 或 E3+ 零压强失衡)
     tryAutoEnzyme(
       'purification_purge',
       hormones.oxy >= 70 &&
         hormones.ser >= 68 &&
         hormones.mel <= 35 &&
-        (maxDebtVal >= 55 || (t >= 3 && meanGap <= 10)),
+        (maxDebtVal >= 55 || (t >= 3 && meanGap <= 12)),
     );
-    // ④ 破壁启蒙酶（规格书第 6 章：H_dop ≥ 68 且 max(G_k) ≥ 55）
+    // ④ 破壁启蒙酶：H_dop ≥ 68 且 max(G_k) ≥ 55
     tryAutoEnzyme('enlightenment_breaker', hormones.dop >= 68 && maxGap.value >= 55);
 
     // =========================================================================
-    // STEP 7: 存在三难罗盘归一化映射与 7 类人格诊断
+    // STEP 7: 存在三难罗盘归一化映射与 7 类人格诊断（与 35–75 病理窗完全统一）
     // =========================================================================
     const trilemma = computeTrilemma(body, hormones, debts);
     const phenotype = diagnosePhenotype(
@@ -1044,7 +1252,6 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
     );
     const pathologies = collectPathologies(hormones);
 
-    // 生成精炼的单纪元因果头条
     const causalParts: string[] = [];
     if (enzymeEvents.length > 0) {
       causalParts.push(`触发「${enzymeEvents[0].name}」：${enzymeEvents[0].polarityShift}`);

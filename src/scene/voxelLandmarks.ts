@@ -450,6 +450,80 @@ export function buildHeroLandmarkMesh(
       break;
     }
 
+    case 'theocracy_sun_cathedral': {
+      // Moral Theocracy / Purification Purge -> grand ivory colonnade cathedral + blazing golden dome & sun-ring halo
+      addMesh(trackGeo(new THREE.CylinderGeometry(1.25, 1.38, 1.55, 12)), primaryMat, 0, 1.38, 0);
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        addMesh(
+          trackGeo(new THREE.CylinderGeometry(0.11, 0.13, 2.1, 10)),
+          plinthMat,
+          Math.cos(ang) * 1.18,
+          1.65,
+          Math.sin(ang) * 1.18,
+        );
+      }
+      addMesh(
+        trackGeo(new THREE.SphereGeometry(1.12, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2)),
+        brassMat,
+        0,
+        2.15,
+        0,
+      );
+      addMesh(trackGeo(new THREE.ConeGeometry(0.28, 1.15, 8)), brassMat, 0, 3.75, 0);
+      const sunHalo = addMesh(
+        trackGeo(new THREE.TorusGeometry(1.38, 0.08, 10, 32)),
+        glassAccentMat,
+        0,
+        3.2,
+        0,
+        Math.PI / 2.6,
+        0,
+        0,
+      );
+      spinners.push({ obj: sunHalo, axis: 'y', speed: spec.rotationSpeed });
+      bobbers.push({ obj: sunHalo, baseY: 3.2, amp: 0.1, speed: 1.9 });
+      break;
+    }
+
+    case 'usurper_obsidian_spire': {
+      // Predator Usurper -> fractured alabaster dome pierced by jagged dark-obsidian & gold parasitic hex-spires
+      addMesh(
+        trackGeo(new THREE.SphereGeometry(1.18, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.45)),
+        plinthMat,
+        0,
+        0.62,
+        0,
+      );
+      addMesh(trackGeo(new THREE.CylinderGeometry(0.22, 0.68, 3.7, 6)), primaryMat, 0, 2.45, 0);
+      addMesh(trackGeo(new THREE.ConeGeometry(0.42, 1.25, 6)), brassMat, 0, 4.85, 0);
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        addMesh(
+          trackGeo(new THREE.ConeGeometry(0.32, 2.2, 5)),
+          primaryMat,
+          Math.cos(ang) * 0.86,
+          1.65,
+          Math.sin(ang) * 0.86,
+          Math.sin(ang) * 0.28,
+          ang,
+          -Math.cos(ang) * 0.28,
+        );
+      }
+      const crownRing = addMesh(
+        trackGeo(new THREE.TorusGeometry(0.92, 0.06, 8, 24)),
+        glassAccentMat,
+        0,
+        3.55,
+        0,
+        Math.PI / 3,
+        0,
+        0.25,
+      );
+      spinners.push({ obj: crownRing, axis: 'y', speed: -spec.rotationSpeed * 1.4 });
+      break;
+    }
+
     case 'chaos_mutant_monument': {
       // Colossal, unmistakable Chaotic Mutation Mega-Structure driven by ChaosOperator!
       const glowCoreMat = trackMat(

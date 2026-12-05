@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CIV-BIO v1.0 // 文明生命发育引擎 — 整体项目架构与逻辑规格书</title>
-  <!-- 引入 Tailwind CSS 与 Inter 字体 -->
+  <title>CIV-BIO v2.1 // 造物图谱 · 镜像世界 3D 文明沙盘 — 完整需求、第一性原理方程与实现规格书</title>
+  <!-- 引入 Tailwind CSS 与 Inter / JetBrains Mono 字体 -->
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -23,7 +23,6 @@
     };
   </script>
   <style>
-    /* 细微自定义：滚动条、公式排版与打印优化 */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.45); border-radius: 9999px; }
@@ -48,24 +47,23 @@
 <body class="bg-stone-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-indigo-100 selection:text-indigo-900 dark:selection:bg-indigo-900 dark:selection:text-indigo-100">
 
   <!-- =========================================================================
-       顶部粘性导航栏 (支持移动端抽屉、深浅主题切换、打印 PDF 与复制摘要)
+       顶部粘性导航栏
        ========================================================================= -->
   <header class="no-print sticky top-0 z-40 border-b border-stone-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-950/85 backdrop-blur-md">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
       <div class="flex items-center gap-3 min-w-0">
-        <!-- 移动端目录按钮 -->
         <button id="mobileMenuBtn" type="button" class="lg:hidden p-2 rounded-lg border border-stone-200 dark:border-slate-800 hover:bg-stone-100 dark:hover:bg-slate-800 transition" aria-label="打开目录">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
           </svg>
         </button>
-        <div class="w-8 h-8 rounded-lg bg-slate-900 dark:bg-indigo-600 text-white flex items-center justify-center font-mono font-bold text-xs shrink-0 shadow-sm">
+        <div class="w-8 h-8 rounded-lg bg-slate-900 dark:bg-amber-600 text-white flex items-center justify-center font-mono font-bold text-xs shrink-0 shadow-sm">
           BIO
         </div>
         <div class="truncate">
           <div class="flex items-center gap-2">
-            <span class="font-bold text-sm sm:text-base tracking-tight truncate">CIV-BIO v1.0 架构与逻辑规格书</span>
-            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800">SPEC LOCKED</span>
+            <span class="font-bold text-sm sm:text-base tracking-tight truncate">CIV-BIO v2.1 造物图谱 · 完整需求与第一性原理规格书</span>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800">v2.1 FIRST-PRINCIPLES</span>
           </div>
         </div>
       </div>
@@ -86,7 +84,7 @@
   <div id="mobileDrawerBackdrop" class="no-print fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs hidden lg:hidden">
     <aside class="w-72 max-w-[85vw] h-full bg-white dark:bg-slate-900 border-r border-stone-200 dark:border-slate-800 p-5 overflow-y-auto">
       <div class="flex items-center justify-between pb-4 mb-4 border-b border-stone-200 dark:border-slate-800">
-        <span class="font-mono text-xs font-bold uppercase tracking-wider text-slate-500">架构规格目录</span>
+        <span class="font-mono text-xs font-bold uppercase tracking-wider text-slate-500">v2.0 规格目录</span>
         <button id="closeMobileDrawer" type="button" class="p-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-slate-800 text-slate-500">✕</button>
       </div>
       <nav id="mobileToc" class="space-y-1 text-sm"></nav>
@@ -94,28 +92,31 @@
   </div>
 
   <!-- =========================================================================
-       主体双栏布局：左侧粘性目录 + 右侧规格书正文
+       主体双栏布局
        ========================================================================= -->
   <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 lg:py-10 flex gap-8 items-start">
 
     <!-- 左侧桌面端粘性目录 -->
     <aside class="no-print hidden lg:block w-64 shrink-0 sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto pr-2">
       <div class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-3 px-2.5">
-        SPECIFICATION INDEX
+        SPECIFICATION INDEX · v2.0
       </div>
       <nav id="desktopToc" class="space-y-1 text-[13px]"></nav>
 
       <!-- 快速状态概览卡片 -->
       <div class="mt-6 p-4 rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 shadow-xs">
-        <div class="text-[11px] font-mono font-bold text-slate-500 mb-2">核心系统参数</div>
+        <div class="text-[11px] font-mono font-bold text-slate-500 mb-2">v2.1 核心系统参数</div>
         <dl class="space-y-1.5 text-xs">
-          <div class="flex justify-between"><dt class="text-slate-500">发育纪元</dt><dd class="font-mono font-semibold">5 Epochs (T1–T5)</dd></div>
-          <div class="flex justify-between"><dt class="text-slate-500">状态向量</dt><dd class="font-mono font-semibold">6 组 / 31 维</dd></div>
-          <div class="flex justify-between"><dt class="text-slate-500">刚性需求</dt><dd class="font-mono font-semibold">8 项物理竞标</dd></div>
-          <div class="flex justify-between"><dt class="text-slate-500">文明激素</dt><dd class="font-mono font-semibold">6 维双极病理</dd></div>
-          <div class="flex justify-between"><dt class="text-slate-500">熵债毒素</dt><dd class="font-mono font-semibold">4 类大氧化池</dd></div>
-          <div class="flex justify-between"><dt class="text-slate-500">变构酶</dt><dd class="font-mono font-semibold">4 类极性反转</dd></div>
-          <div class="flex justify-between"><dt class="text-slate-500">基准 DNA</dt><dd class="font-mono font-semibold">15 项 + 自由扩展</dd></div>
+          <div class="flex justify-between gap-2"><dt class="text-slate-500">时间跨度</dt><dd class="font-mono font-semibold text-right">10000 BCE – 未来</dd></div>
+          <div class="flex justify-between gap-2"><dt class="text-slate-500">发育纪元</dt><dd class="font-mono font-semibold">5 Epochs (E1–E5)</dd></div>
+          <div class="flex justify-between gap-2"><dt class="text-slate-500">全史 DNA</dt><dd class="font-mono font-semibold">34 项 + 自定义工坊</dd></div>
+          <div class="flex justify-between gap-2"><dt class="text-slate-500">刚性需求</dt><dd class="font-mono font-semibold">8 项物理竞标</dd></div>
+          <div class="flex justify-between gap-2"><dt class="text-slate-500">ID 特判数</dt><dd class="font-mono font-semibold text-emerald-600 dark:text-emerald-400">0 (纯连续物理方程)</dd></div>
+          <div class="flex justify-between gap-2"><dt class="text-slate-500">激素健康窗</dt><dd class="font-mono font-semibold">35–75 统一双极口径</dd></div>
+          <div class="flex justify-between gap-2"><dt class="text-slate-500">默认基准模式</dt><dd class="font-mono font-semibold">确定性引擎 (混沌关)</dd></div>
+          <div class="flex justify-between gap-2"><dt class="text-slate-500">3D 渲染</dt><dd class="font-mono font-semibold">纯 Three.js 28×28</dd></div>
+          <div class="flex justify-between gap-2"><dt class="text-slate-500">LLM 驱动</dt><dd class="font-mono font-semibold">Qwen + 本地引擎</dd></div>
+          <div class="flex justify-between gap-2"><dt class="text-slate-500">自动化测试</dt><dd class="font-mono font-semibold text-emerald-600 dark:text-emerald-400">23 / 23 PASS</dd></div>
         </dl>
       </div>
     </aside>
@@ -124,64 +125,91 @@
     <main class="flex-1 min-w-0 space-y-12 pb-20">
 
       <!-- =====================================================================
-           HERO 封面区：项目总述与核心声明
+           HERO 封面区：项目总述、演化升级路线与核心声明
            ===================================================================== -->
       <section id="sec-overview" class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-6 sm:p-9 shadow-xs blueprint-grid relative overflow-hidden">
         <div class="flex flex-wrap items-center gap-2 mb-4">
-          <span class="px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-slate-900 text-white dark:bg-indigo-600">CIV-BIO ENGINE v1.0</span>
-          <span class="px-2.5 py-1 rounded-md text-xs font-mono font-medium bg-stone-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-stone-200 dark:border-slate-700">确定性动力学架构</span>
-          <span class="px-2.5 py-1 rounded-md text-xs font-mono font-medium bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200 dark:border-amber-800">无硬编码剧本 · 第一性原理涌现</span>
+          <span class="px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-slate-900 text-white dark:bg-amber-600">CIV-BIO v2.0 · 造物图谱</span>
+          <span class="px-2.5 py-1 rounded-md text-xs font-mono font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">纯 Three.js 3D 体素孤岛</span>
+          <span class="px-2.5 py-1 rounded-md text-xs font-mono font-medium bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200 dark:border-amber-800">0 号地球镜像对照 · 混沌突变 · Qwen LLM</span>
+          <span class="px-2.5 py-1 rounded-md text-xs font-mono font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">去人类道德观 · 抗熵第一性原理</span>
         </div>
 
         <h1 class="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
-          文明生命发育引擎（CIV-BIO）<br />
-          <span class="text-indigo-700 dark:text-indigo-400 text-xl sm:text-2xl font-bold">项目整体描述、五层架构与动力学逻辑规格书</span>
+          造物图谱 · 镜像世界文明发育沙盘（CIV-BIO v2.0）<br />
+          <span class="text-indigo-700 dark:text-indigo-400 text-xl sm:text-2xl font-bold">完整需求梳理、六层架构、混沌突变、3D 渲染与功能实现总览</span>
         </h1>
 
-        <p class="mt-4 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-3xl">
-          本项目不将文明视为一台追求效率最大化的冰冷科技树机器，而是将其建模为一个<strong>由物质 DNA 编码、靠代谢需求驱动、受内分泌人格反控、在熵增宇宙中艰难平衡的发育生命体</strong>。系统支持任意敲除既有物质（遗传缺失）或注入全新突破（基因突变），并基于统一的物理-生物-哲学方程，自洽推演出文明的物理躯体形态、集体心智人格（聪明、善良、粗暴、反人格）及非线性历史反转。
+        <p class="mt-4 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-4xl">
+          本项目从 v1.0 的确定性生命发育方程演进为完整的<strong>「以现实地球（0 号地球）为镜像参照、以抵抗熵增为终极宿命、完全剥离人类道德评判、融合混沌非线性突变与 Qwen LLM 狂想演化、并以纯 Three.js 博物馆微缩体素孤岛实时呈现」</strong>的交互式文明沙盘。玩家作为上帝，可从公元前 10000 年的陶器直至近未来的量子计算与核聚变（共 <strong>34 项全史发明</strong>）中任意敲除或注入物质基因，实时拖动黄铜光幕切开 3D 孤岛，直观看见地质矿脉掏空、文化建筑形制嬗变、社会高墙/集市分化与巨型突变体的逐层生长。
         </p>
 
-        <!-- 核心设计目标三卡片：彻底规避的三个传统模拟器陷阱 -->
-        <div class="mt-7 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- 用户核心公理链条 -->
+        <div class="mt-6 p-4 sm:p-5 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-800/70">
+          <div class="text-xs font-mono font-bold text-amber-800 dark:text-amber-300 mb-2">CORE CAUSAL AXIOM // 核心需求共识公理链</div>
+          <div class="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-wide">
+            基本物质决定文化 → 文化决定社会发展方向 → 社会发展方向决定文明归属
+          </div>
+          <div class="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-slate-700 dark:text-slate-300">
+            <div class="p-3 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-amber-200/60 dark:border-amber-900/60">
+              <strong class="text-slate-900 dark:text-white">① 缺失代偿与结构重构</strong>：基本物质的缺失必然催生代偿；当极端代偿积累至临界点，将引发结构性重构，彻底改写现有工艺、建筑与社会形态。
+            </div>
+            <div class="p-3 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-amber-200/60 dark:border-amber-900/60">
+              <strong class="text-slate-900 dark:text-white">② 混沌突变体随机重组</strong>：在漫长文明时间尺度上，一切稳定都是暂时的随机组合；混沌动力学随机触发突变结构体，准许非人化狂想并重构既有形态。
+            </div>
+            <div class="p-3 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-amber-200/60 dark:border-amber-900/60">
+              <strong class="text-slate-900 dark:text-white">③ 纯粹去道德与终极抗熵</strong>：演进中严禁植入人类善恶道德观；所有文明殊途同归的终极物理目标只有一个——<strong>抵抗热力学熵增</strong>，以「0 号现实地球」为冰冷对照镜。
+            </div>
+          </div>
+        </div>
+
+        <!-- v1.0 -> v2.0 演进升级对照四卡片 -->
+        <div class="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           <div class="p-4 rounded-xl bg-stone-50/90 dark:bg-slate-800/70 border border-stone-200 dark:border-slate-700">
-            <div class="text-xs font-mono font-bold text-rose-600 dark:text-rose-400 mb-1">01 / 打破技术决定论</div>
-            <div class="font-bold text-sm mb-1">从“线性扣分”转向“代偿肥大”</div>
+            <div class="text-xs font-mono font-bold text-rose-600 dark:text-rose-400 mb-1">UPGRADE 01 / 全史跨度</div>
+            <div class="font-bold text-sm mb-1">15 项 → 34 项全史发明</div>
             <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              拿掉玻璃或橡胶不会让文明停机，而是制造需求缺口压强，将研发算力重定向至次优路线，反向催生精密冶金、黑盒传感与早期高分子的正反馈突破。
+              完整覆盖陶器（10000 BCE）、农耕、轮轴、文字、罗盘、钟表、蒸汽、电网、航空、核能、航天、互联网、基因编辑、AI、量子计算与核聚变。
             </p>
           </div>
           <div class="p-4 rounded-xl bg-stone-50/90 dark:bg-slate-800/70 border border-stone-200 dark:border-slate-700">
-            <div class="text-xs font-mono font-bold text-indigo-600 dark:text-indigo-400 mb-1">02 / 打破科技=文明假设</div>
-            <div class="font-bold text-sm mb-1">双轨表达：躯体硬件 + 文明激素</div>
+            <div class="text-xs font-mono font-bold text-indigo-600 dark:text-indigo-400 mb-1">UPGRADE 02 / 混沌与 LLM</div>
+            <div class="font-bold text-sm mb-1">混沌系统 + Qwen 混合驱动</div>
             <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              生产方式在建造城市与机器（躯体）的同时，必然向社会血液分泌无形激素。同样的钢铁肌肉配上不同内分泌，既可以是温和智者，也可以是高智商反人格蚁巢。
+              耦合映射 + SOC 沙堆触发间断平衡（稳态与雪崩交替），6 维无道德物理特质组合 + Qwen 后端安全代理，支持种子复现与本地零依赖兜底。
             </p>
           </div>
           <div class="p-4 rounded-xl bg-stone-50/90 dark:bg-slate-800/70 border border-stone-200 dark:border-slate-700">
-            <div class="text-xs font-mono font-bold text-amber-600 dark:text-amber-400 mb-1">03 / 打破线性惯性陷阱</div>
-            <div class="font-bold text-sm mb-1">变构酶相变 + 大氧化熵债</div>
+            <div class="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400 mb-1">UPGRADE 03 / 纯 Three.js 3D</div>
+            <div class="font-bold text-sm mb-1">28×28 体素浮空孤岛与光幕</div>
             <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              引入“历史变构酶”刻画物极必反（极度粗暴催生大一统和平，极致温和异变为暴力清洗），并以“代谢熵债”刻画自我实现必然伴随的自我毒化与跃迁。
+              4 层地下矿脉实时掏空、8 类文化建筑形制、社会围墙/集市分化、5 类巨型发光突变雕塑、6 套纪元动态光影与 0 号地球实时分屏光幕。
+            </p>
+          </div>
+          <div class="p-4 rounded-xl bg-stone-50/90 dark:bg-slate-800/70 border border-stone-200 dark:border-slate-700">
+            <div class="text-xs font-mono font-bold text-amber-600 dark:text-amber-400 mb-1">UPGRADE 04 / 慢赏演进节奏</div>
+            <div class="font-bold text-sm mb-1">6.5s/纪元 + 分波次生长</div>
+            <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              提供 0.5×慢赏(13s) / 1×标准(6.5s) / 2×快进三档倍速、单纪元步进、1.65s 三波次建筑拔地生长、3D 悬浮标注牌与本纪元新增发明实时对照。
             </p>
           </div>
         </div>
       </section>
 
       <!-- =====================================================================
-           第 1 章：核心范式与哲学内核
+           第 1 章：核心范式、哲学内核与四条等权抗熵归属轨
            ===================================================================== -->
       <section id="sec-philosophy" class="space-y-6">
         <div class="flex items-baseline gap-3 border-b border-stone-200 dark:border-slate-800 pb-3">
           <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">CHAPTER 01</span>
-          <h2 class="text-xl sm:text-2xl font-bold">核心范式与哲学内核：从“物质基因”到“存在三难”</h2>
+          <h2 class="text-xl sm:text-2xl font-bold">核心范式、哲学内核与四条等权抗熵归属轨</h2>
         </div>
 
         <!-- 1.1 生物学发育映射表 -->
         <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs">
           <h3 class="text-base font-bold mb-3 flex items-center gap-2">
             <span class="w-2 h-2 rounded-full bg-indigo-600"></span>
-            1.1 生命发育范式映射（核心隐喻的严格工程化）
+            1.1 生命发育与镜像文明范式映射
           </h3>
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse text-xs sm:text-sm">
@@ -189,81 +217,80 @@
                 <tr class="border-b border-stone-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 font-mono text-xs">
                   <th class="py-2.5 pr-4">生物发育层级</th>
                   <th class="py-2.5 pr-4">社会文明对应层</th>
-                  <th class="py-2.5">核心动力学角色</th>
+                  <th class="py-2.5">核心动力学与 3D 表现角色</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-stone-100 dark:divide-slate-800">
                 <tr>
-                  <td class="py-3 pr-4 font-semibold whitespace-nowrap">DNA（基因序列）</td>
-                  <td class="py-3 pr-4 text-indigo-700 dark:text-indigo-400 font-medium">物质基元与物理法则</td>
-                  <td class="py-3 text-slate-600 dark:text-slate-300">如玻璃、橡胶、铜、石油、硅、奇异矿物。本身无善恶，仅编码物理可能性与硬天花板；支持<strong>遗传缺失</strong>与<strong>中途突变</strong>。</td>
+                  <td class="py-3 pr-4 font-semibold whitespace-nowrap">DNA（物质基因池）</td>
+                  <td class="py-3 pr-4 text-indigo-700 dark:text-indigo-400 font-medium">34 项全史基本物质与法则</td>
+                  <td class="py-3 text-slate-600 dark:text-slate-300">覆盖陶器、玻璃、铜、铁、橡胶、火药至硅片、AI、量子计算与核聚变。本身无善恶，仅编码物理硬天花板；敲除对应资源会直接在 3D 孤岛剖面中物理掏空矿层。</td>
                 </tr>
                 <tr>
                   <td class="py-3 pr-4 font-semibold whitespace-nowrap">转录与蛋白质</td>
-                  <td class="py-3 pr-4 text-indigo-700 dark:text-indigo-400 font-medium">底层工艺与生产方式</td>
-                  <td class="py-3 text-slate-600 dark:text-slate-300">冶金、化工、磨削、传感、算法。<strong>具有双重去向</strong>：既作结构砖块搭建躯体，又作化学信使分泌社会激素。</td>
+                  <td class="py-3 pr-4 text-indigo-700 dark:text-indigo-400 font-medium">6 维底层工艺与代偿肥大</td>
+                  <td class="py-3 text-slate-600 dark:text-slate-300">冶金、高压化工、过程传感、光学电磁、信息编码、生物能源。缺失某物质时，缺口压强自动重定向算力，催生代偿肥大与提前跨代解锁（如缺玻璃早产合成树脂金缮）。</td>
                 </tr>
                 <tr>
                   <td class="py-3 pr-4 font-semibold whitespace-nowrap">细胞 → 躯体</td>
-                  <td class="py-3 pr-4 text-indigo-700 dark:text-indigo-400 font-medium">物理社会硬件形态</td>
-                  <td class="py-3 text-slate-600 dark:text-slate-300">城市结构、交通网、能源代谢功率、精密公差、物理威慑力——社会看得见的骨骼与肌肉。</td>
+                  <td class="py-3 pr-4 text-indigo-700 dark:text-indigo-400 font-medium">5 维躯体硬件与建筑形态</td>
+                  <td class="py-3 text-slate-600 dark:text-slate-300">代谢功率、精密刚性、空间延展、认知带宽、物理威慑；在 3D 孤岛上直接决定城市天际线、运河/正交钢轨拓扑、农田/游牧帐群与港口航运密度。</td>
                 </tr>
                 <tr>
-                  <td class="py-3 pr-4 font-semibold whitespace-nowrap">激素（内分泌）</td>
-                  <td class="py-3 pr-4 text-indigo-700 dark:text-indigo-400 font-medium">文明心智与集体人格</td>
-                  <td class="py-3 text-slate-600 dark:text-slate-300">聪明、善良、秩序、粗暴、平权、敬畏。浓度过高或过低均会诱发文明病理（反人格、暴虐、僵死或失能）。</td>
+                  <td class="py-3 pr-4 font-semibold whitespace-nowrap">内分泌激素与文化力场</td>
+                  <td class="py-3 pr-4 text-indigo-700 dark:text-indigo-400 font-medium">6 维激素 + 4 轴无道德文化向量</td>
+                  <td class="py-3 text-slate-600 dark:text-slate-300">生产方式分泌 6 维激素，并投射为四轴文化力场（内观↔扩张、密室↔实证、刚性↔柔性、低熵↔高燃），决定社会呈现开放彩篷集市还是寡头高墙箭塔。</td>
                 </tr>
                 <tr>
-                  <td class="py-3 pr-4 font-semibold whitespace-nowrap">表观遗传修饰</td>
-                  <td class="py-3 pr-4 text-indigo-700 dark:text-indigo-400 font-medium">制度与文化反向门控</td>
-                  <td class="py-3 text-slate-600 dark:text-slate-300">上一纪元分泌的激素反过来<strong>激活（乙酰化）</strong>或<strong>沉默（甲基化）</strong>下一纪元的物质 DNA 表达（如高压极权封杀开放信息基因）。</td>
+                  <td class="py-3 pr-4 font-semibold whitespace-nowrap">表观遗传与变构酶</td>
+                  <td class="py-3 pr-4 text-indigo-700 dark:text-indigo-400 font-medium">制度门控与极性反转奇点</td>
+                  <td class="py-3 text-slate-600 dark:text-slate-300">上一纪元激素反向激活或沉默下一纪元 DNA；势能蓄满时催化 4 类历史变构酶实现物极必反（以暴制暴转铁幕和平，或过度温室引发捕食/清洗）。</td>
                 </tr>
                 <tr>
-                  <td class="py-3 pr-4 font-semibold whitespace-nowrap">变构酶（催化体）</td>
-                  <td class="py-3 pr-4 text-indigo-700 dark:text-indigo-400 font-medium">历史奇点人物与集团</td>
-                  <td class="py-3 text-slate-600 dark:text-slate-300">当某类激素蓄积至相变红线时被激活，利用现有物质工具瞬间调转系统反应极性（以暴制暴走向和平，或以善行暴引发清洗）。</td>
+                  <td class="py-3 pr-4 font-semibold whitespace-nowrap">体细胞混沌突变体</td>
+                  <td class="py-3 pr-4 text-indigo-700 dark:text-indigo-400 font-medium">随机涌现的异构突变结构体</td>
+                  <td class="py-3 text-slate-600 dark:text-slate-300">由耦合映射 + SOC 沙堆在深时尺度上随机激发，携带 6 维纯物理特质与 6 类算子，在 3D 孤岛东北高地具象化为巨型发光异构雕塑并向都心铺设能量脉络。</td>
                 </tr>
               </tbody>
             </table>
           </div>
         </div>
 
-        <!-- 1.2 哲学内核：对抗熵增、大氧化效应与存在三难 -->
+        <!-- 1.2 哲学内核 + 1.3 存在三难罗盘 -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4">
             <h3 class="text-base font-bold flex items-center gap-2">
               <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
-              1.2 底层物理与生物哲学法则
+              1.2 底层物理哲学与「0 号现实地球」镜像参照
             </h3>
             <div class="space-y-3 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
               <div class="p-3.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/80 dark:border-slate-700">
-                <div class="font-bold text-slate-900 dark:text-white mb-1">① 终极驱动力不是“自我实现”，而是“抵抗熵增”</div>
-                <p>在生物学里，单细胞无节制的自我实现与无限增殖即是<strong>癌症</strong>；健康生命体必然同时包含<strong>细胞凋亡</strong>（为更大整体主动自我约束）。文明作为逆流而上的耗散结构，终极宿命是对抗热力学第二定律。</p>
+                <div class="font-bold text-slate-900 dark:text-white mb-1">① 终极目标：抵抗热力学熵增（Anti-Entropy）</div>
+                <p>任何文明的底层物理宿命都不是追求“人类视角的好与坏”，而是作为远离平衡态的耗散结构，在资源约束与熵债毒化中维系并演化自身的负熵结构。</p>
               </div>
               <div class="p-3.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/80 dark:border-slate-700">
-                <div class="font-bold text-slate-900 dark:text-white mb-1">② 自由能原理：危机下的两条分叉策略</div>
-                <p>为消除内部预期与外部现实的误差，文明永远只有两种策略：<strong>向内修己（适应、学习、重构制度）</strong>或<strong>向外改世（工程强控、殖民掠夺、暴力清洗）</strong>。</p>
+                <div class="font-bold text-slate-900 dark:text-white mb-1">② 去道德化观测器（Amoral Cosmic Observatory）</div>
+                <p>无论是引擎推演还是 Qwen LLM 狂想续写，均严格剥离人类伦理说教——高墙隔离、血脉铭艺、低耗休眠、碳基脱壳都是平等的物理演化分支。</p>
               </div>
               <div class="p-3.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200/80 dark:border-slate-700">
-                <div class="font-bold text-slate-900 dark:text-white mb-1">③ 大氧化宿命（代谢熵债与有氧呼吸跃迁）</div>
-                <p>24 亿年前蓝藻的极致成功排出了剧毒副产物“氧气”，毒死了 99% 的厌氧生命，却逼出<strong>有氧呼吸</strong>。同理，任何物质 DNA 大规模表达都会排放<strong>代谢熵债</strong>；文明要么被自身排泄物毒杀，要么突变出吞噬毒素的新维度。</p>
+                <div class="font-bold text-slate-900 dark:text-white mb-1">③ 以「0 号现实地球」作为冷峻对照镜</div>
+                <p>系统并行运行现实地球基线（Earth 0）与当前镜像世界，实时计算<strong>偏离地球指数（0%–100%）</strong>，输出「地球 XX ↔ 镜像 YY」冷峻铭文，并可通过 3D 黄铜光幕同屏切割对比。</p>
               </div>
             </div>
           </div>
 
-          <!-- 1.3 存在三难（负熵三角）可视化卡片 -->
+          <!-- 1.3 存在三难 SVG -->
           <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs flex flex-col justify-between">
             <div>
               <h3 class="text-base font-bold mb-1 flex items-center gap-2">
                 <span class="w-2 h-2 rounded-full bg-amber-500"></span>
-                1.3 存在三难罗盘（取代单一“高分评价”）
+                1.3 存在三难罗盘（存续 · 表达 · 共生张力场）
               </h3>
               <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">
-                存续、表达、共生三者天然互斥，不可能同时取到 100%。任何一极走向极端都会演变为特定病理结局。
+                存续、表达、共生三者天然互斥，权重恒和为 100%。任何一极走向极端都会形成独特的演化形态与危机拐点。
               </p>
             </div>
 
-            <!-- 矢量三角图 -->
             <div class="w-full overflow-x-auto my-1">
               <svg viewBox="0 0 420 250" class="w-full max-w-md mx-auto h-auto select-none" xmlns="http://www.w3.org/2000/svg">
                 <defs>
@@ -273,33 +300,22 @@
                     <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.18" />
                   </linearGradient>
                 </defs>
-                <!-- 外三角 -->
                 <polygon points="210,28 55,215 365,215" fill="url(#triGrad)" stroke="#64748b" stroke-width="1.5" />
-                <!-- 内稳态螺旋区 -->
                 <polygon points="210,92 142,182 278,182" fill="rgba(16,185,129,0.16)" stroke="#10b981" stroke-width="1.2" stroke-dasharray="4 3" />
-                <!-- 三中线 -->
                 <line x1="210" y1="28" x2="210" y2="215" stroke="#94a3b8" stroke-width="0.8" stroke-dasharray="2 3" />
                 <line x1="55" y1="215" x2="288" y2="122" stroke="#94a3b8" stroke-width="0.8" stroke-dasharray="2 3" />
                 <line x1="365" y1="215" x2="132" y2="122" stroke="#94a3b8" stroke-width="0.8" stroke-dasharray="2 3" />
-
-                <!-- 顶点圆点 -->
                 <circle cx="210" cy="28" r="6" fill="#0f172a" />
                 <circle cx="55" cy="215" r="6" fill="#dc2626" />
                 <circle cx="365" cy="215" r="6" fill="#059669" />
-
-                <!-- 中心健康区文字 -->
                 <text x="210" y="150" text-anchor="middle" font-size="11" font-weight="700" fill="#047857">动态螺旋稳态区</text>
                 <text x="210" y="165" text-anchor="middle" font-size="9.5" fill="#64748b">(各权重 26% ~ 40%)</text>
-
-                <!-- 顶点文字 -->
-                <text x="210" y="14" text-anchor="middle" font-size="12" font-weight="800" fill="currentColor">存续 SURVIVAL（怕死 · 稳态）</text>
-                <text x="210" y="47" text-anchor="middle" font-size="9.5" fill="#64748b">极端病理：活化石僵死 / 铁幕锁国</text>
-
-                <text x="12" y="234" text-anchor="start" font-size="11.5" font-weight="800" fill="#dc2626">表达 EXPRESSION（自我实现）</text>
-                <text x="12" y="247" text-anchor="start" font-size="9.5" fill="#64748b">极端病理：高燃癌变与熵债毒爆</text>
-
-                <text x="408" y="234" text-anchor="end" font-size="11.5" font-weight="800" fill="#059669">共生 SYMBIOSIS（超越自我）</text>
-                <text x="408" y="247" text-anchor="end" font-size="9.5" fill="#64748b">极端病理：无防卫溶解 / 捕食与清洗</text>
+                <text x="210" y="14" text-anchor="middle" font-size="12" font-weight="800" fill="currentColor">存续 SURVIVAL（稳态 · 晶锁）</text>
+                <text x="210" y="47" text-anchor="middle" font-size="9.5" fill="#64748b">极端态：晶体锁态 / 铁幕活化石</text>
+                <text x="12" y="234" text-anchor="start" font-size="11.5" font-weight="800" fill="#dc2626">表达 EXPRESSION（耗散 · 扩张）</text>
+                <text x="12" y="247" text-anchor="start" font-size="9.5" fill="#64748b">极端态：高燃癌变与熵债毒爆</text>
+                <text x="408" y="234" text-anchor="end" font-size="11.5" font-weight="800" fill="#059669">共生 SYMBIOSIS（循环 · 内观）</text>
+                <text x="408" y="247" text-anchor="end" font-size="9.5" fill="#64748b">极端态：无防卫溶解 / 捕食与清洗</text>
               </svg>
             </div>
 
@@ -320,55 +336,57 @@
           </div>
         </div>
 
-        <!-- 1.4 四条底层工程公理 -->
+        <!-- 1.4 四条等权抗熵归属轨 -->
         <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs">
-          <h3 class="text-base font-bold mb-3 flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-slate-700 dark:bg-slate-300"></span>
-            1.4 引擎运转的四条底层工程公理
+          <h3 class="text-base font-bold mb-1 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-amber-600"></span>
+            1.4 四条等权抗熵文明归属轨（无高下之分的热力学终局形态）
           </h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">
+            在「抵抗熵增」的统一物理标尺下，不同物质-文化路径最终收敛于四条地位完全平等的抗熵归属轨道：
+          </p>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            <div class="p-3.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
-              <div class="font-mono font-bold text-indigo-600 dark:text-indigo-400 mb-1">AXIOM 01</div>
-              <div class="font-bold text-sm mb-1">刚性需求守恒</div>
-              <p class="text-slate-600 dark:text-slate-400">每个纪元存在 8 项客观物理需求。敲除物质不会让需求消失，而是直接转化为<strong>缺口压强</strong>。</p>
+            <div class="p-3.5 rounded-xl bg-teal-50/60 dark:bg-teal-950/25 border border-teal-200 dark:border-teal-800">
+              <div class="font-mono font-bold text-teal-700 dark:text-teal-300 mb-1">TRACK A · aerobic_circulation</div>
+              <div class="font-bold text-sm mb-1">有氧循环流</div>
+              <p class="text-slate-600 dark:text-slate-300 leading-relaxed">以高通量创新与「大氧化解毒循环」不断将代谢废债转化为新生产力，靠动态开放耗散维持负熵（地球基准路径延伸）。</p>
             </div>
-            <div class="p-3.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
-              <div class="font-mono font-bold text-indigo-600 dark:text-indigo-400 mb-1">AXIOM 02</div>
-              <div class="font-bold text-sm mb-1">廉价挤出效应</div>
-              <p class="text-slate-600 dark:text-slate-400">工程资源总量有限。高性价比方案（如玻璃）会垄断份额，<strong>主动抑制</strong>次优替代技术的研发。</p>
+            <div class="p-3.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800">
+              <div class="font-mono font-bold text-amber-700 dark:text-amber-300 mb-1">TRACK B · low_entropy_ascetic</div>
+              <div class="font-bold text-sm mb-1">低熵内观流</div>
+              <p class="text-slate-600 dark:text-slate-300 leading-relaxed">主动压低外部能量燃烧速率，转向灵肉修持、慢城生态与节律稳态（典型诱因：无医药苦修、无化石燃料低耗蛰伏）。</p>
             </div>
-            <div class="p-3.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
-              <div class="font-mono font-bold text-indigo-600 dark:text-indigo-400 mb-1">AXIOM 03</div>
-              <div class="font-bold text-sm mb-1">压力重定向与工艺耦合</div>
-              <p class="text-slate-600 dark:text-slate-400">缺口压强灌入次优路线，拉高共享底层工艺等级，从而<strong>提前解锁下游所有关联科技</strong>。</p>
+            <div class="p-3.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-700">
+              <div class="font-mono font-bold text-slate-700 dark:text-slate-300 mb-1">TRACK C · crystalline_freeze</div>
+              <div class="font-bold text-sm mb-1">晶体锁态流</div>
+              <p class="text-slate-600 dark:text-slate-300 leading-relaxed">借极致刚性秩序、零容错轨道或铁幕壁垒将内部微涨落彻底冻结为类晶体稳态，以牺牲变异换取超长周期存续。</p>
             </div>
-            <div class="p-3.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
-              <div class="font-mono font-bold text-indigo-600 dark:text-indigo-400 mb-1">AXIOM 04</div>
-              <div class="font-bold text-sm mb-1">物理硬上限与跨代跳级</div>
-              <p class="text-slate-600 dark:text-slate-400">替代材料存在不可突破的硬墙（如塑料不耐高温真空），撞墙后迫使系统积累邻近工艺实现跳级。</p>
+            <div class="p-3.5 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/25 border border-indigo-200 dark:border-indigo-800">
+              <div class="font-mono font-bold text-indigo-700 dark:text-indigo-300 mb-1">TRACK D · substrate_shift</div>
+              <div class="font-bold text-sm mb-1">基底脱壳流</div>
+              <p class="text-slate-600 dark:text-slate-300 leading-relaxed">撞上传统物质硬墙后，借光子脑、生物计算、量子纠缠或混沌异构体彻底更换文明物理承载基底，完成跨维跃迁。</p>
             </div>
           </div>
         </div>
       </section>
 
       <!-- =====================================================================
-           第 2 章：五层生命发育闭环架构与全局状态空间
+           第 2 章：六层全栈系统架构与全局状态空间
            ===================================================================== -->
       <section id="sec-architecture" class="space-y-6">
         <div class="flex items-baseline gap-3 border-b border-stone-200 dark:border-slate-800 pb-3">
           <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">CHAPTER 02</span>
-          <h2 class="text-xl sm:text-2xl font-bold">五层生命发育闭环架构与全局状态空间</h2>
+          <h2 class="text-xl sm:text-2xl font-bold">六层生命发育与 3D 镜像呈现闭环架构</h2>
         </div>
 
-        <!-- 2.1 可点击检视的五层架构图 SVG -->
         <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <h3 class="text-base font-bold">2.1 五层生命闭环架构拓扑（点击任意层级查看输入/输出契约）</h3>
-            <span class="text-xs font-mono text-slate-400">INTERACTIVE ARCHITECTURE DIAGRAM</span>
+            <h3 class="text-base font-bold">2.1 六层端到端系统拓扑（点击任意模块查看数据契约与对应源码）</h3>
+            <span class="text-xs font-mono text-slate-400">INTERACTIVE 6-LAYER TOPOLOGY</span>
           </div>
 
           <div class="w-full overflow-x-auto pb-2">
-            <svg id="archSvg" viewBox="0 0 860 360" class="w-full min-w-[700px] h-auto select-none" xmlns="http://www.w3.org/2000/svg">
+            <svg id="archSvg" viewBox="0 0 980 385" class="w-full min-w-[780px] h-auto select-none" xmlns="http://www.w3.org/2000/svg">
               <defs>
                 <marker id="arr-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
                   <path d="M 0 1 L 8 5 L 0 9 z" fill="#64748b" />
@@ -379,111 +397,137 @@
                 <marker id="arr-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
                   <path d="M 0 1 L 8 5 L 0 9 z" fill="#4f46e5" />
                 </marker>
+                <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 8 5 L 0 9 z" fill="#0d9488" />
+                </marker>
               </defs>
 
-              <!-- 反馈回环虚线：表观遗传从 Layer 5 返回 Layer 1 -->
-              <path d="M 755 280 L 755 335 L 95 335 L 95 140" fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr-amber)" />
-              <rect x="295" y="321" width="270" height="24" rx="6" fill="#fffbeb" stroke="#fcd34d" />
-              <text x="430" y="337" text-anchor="middle" font-size="11" font-weight="700" fill="#b45309">表观遗传回写（T → T+1）：激活 / 沉默 DNA 基因表达</text>
+              <!-- 表观遗传反馈回环 -->
+              <path d="M 670 286 L 670 352 L 88 352 L 88 140" fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr-amber)" />
+              <rect x="240" y="338" width="285" height="24" rx="6" fill="#fffbeb" stroke="#fcd34d" />
+              <text x="382" y="354" text-anchor="middle" font-size="11" font-weight="700" fill="#b45309">表观遗传回写（E(t) → E(t+1)）：激活 / 沉默 DNA 表达</text>
 
-              <!-- 前向连接线 -->
-              <line x1="175" y1="88" x2="225" y2="88" stroke="#64748b" stroke-width="2" marker-end="url(#arr-slate)" />
-              <!-- 蛋白质双轨输出分叉 -->
-              <path d="M 385 88 L 415 88 L 415 58 L 455 58" fill="none" stroke="#4f46e5" stroke-width="2" marker-end="url(#arr-indigo)" />
-              <path d="M 385 88 L 415 88 L 415 170 L 455 170" fill="none" stroke="#4f46e5" stroke-width="2" marker-end="url(#arr-indigo)" />
-              <!-- 双轨汇合进入 Layer 5 -->
-              <path d="M 625 58 L 650 58 L 650 135 L 675 135" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arr-slate)" />
-              <path d="M 625 170 L 650 170 L 650 185 L 675 185" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arr-slate)" />
-              <!-- 蛋白质直接排放代谢熵债进入 Layer 5 -->
-              <path d="M 305 145 L 305 268 L 675 268" fill="none" stroke="#e11d48" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arr-slate)" />
-              <text x="490" y="260" text-anchor="middle" font-size="10.5" font-weight="600" fill="#e11d48">大氧化副产物排放：4 类代谢熵债池 E(t)</text>
+              <!-- 前向箭头 -->
+              <line x1="162" y1="88" x2="200" y2="88" stroke="#64748b" stroke-width="2" marker-end="url(#arr-slate)" />
+              <path d="M 346 88 L 372 88 L 372 58 L 400 58" fill="none" stroke="#4f46e5" stroke-width="2" marker-end="url(#arr-indigo)" />
+              <path d="M 346 88 L 372 88 L 372 172 L 400 172" fill="none" stroke="#4f46e5" stroke-width="2" marker-end="url(#arr-indigo)" />
+              <path d="M 556 58 L 578 58 L 578 130 L 598 130" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arr-slate)" />
+              <path d="M 556 172 L 578 172 L 578 188 L 598 188" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arr-slate)" />
+              <path d="M 274 146 L 274 268 L 598 268" fill="none" stroke="#e11d48" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arr-slate)" />
+              <text x="435" y="260" text-anchor="middle" font-size="10.5" font-weight="600" fill="#e11d48">大氧化代谢熵债 E(t) + 缺口压强驱动混沌张力</text>
 
-              <!-- Layer 1 -->
+              <!-- 进入 L6 3D渲染与LLM -->
+              <line x1="756" y1="120" x2="794" y2="120" stroke="#0d9488" stroke-width="2.2" marker-end="url(#arr-teal)" />
+              <line x1="756" y1="242" x2="794" y2="242" stroke="#4f46e5" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arr-indigo)" />
+
+              <!-- L1 -->
               <g class="arch-node cursor-pointer" data-layer="L1">
-                <rect x="18" y="38" width="157" height="100" rx="10" fill="#f8fafc" stroke="#334155" stroke-width="1.8" />
-                <rect x="18" y="38" width="157" height="24" rx="10" fill="#0f172a" />
-                <text x="96" y="54" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">L1 · 物质 DNA 池</text>
-                <text x="96" y="80" text-anchor="middle" font-size="11" font-weight="600" fill="#1e293b">物质基元 / 物理标准</text>
-                <text x="96" y="99" text-anchor="middle" font-size="10" fill="#64748b">• 支持敲除（遗传缺失）</text>
-                <text x="96" y="115" text-anchor="middle" font-size="10" fill="#64748b">• 支持注入（奇点突变）</text>
-                <text x="96" y="130" text-anchor="middle" font-size="10" fill="#64748b">• 含物理硬天花板标签</text>
+                <rect x="14" y="38" width="148" height="102" rx="10" fill="#f8fafc" stroke="#334155" stroke-width="1.8" />
+                <rect x="14" y="38" width="148" height="24" rx="10" fill="#0f172a" />
+                <text x="88" y="54" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">L1 · 34 项物质 DNA</text>
+                <text x="88" y="80" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1e293b">全史跨度基因库</text>
+                <text x="88" y="98" text-anchor="middle" font-size="9.5" fill="#64748b">• 陶器 → 量子/聚变</text>
+                <text x="88" y="114" text-anchor="middle" font-size="9.5" fill="#64748b">• 敲除缺失 / 奇点注入</text>
+                <text x="88" y="130" text-anchor="middle" font-size="9.5" fill="#64748b">• 造物工坊自由合成</text>
               </g>
 
-              <!-- Layer 2 -->
+              <!-- L2 -->
               <g class="arch-node cursor-pointer" data-layer="L2">
-                <rect x="228" y="32" width="157" height="112" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8" />
-                <rect x="228" y="32" width="157" height="24" rx="10" fill="#4f46e5" />
-                <text x="306" y="48" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">L2 · 蛋白质工艺层</text>
-                <text x="306" y="74" text-anchor="middle" font-size="11" font-weight="600" fill="#1e1b4b">8 项刚性需求竞标</text>
-                <text x="306" y="92" text-anchor="middle" font-size="10" fill="#4338ca">• 廉价挤出 (γ=2.5)</text>
-                <text x="306" y="108" text-anchor="middle" font-size="10" fill="#4338ca">• 缺口压强代偿肥大</text>
-                <text x="306" y="124" text-anchor="middle" font-size="10" fill="#4338ca">• 6 维底层工艺升级</text>
+                <rect x="202" y="32" width="144" height="114" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8" />
+                <rect x="202" y="32" width="144" height="24" rx="10" fill="#4f46e5" />
+                <text x="274" y="48" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">L2 · 工艺代偿引擎</text>
+                <text x="274" y="74" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1e1b4b">8 项刚性需求竞标</text>
+                <text x="274" y="92" text-anchor="middle" font-size="9.5" fill="#4338ca">• 廉价挤出 (γ=2.5)</text>
+                <text x="274" y="108" text-anchor="middle" font-size="9.5" fill="#4338ca">• 缺口压强代偿肥大</text>
+                <text x="274" y="124" text-anchor="middle" font-size="9.5" fill="#4338ca">• 6 维底层工艺早产</text>
               </g>
 
-              <!-- Layer 3 (Body) -->
+              <!-- L3 -->
               <g class="arch-node cursor-pointer" data-layer="L3">
-                <rect x="458" y="16" width="167" height="92" rx="10" fill="#f0fdf4" stroke="#059669" stroke-width="1.8" />
-                <rect x="458" y="16" width="167" height="24" rx="10" fill="#059669" />
-                <text x="541" y="32" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">L3 · 社会躯体硬件</text>
-                <text x="541" y="58" text-anchor="middle" font-size="10.5" font-weight="600" fill="#064e3b">5 维物理实体形态 B(t)</text>
-                <text x="541" y="76" text-anchor="middle" font-size="10" fill="#047857">代谢功率 · 精密刚性</text>
-                <text x="541" y="92" text-anchor="middle" font-size="10" fill="#047857">空间延展 · 认知 · 威慑</text>
+                <rect x="402" y="14" width="154" height="92" rx="10" fill="#f0fdf4" stroke="#059669" stroke-width="1.8" />
+                <rect x="402" y="14" width="154" height="24" rx="10" fill="#059669" />
+                <text x="479" y="30" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">L3 · 社会躯体硬件</text>
+                <text x="479" y="56" text-anchor="middle" font-size="10.5" font-weight="600" fill="#064e3b">5 维物理实体 B(t)</text>
+                <text x="479" y="74" text-anchor="middle" font-size="9.5" fill="#047857">代谢功率 · 精密刚性</text>
+                <text x="479" y="90" text-anchor="middle" font-size="9.5" fill="#047857">空间延展 · 认知 · 威慑</text>
               </g>
 
-              <!-- Layer 4 (Hormones) -->
+              <!-- L4 -->
               <g class="arch-node cursor-pointer" data-layer="L4">
-                <rect x="458" y="126" width="167" height="98" rx="10" fill="#fdf2f8" stroke="#db2777" stroke-width="1.8" />
-                <rect x="458" y="126" width="167" height="24" rx="10" fill="#db2777" />
-                <text x="541" y="142" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">L4 · 文明内分泌激素</text>
-                <text x="541" y="168" text-anchor="middle" font-size="10.5" font-weight="600" fill="#831843">6 维集体心智人格 H(t)</text>
-                <text x="541" y="186" text-anchor="middle" font-size="10" fill="#9d174d">多巴胺 · 催产素 · 皮质醇</text>
-                <text x="541" y="202" text-anchor="middle" font-size="10" fill="#9d174d">肾上腺素 · 血清素 · 褪黑素</text>
+                <rect x="402" y="124" width="154" height="100" rx="10" fill="#fdf2f8" stroke="#db2777" stroke-width="1.8" />
+                <rect x="402" y="124" width="154" height="24" rx="10" fill="#db2777" />
+                <text x="479" y="140" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">L4 · 激素与文化力场</text>
+                <text x="479" y="166" text-anchor="middle" font-size="10.5" font-weight="600" fill="#831843">6 维激素 + 4 轴文化</text>
+                <text x="479" y="184" text-anchor="middle" font-size="9.5" fill="#9d174d">多巴胺·催产素·皮质醇</text>
+                <text x="479" y="200" text-anchor="middle" font-size="9.5" fill="#9d174d">内观/密室/刚性/燃耗</text>
               </g>
 
-              <!-- Layer 5 (Diagnosis & Phase Leap) -->
+              <!-- L5 -->
               <g class="arch-node cursor-pointer" data-layer="L5">
-                <rect x="678" y="48" width="164" height="232" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.8" />
-                <rect x="678" y="48" width="164" height="26" rx="10" fill="#d97706" />
-                <text x="760" y="65" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">L5 · 相变与表型诊断</text>
-                <text x="760" y="96" text-anchor="middle" font-size="10.5" font-weight="700" fill="#78350f">① 大氧化危机三选一</text>
-                <text x="760" y="112" text-anchor="middle" font-size="9.5" fill="#92400e">修己跃迁 / 改世强控 / 崩溃</text>
-                <line x1="696" y1="126" x2="824" y2="126" stroke="#fde68a" />
-                <text x="760" y="146" text-anchor="middle" font-size="10.5" font-weight="700" fill="#78350f">② 历史变构酶极性反转</text>
-                <text x="760" y="162" text-anchor="middle" font-size="9.5" fill="#92400e">铁血整合 / 捕食 / 纯化 / 破壁</text>
-                <line x1="696" y1="176" x2="824" y2="176" stroke="#fde68a" />
-                <text x="760" y="196" text-anchor="middle" font-size="10.5" font-weight="700" fill="#78350f">③ 存在三难罗盘 P(t)</text>
-                <text x="760" y="212" text-anchor="middle" font-size="9.5" fill="#92400e">存续 · 表达 · 共生定位</text>
-                <line x1="696" y1="226" x2="824" y2="226" stroke="#fde68a" />
-                <text x="760" y="246" text-anchor="middle" font-size="10.5" font-weight="700" fill="#78350f">④ 文明人格诊断书</text>
-                <text x="760" y="262" text-anchor="middle" font-size="9.5" fill="#92400e">7 类发育表型与病理告警</text>
+                <rect x="600" y="32" width="156" height="254" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.8" />
+                <rect x="600" y="32" width="156" height="26" rx="10" fill="#d97706" />
+                <text x="678" y="49" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">L5 · 相变与混沌引擎</text>
+                <text x="678" y="79" text-anchor="middle" font-size="10" font-weight="700" fill="#78350f">① 大氧化熵债三选一</text>
+                <text x="678" y="95" text-anchor="middle" font-size="9.5" fill="#92400e">修己 / 强控 / 崩溃</text>
+                <line x1="616" y1="108" x2="740" y2="108" stroke="#fde68a" />
+                <text x="678" y="126" text-anchor="middle" font-size="10" font-weight="700" fill="#78350f">② 4 类历史变构酶</text>
+                <text x="678" y="142" text-anchor="middle" font-size="9.5" fill="#92400e">整合 / 捕食 / 纯化 / 破壁</text>
+                <line x1="616" y1="155" x2="740" y2="155" stroke="#fde68a" />
+                <text x="678" y="173" text-anchor="middle" font-size="10" font-weight="700" fill="#78350f">③ 混沌沙堆突变体</text>
+                <text x="678" y="189" text-anchor="middle" font-size="9.5" fill="#92400e">6 维特质 × 6 深时算子</text>
+                <line x1="616" y1="202" x2="740" y2="202" stroke="#fde68a" />
+                <text x="678" y="220" text-anchor="middle" font-size="10" font-weight="700" fill="#78350f">④ 0 号地球镜像比对</text>
+                <text x="678" y="236" text-anchor="middle" font-size="9.5" fill="#92400e">偏离度 + 4 条抗熵轨</text>
+                <text x="678" y="256" text-anchor="middle" font-size="9.5" fill="#b45309">存在三难 P(t) + 7 表型</text>
+              </g>
+
+              <!-- L6 3D 渲染与 Qwen -->
+              <g class="arch-node cursor-pointer" data-layer="L6">
+                <rect x="796" y="32" width="170" height="164" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8" />
+                <rect x="796" y="32" width="170" height="26" rx="10" fill="#0d9488" />
+                <text x="881" y="49" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">L6a · 纯 Three.js 3D</text>
+                <text x="881" y="78" text-anchor="middle" font-size="10" font-weight="700" fill="#115e59">28×28 体素浮空孤岛</text>
+                <text x="881" y="96" text-anchor="middle" font-size="9.5" fill="#0f766e">• 4 层剖面矿脉实时掏空</text>
+                <text x="881" y="112" text-anchor="middle" font-size="9.5" fill="#0f766e">• 8 类文化建筑 + 社会围墙</text>
+                <text x="881" y="128" text-anchor="middle" font-size="9.5" fill="#0f766e">• 5 类巨型发光突变雕塑</text>
+                <text x="881" y="144" text-anchor="middle" font-size="9.5" fill="#0f766e">• 6 套纪元光影 + 真投影</text>
+                <text x="881" y="160" text-anchor="middle" font-size="9.5" fill="#0f766e">• 0 号地球实时分屏光幕</text>
+                <text x="881" y="176" text-anchor="middle" font-size="9.5" fill="#0f766e">• 3D 标注牌 + 1.65s 生长</text>
+              </g>
+
+              <g class="arch-node cursor-pointer" data-layer="L6B">
+                <rect x="796" y="210" width="170" height="76" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.6" />
+                <rect x="796" y="210" width="170" height="24" rx="10" fill="#312e81" />
+                <text x="881" y="226" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">L6b · Qwen LLM 代理</text>
+                <text x="881" y="250" text-anchor="middle" font-size="9.5" fill="#312e81">POST /api/mirror/evolve</text>
+                <text x="881" y="266" text-anchor="middle" font-size="9.5" fill="#4338ca">无道德狂想 + 有界 DSL 合并</text>
               </g>
             </svg>
           </div>
 
-          <!-- 交互式层级说明盒 -->
           <div id="archDetailBox" class="mt-3 p-4 rounded-xl bg-stone-50 dark:bg-slate-800/70 border border-stone-200 dark:border-slate-700 text-xs sm:text-sm">
-            <div class="font-bold text-indigo-700 dark:text-indigo-400 mb-1" id="archDetailTitle">提示：点击上方架构图中的任意层级（L1–L5）查看其数据契约</div>
-            <p class="text-slate-600 dark:text-slate-300" id="archDetailText">整个引擎沿 5 个连续纪元（前工业 → 机械重工 → 电气系统 → 信息控制 → 近未来）按 T → T+1 滚动演化，不存在单次静态快照，从而彻底解决“先有鸡还是先有蛋”的技术前置死锁。</p>
+            <div class="font-bold text-indigo-700 dark:text-indigo-400 mb-1" id="archDetailTitle">提示：点击上方架构图中的任意层级（L1–L6）查看数据契约与对应工程模块</div>
+            <p class="text-slate-600 dark:text-slate-300" id="archDetailText">引擎沿 5 个连续历史纪元（10000 BCE 陶器 → 未来量子/核聚变）并行演算「0 号现实地球」与「当前镜像世界」，并将确定性动力学、混沌突变体与可选 Qwen LLM 狂想注入实时同步至纯 Three.js 3D 浮空孤岛。</p>
           </div>
         </div>
 
-        <!-- 2.2 全局状态空间 6 组向量 -->
+        <!-- 2.2 全局状态空间 -->
         <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs">
-          <h3 class="text-base font-bold mb-3">2.2 跨纪元传递的 6 组标准化状态向量（值域均归一化至 [0, 100]）</h3>
+          <h3 class="text-base font-bold mb-3">2.2 跨纪元传递的标准化状态空间（基础 6 组 + 镜像/混沌扩展层）</h3>
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse text-xs sm:text-sm">
               <thead>
                 <tr class="border-b border-stone-200 dark:border-slate-700 text-slate-500 font-mono text-xs">
-                  <th class="py-2 pr-4">向量名称</th>
+                  <th class="py-2 pr-4">向量 / 模型</th>
                   <th class="py-2 pr-4">符号</th>
                   <th class="py-2">维度构成与工程定义</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-stone-100 dark:divide-slate-800">
                 <tr>
-                  <td class="py-2.5 pr-4 font-semibold whitespace-nowrap">1. 物质基因池</td>
+                  <td class="py-2.5 pr-4 font-semibold whitespace-nowrap">1. 全史物质基因池</td>
                   <td class="py-2.5 pr-4 font-mono font-bold text-indigo-600 dark:text-indigo-400">D(t)</td>
-                  <td class="py-2.5 text-slate-600 dark:text-slate-300">全部 DNA 节点的实时状态：<code>启用</code> / <code>敲除缺失</code> / <code>纪元 t 注入突变</code> / <code>未解锁</code> / <code>表观沉默</code></td>
+                  <td class="py-2.5 text-slate-600 dark:text-slate-300">34 项全史 DNA + 用户自定义合成基因的实时状态：<code>启用</code> / <code>敲除缺失</code> / <code>纪元 t 注入</code> / <code>表观沉默</code></td>
                 </tr>
                 <tr>
                   <td class="py-2.5 pr-4 font-semibold whitespace-nowrap">2. 底层工艺等级</td>
@@ -498,17 +542,27 @@
                 <tr>
                   <td class="py-2.5 pr-4 font-semibold whitespace-nowrap">4. 文明内分泌激素</td>
                   <td class="py-2.5 pr-4 font-mono font-bold text-pink-600 dark:text-pink-400">H(t)</td>
-                  <td class="py-2.5 text-slate-600 dark:text-slate-300">6 维集体人格：<code>实证多巴胺(dop)</code>、<code>共情催产素(oxy)</code>、<code>秩序皮质醇(cor)</code>、<code>扩张肾上腺素(adr)</code>、<code>平权血清素(ser)</code>、<code>敬畏褪黑素(mel)</code></td>
+                  <td class="py-2.5 text-slate-600 dark:text-slate-300">6 维集体人格：<code>多巴胺(dop)</code>、<code>催产素(oxy)</code>、<code>皮质醇(cor)</code>、<code>肾上腺素(adr)</code>、<code>血清素(ser)</code>、<code>褪黑素(mel)</code></td>
                 </tr>
                 <tr>
                   <td class="py-2.5 pr-4 font-semibold whitespace-nowrap">5. 代谢熵债毒素</td>
                   <td class="py-2.5 pr-4 font-mono font-bold text-rose-600 dark:text-rose-400">E(t)</td>
-                  <td class="py-2.5 text-slate-600 dark:text-slate-300">4 类大氧化副产物：<code>生态热力学熵债(eco)</code>、<code>个体异化熵债(ali)</code>、<code>认知撕裂熵债(cog)</code>、<code>暴力反噬熵债(vio)</code></td>
+                  <td class="py-2.5 text-slate-600 dark:text-slate-300">4 类大氧化副产物：<code>生态债(eco)</code>、<code>异化债(ali)</code>、<code>认知债(cog)</code>、<code>暴力债(vio)</code></td>
                 </tr>
                 <tr>
                   <td class="py-2.5 pr-4 font-semibold whitespace-nowrap">6. 存在三难坐标</td>
                   <td class="py-2.5 pr-4 font-mono font-bold text-amber-600 dark:text-amber-400">P(t)</td>
-                  <td class="py-2.5 text-slate-600 dark:text-slate-300">归一化三角重心（总和恒为 100%）：<code>存续(sur)</code>、<code>表达(exp)</code>、<code>共生(sym)</code></td>
+                  <td class="py-2.5 text-slate-600 dark:text-slate-300">归一化三角重心（恒和 100%）：<code>存续(sur)</code>、<code>表达(exp)</code>、<code>共生(sym)</code></td>
+                </tr>
+                <tr class="bg-amber-50/40 dark:bg-amber-950/10">
+                  <td class="py-2.5 pr-4 font-semibold whitespace-nowrap">7. 无道德文化力场</td>
+                  <td class="py-2.5 pr-4 font-mono font-bold text-amber-700 dark:text-amber-300">F_cul</td>
+                  <td class="py-2.5 text-slate-600 dark:text-slate-300">4 轴双极向量 [-100, +100]：<code>向内修持↔向外扩张</code>、<code>密室秘传↔开放实证</code>、<code>刚性秩序↔柔性共生</code>、<code>低熵节律↔高燃耗散</code></td>
+                </tr>
+                <tr class="bg-teal-50/40 dark:bg-teal-950/10">
+                  <td class="py-2.5 pr-4 font-semibold whitespace-nowrap">8. 混沌与镜像状态</td>
+                  <td class="py-2.5 pr-4 font-mono font-bold text-teal-700 dark:text-teal-300">M_chaos</td>
+                  <td class="py-2.5 text-slate-600 dark:text-slate-300">世界线种子 <code>#seed</code>、纪元混沌指数/沙堆张力、突变体 <code>TraitGenome</code>、偏离地球度、四轨抗熵归属与 <code>VoxelWorldModel</code></td>
                 </tr>
               </tbody>
             </table>
@@ -526,61 +580,63 @@
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <!-- GeneNode YAML 结构 -->
           <div class="lg:col-span-6 rounded-2xl bg-slate-900 text-slate-100 border border-slate-800 overflow-hidden shadow-xs flex flex-col">
             <div class="px-4 py-3 bg-slate-950/70 border-b border-slate-800 flex items-center justify-between">
-              <span class="font-mono text-xs font-semibold text-indigo-300">GeneNode Schema (YAML / JSON 统一抽象)</span>
+              <span class="font-mono text-xs font-semibold text-indigo-300">GeneNode Schema (v2.0 TypeScript / YAML 契约)</span>
               <button id="copySchemaBtn" type="button" class="no-print px-2.5 py-1 rounded-md text-[11px] font-mono bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
                 复制 Schema
               </button>
             </div>
             <pre id="schemaCode" class="p-4 text-[11.5px] font-mono leading-relaxed overflow-x-auto text-slate-200 flex-1">GeneNode:
-  id: string                     # 唯一标识
-  name: string                   # 物质/技术名称
-  origin_epoch: 1..5             # 最早出现纪元（奇点突变可改写）
-  craft_req: { craft_id: 0..100 }# 解锁前置底层工艺等级（天然物为空）
+  id: string                     # 唯一标识 (34 内置 + custom_*)
+  name: string                   # 完整物质/发明名称
+  shortName: string              # 控制台矩阵简称
+  category: 'base' | 'mutation'  # 现实基石(32) 或 奇点突变(2)
+  origin_epoch: 1..5             # 历史出现纪元 (E1 陶器 -> E5 量子)
+  historicalYear?: string        # 历史纪年标注 (如 "约 10000 BCE")
+  voxelEffectHint?: string       # 3D 孤岛敲除/激活后的地貌视觉提示
+  craft_req: { craft_id: 0..100 }# 解锁前置底层工艺等级
   accessibility: 0.1..1.0        # 普及系数 = 原料丰度 × 加工便利度
   supply:                        # 对 8 项刚性物理需求的供给 [0..100]
     [光学观测, 耐蚀容器, 柔性缓冲密封, 能源转换,
      动力传输, 信息载体, 空间移动, 防御威慑]
-  hard_ceilings: string[]        # 物理硬上限 (LOW_TEMP/NO_VACUUM/OPAQUE)
-  craft_feedback: { id: 0..1.0 } # 大规模使用后反哺底层工艺的权重
+  hard_ceilings: string[]        # 物理硬墙 (FRAGILE/LOW_TEMP/HEAT_WALL...)
+  craft_feedback: { id: 0..1.0 } # 大规模表达后反哺 6 维工艺权重
   social_props:                  # 5 条第一性原理社会博弈属性 [-1..+1]
     concentration: float         # +1 极度垄断 / -1 去中心化平权
     rigidity: float              # +1 零容错刚性 / -1 高柔韧宽容
     surplus: float               # +1 极高生存盈余 / -1 高耗人力
     verifiability: float         # +1 人人可独立验证 / -1 黑盒垄断
     offense_ratio: float         # +1 进攻远易防御 / -1 防御稳态占优
-  debt_emission: [eco,ali,cog,vio] # 必然排放的 4 类熵债系数 [0..1]
+  debt_emission: [eco,ali,cog,vio] # 排放 4 类代谢熵债系数 [0..1]
   debt_consumer: [eco,ali,cog,vio] # 可选：有氧呼吸解毒消耗系数</pre>
           </div>
 
-          <!-- 5 条第一性原理转化律 -->
           <div class="lg:col-span-6 rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs space-y-3">
-            <h3 class="text-base font-bold">物质如何合法地分泌激素？（5 条第一性原理转化律）</h3>
+            <h3 class="text-base font-bold">物质如何决定文化？（5 条第一性原理转化律）</h3>
             <p class="text-xs text-slate-500 dark:text-slate-400">
-              用户新增任意虚构物质时，只需填写客观物理参数，引擎通过以下 5 条博弈桥梁自动计算激素分泌，无需任何硬编码结局。
+              无论敲除 34 项历史发明中的哪一项，或在「造物工坊」自定义虚构物质，引擎均只读客观物理参数，自动推导出社会激素与文化力场，绝不依赖硬编码结局：
             </p>
             <div class="space-y-2.5 text-xs">
               <div class="p-3 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
-                <div class="font-bold text-slate-900 dark:text-white">① 资源稀缺度与门槛 (concentration) → 决定谁掌握生产资料</div>
-                <div class="text-slate-600 dark:text-slate-400 mt-0.5">低门槛普及（如玻璃、纸张）升<strong>平权血清素</strong>；极度稀缺（如天然水晶）升<strong>寡头垄断</strong>。</div>
+                <div class="font-bold text-slate-900 dark:text-white">① 资源稀缺度与门槛 (concentration) → 生产资料归属</div>
+                <div class="text-slate-600 dark:text-slate-400 mt-0.5">低门槛普及（玻璃、纸印）推高<strong>平权血清素</strong>；高稀缺（天然水晶）催生<strong>密室寡头与高墙围合</strong>。</div>
               </div>
               <div class="p-3 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
-                <div class="font-bold text-slate-900 dark:text-white">② 容错率与耦合刚性 (rigidity) → 决定犯错代价</div>
-                <div class="text-slate-600 dark:text-slate-400 mt-0.5">零容错刚性系统（钢轨网、硬密封）极大推高<strong>秩序皮质醇</strong>，并挤压<strong>共情宽容度</strong>。</div>
+                <div class="font-bold text-slate-900 dark:text-white">② 容错率与耦合刚性 (rigidity) → 社会犯错代价</div>
+                <div class="text-slate-600 dark:text-slate-400 mt-0.5">无橡胶后的刚性正交钢轨与零公差密封推高<strong>秩序皮质醇</strong>，压缩个体弹性空间。</div>
               </div>
               <div class="p-3 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
-                <div class="font-bold text-slate-900 dark:text-white">③ 生存盈余与减痛力 (surplus) → 决定零和抢食 vs 正和共生</div>
-                <div class="text-slate-600 dark:text-slate-400 mt-0.5">能源与医药盈余解除生存恐惧，自然分泌<strong>共情催产素</strong>；长期匮乏则诱发<strong>粗暴掠夺</strong>。</div>
+                <div class="font-bold text-slate-900 dark:text-white">③ 生存盈余与减痛力 (surplus) → 零和抢食 vs 正和共生</div>
+                <div class="text-slate-600 dark:text-slate-400 mt-0.5">能源、冷链与医药盈余分泌<strong>共情催产素</strong>；敲除柳树叶/医药则逼出低耗苦修与灵肉内观文化。</div>
               </div>
               <div class="p-3 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
-                <div class="font-bold text-slate-900 dark:text-white">④ 真相独立验证成本 (verifiability) → 决定理性 vs 盲从</div>
-                <div class="text-slate-600 dark:text-slate-400 mt-0.5">可低成本观测复现升<strong>实证多巴胺</strong>；黑盒不透明则滋生神秘主义与信息垄断。</div>
+                <div class="font-bold text-slate-900 dark:text-white">④ 真相独立验证成本 (verifiability) → 开放实证 vs 黑盒秘传</div>
+                <div class="text-slate-600 dark:text-slate-400 mt-0.5">玻璃透镜与文字账本升<strong>实证多巴胺</strong>；黑盒传感则滋生声学暗室与行会秘传制度。</div>
               </div>
               <div class="p-3 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
-                <div class="font-bold text-slate-900 dark:text-white">⑤ 破坏力与防御力之比 (offense_ratio) → 决定掠夺收益</div>
-                <div class="text-slate-600 dark:text-slate-400 mt-0.5">进攻收益远大于生产收益时，激增<strong>扩张肾上腺素</strong>并瓦解<strong>敬畏褪黑素</strong>。</div>
+                <div class="font-bold text-slate-900 dark:text-white">⑤ 攻防破坏力之比 (offense_ratio) → 掠夺收益与威慑边界</div>
+                <div class="text-slate-600 dark:text-slate-400 mt-0.5">火药与绝对武力推高<strong>扩张肾上腺素</strong>并瓦解敬畏刹车；无火药则保留古堡骑士与发条契约城邦。</div>
               </div>
             </div>
           </div>
@@ -588,24 +644,22 @@
       </section>
 
       <!-- =====================================================================
-           第 4 章：六大文明激素、双极病理与 7 类人格原型
+           第 4 章：六大文明激素、双极病理与 7 类表型
            ===================================================================== -->
       <section id="sec-hormones" class="space-y-6">
         <div class="flex items-baseline gap-3 border-b border-stone-200 dark:border-slate-800 pb-3">
           <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">CHAPTER 04</span>
-          <h2 class="text-xl sm:text-2xl font-bold">六大文明激素、双极病理与文明人格图谱</h2>
+          <h2 class="text-xl sm:text-2xl font-bold">六大文明激素、双极病理与 7 类演化表型</h2>
         </div>
 
-        <!-- 4.1 交互式激素光谱检视器 -->
         <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
-              <h3 class="text-base font-bold">4.1 六大文明激素双极病理谱（生物体无绝对“好激素”，过低或过高皆为病理）</h3>
-              <p class="text-xs text-slate-500 mt-0.5">点击下方任意激素并拖动体验滑块，直观观察其在不同浓度区间触发的社会表型。</p>
+              <h3 class="text-base font-bold">4.1 六大文明激素双极响应谱（无绝对“好激素”，过低与过高皆呈极端态）</h3>
+              <p class="text-xs text-slate-500 mt-0.5">选择任意激素并拖动滑块，实时查看不同浓度区间触发的社会心智表型。</p>
             </div>
           </div>
 
-          <!-- 交互体验条 -->
           <div class="no-print mb-5 p-4 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
             <div class="flex flex-wrap gap-1.5 mb-3" id="hormoneTabs"></div>
             <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
@@ -616,14 +670,14 @@
                 </div>
                 <input id="hPreviewSlider" type="range" min="0" max="100" value="55" class="w-full accent-indigo-600 cursor-pointer" />
                 <div class="flex justify-between text-[10px] font-mono text-slate-400">
-                  <span>0 缺乏病理 (&lt;35)</span>
-                  <span>35–75 健康稳态</span>
-                  <span>100 亢进病理 (&gt;75)</span>
+                  <span>0 低谷态 (&lt;35)</span>
+                  <span>35–75 动态均衡</span>
+                  <span>100 亢进态 (&gt;75)</span>
                 </div>
               </div>
               <div class="md:col-span-7 p-3 rounded-lg bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-700">
                 <div class="flex items-center gap-2 mb-1">
-                  <span id="hPreviewBadge" class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800">健康表达</span>
+                  <span id="hPreviewBadge" class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800">动态均衡</span>
                   <span id="hPreviewMeta" class="text-xs text-slate-500">探索与奖赏递质</span>
                 </div>
                 <div id="hPreviewDesc" class="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200"></div>
@@ -631,15 +685,14 @@
             </div>
           </div>
 
-          <!-- 完整 6 维激素对照表 -->
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse text-xs">
               <thead>
                 <tr class="border-b border-stone-200 dark:border-slate-700 text-slate-500 font-mono">
                   <th class="py-2 pr-3">文明激素</th>
-                  <th class="py-2 pr-3">健康区间 (35–75)</th>
-                  <th class="py-2 pr-3 text-amber-700 dark:text-amber-400">浓度过低（缺乏症 &lt;35）</th>
-                  <th class="py-2 text-rose-700 dark:text-rose-400">浓度过高（亢进病理 &gt;75）</th>
+                  <th class="py-2 pr-3">均衡区间 (35–75)</th>
+                  <th class="py-2 pr-3 text-amber-700 dark:text-amber-400">低谷态 (&lt;35)</th>
+                  <th class="py-2 text-rose-700 dark:text-rose-400">亢进态 (&gt;75)</th>
                 </tr>
               </thead>
               <tbody id="hormoneTableBody" class="divide-y divide-stone-100 dark:divide-slate-800"></tbody>
@@ -647,75 +700,50 @@
           </div>
         </div>
 
-        <!-- 4.2 关键人格的数学组合定义 + 7 大诊断表型 -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div class="lg:col-span-5 rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs space-y-3">
-            <h3 class="text-base font-bold">4.2 社会性格的精确数学定义</h3>
-            <div class="space-y-2.5 text-xs">
-              <div class="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-900">
-                <div class="font-bold text-indigo-800 dark:text-indigo-300">聪明（高智识文明）</div>
-                <div class="font-mono text-[11px] mt-0.5 text-slate-600 dark:text-slate-300">高 H_dop (多巴胺) + 躯体高认知带宽/精密刚性</div>
-              </div>
-              <div class="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900">
-                <div class="font-bold text-emerald-800 dark:text-emerald-300">善良（正和共生文明）</div>
-                <div class="font-mono text-[11px] mt-0.5 text-slate-600 dark:text-slate-300">高 H_oxy (催产素) + 适中 H_ser (平权) + 足够 H_mel (敬畏)</div>
-              </div>
-              <div class="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900">
-                <div class="font-bold text-amber-800 dark:text-amber-300">粗暴（掠夺失控文明）</div>
-                <div class="font-mono text-[11px] mt-0.5 text-slate-600 dark:text-slate-300">极高 H_adr (肾上腺素) + 极低 H_mel (敬畏) + 低 H_dop</div>
-              </div>
-              <div class="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/70 dark:border-rose-900">
-                <div class="font-bold text-rose-800 dark:text-rose-300">高智商反人格（冷血工具化）</div>
-                <div class="font-mono text-[11px] mt-0.5 text-slate-600 dark:text-slate-300">极高 H_dop + 极高 H_cor (秩序) + 极低 H_oxy (共情 ≤35)</div>
-              </div>
+        <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs">
+          <h3 class="text-base font-bold mb-3">4.2 躯体 × 激素组合诊断：7 类经典文明发育表型</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+            <div class="p-3 rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/60 dark:bg-slate-800/40">
+              <div class="font-bold text-rose-700 dark:text-rose-400">1. 精密冷血蚁巢</div>
+              <div class="font-mono text-[10px] text-slate-500 mt-0.5">H_dop≥65 · H_cor≥75 · H_oxy≤35</div>
+              <p class="text-slate-600 dark:text-slate-300 mt-1">城市如钟表般精密，个体高度齿轮化，零容错轨道秩序压倒共情。</p>
             </div>
-          </div>
-
-          <div class="lg:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs">
-            <h3 class="text-base font-bold mb-3">4.3 躯体 × 激素错配诊断：7 类文明表型图谱</h3>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              <div class="p-3 rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/60 dark:bg-slate-800/40">
-                <div class="font-bold text-rose-700 dark:text-rose-400">1. 精密冷血蚁巢（高智商反人格）</div>
-                <div class="font-mono text-[10.5px] text-slate-500 mt-0.5">H_dop≥65, H_cor≥75, H_oxy≤35</div>
-                <p class="text-slate-600 dark:text-slate-300 mt-1">城市如钟表般精密，但个体完全耗材化，偏差者被冷酷清除。</p>
-              </div>
-              <div class="p-3 rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/60 dark:bg-slate-800/40">
-                <div class="font-bold text-amber-700 dark:text-amber-400">2. 粗暴钢铁巨婴（反社会掠夺体）</div>
-                <div class="font-mono text-[10.5px] text-slate-500 mt-0.5">B_威慑≥70, H_adr≥75, H_mel≤35</div>
-                <p class="text-slate-600 dark:text-slate-300 mt-1">破坏力远超道德消化能力，对外掠夺，极易引发核/生态自毁。</p>
-              </div>
-              <div class="p-3 rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/60 dark:bg-slate-800/40">
-                <div class="font-bold text-slate-800 dark:text-slate-200">3. 铁幕和平活化石（高存续僵化体）</div>
-                <div class="font-mono text-[10.5px] text-slate-500 mt-0.5">P_sur≥44%, H_cor≥75, H_adr≤35</div>
-                <p class="text-slate-600 dark:text-slate-300 mt-1">彻底消除战争与内乱，但锁死一切变异，在封闭中丧失活力。</p>
-              </div>
-              <div class="p-3 rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/60 dark:bg-slate-800/40">
-                <div class="font-bold text-orange-700 dark:text-orange-400">4. 高燃癌变扩张体（表达过载）</div>
-                <div class="font-mono text-[10.5px] text-slate-500 mt-0.5">P_exp≥44%, max(E_t)≥65</div>
-                <p class="text-slate-600 dark:text-slate-300 mt-1">科技与扩张登峰造极，但熵债急剧逼近大氧化毒爆红线。</p>
-              </div>
-              <div class="p-3 rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/60 dark:bg-slate-800/40">
-                <div class="font-bold text-purple-700 dark:text-purple-400">5. 道德清洗神权体（善意黑化变异）</div>
-                <div class="font-mono text-[10.5px] text-slate-500 mt-0.5">触发纯化清洗酶 且 H_cor≥70, H_dop≤45</div>
-                <p class="text-slate-600 dark:text-slate-300 mt-1">高举绝对善意旗帜清除异见与理性，科研与人文出现剧烈断层。</p>
-              </div>
-              <div class="p-3 rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/60 dark:bg-slate-800/40">
-                <div class="font-bold text-sky-700 dark:text-sky-400">6. 脆弱温室智者（低应激理想国）</div>
-                <div class="font-mono text-[10.5px] text-slate-500 mt-0.5">P_sym≥44%, H_cor≤35, B_威慑≤40</div>
-                <p class="text-slate-600 dark:text-slate-300 mt-1">聪明善良、共识温暖，但免疫真空，极易被捕食酶一键夺舍。</p>
-              </div>
-              <div class="sm:col-span-2 p-3 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30">
-                <div class="font-bold text-emerald-800 dark:text-emerald-300">7. 有氧跃迁共生体（健康演进稳态）</div>
-                <div class="font-mono text-[10.5px] text-emerald-700 dark:text-emerald-400 mt-0.5">P_sur / P_exp / P_sym 均处于 26% ~ 40%，无失控熵债</div>
-                <p class="text-slate-700 dark:text-slate-300 mt-1">既保持突破物理边界的锋芒，又有敬畏伦理刹车与危机消化能力，能借大氧化危机跃入更高文明维度。</p>
-              </div>
+            <div class="p-3 rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/60 dark:bg-slate-800/40">
+              <div class="font-bold text-amber-700 dark:text-amber-400">2. 粗暴钢铁巨婴</div>
+              <div class="font-mono text-[10px] text-slate-500 mt-0.5">B_威慑≥70 · H_adr≥75 · H_mel≤35</div>
+              <p class="text-slate-600 dark:text-slate-300 mt-1">破坏力远超伦理与制度消化能力，暴力反噬熵债急速逼近红线。</p>
+            </div>
+            <div class="p-3 rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/60 dark:bg-slate-800/40">
+              <div class="font-bold text-slate-800 dark:text-slate-200">3. 铁幕和平活化石</div>
+              <div class="font-mono text-[10px] text-slate-500 mt-0.5">P_sur≥44% · H_cor≥75 · H_adr≤35</div>
+              <p class="text-slate-600 dark:text-slate-300 mt-1">消除战争与内乱，但锁死一切变异，以晶体冻结换取超长存续。</p>
+            </div>
+            <div class="p-3 rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/60 dark:bg-slate-800/40">
+              <div class="font-bold text-orange-700 dark:text-orange-400">4. 高燃癌变扩张体</div>
+              <div class="font-mono text-[10px] text-slate-500 mt-0.5">P_exp≥44% · max(E_t)≥65</div>
+              <p class="text-slate-600 dark:text-slate-300 mt-1">科技与扩张登峰造极，同时生态/认知熵债紧逼大氧化毒爆红线。</p>
+            </div>
+            <div class="p-3 rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/60 dark:bg-slate-800/40">
+              <div class="font-bold text-purple-700 dark:text-purple-400">5. 道德清洗神权体</div>
+              <div class="font-mono text-[10px] text-slate-500 mt-0.5">纯化酶触发 · H_cor≥70 · H_dop≤45</div>
+              <p class="text-slate-600 dark:text-slate-300 mt-1">失去敬畏刹车的绝对善意异化为清洗，认知带宽出现剧烈断层。</p>
+            </div>
+            <div class="p-3 rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50/60 dark:bg-slate-800/40">
+              <div class="font-bold text-sky-700 dark:text-sky-400">6. 脆弱温室智者</div>
+              <div class="font-mono text-[10px] text-slate-500 mt-0.5">P_sym≥44% · H_cor≤35 · B_威慑≤40</div>
+              <p class="text-slate-600 dark:text-slate-300 mt-1">高度盈余且温暖共识，但免疫真空，极易触发捕食酶一键夺舍。</p>
+            </div>
+            <div class="sm:col-span-2 p-3 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30">
+              <div class="font-bold text-emerald-800 dark:text-emerald-300">7. 有氧跃迁共生体（动态张力稳态）</div>
+              <div class="font-mono text-[10px] text-emerald-700 dark:text-emerald-400 mt-0.5">P_sur / P_exp / P_sym 处于 26% ~ 40% · 六大激素全在 35–75 健康窗 · 零病理告警</div>
+              <p class="text-slate-700 dark:text-slate-300 mt-1">与病理监测使用严格统一的 <code>[35, 75]</code> 健康窗口（零口径冲突）：保持突破物理边界的锋芒与危机消化能力，在代谢毒素爆发时能借「有氧呼吸」跃入更高文明维度。</p>
             </div>
           </div>
         </div>
       </section>
 
       <!-- =====================================================================
-           第 5 章：单纪元 7 步确定性演算闭环（完整数学方程）
+           第 5 章：单纪元 7 步确定性演算闭环
            ===================================================================== -->
       <section id="sec-engine-math" class="space-y-6">
         <div class="flex items-baseline gap-3 border-b border-stone-200 dark:border-slate-800 pb-3">
@@ -724,116 +752,114 @@
         </div>
 
         <div class="space-y-4">
-          <!-- Step 1 -->
+          <div class="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 p-4 text-xs text-slate-700 dark:text-slate-300">
+            <strong class="text-emerald-800 dark:text-emerald-300 font-mono">v2.1 第一性原理公理（ZERO GENE-ID RULES）</strong>：核心引擎 <code>civBioEngine.ts</code> 中<strong>不含任何按基因 ID 编写的特判分支</strong>。所有相变与分叉均完全由连续物理向量（<code>supply</code>、<code>accessibility</code>、<code>hard_ceilings</code>、<code>craft_feedback</code>、<code>social_props</code>、<code>debt_emission</code>、<code>debt_consumer</code>）经统一方程涌现；用户自建的任意未知材料均可自动触发同等动力学。
+          </div>
+
           <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs">
             <div class="flex items-center gap-2.5 mb-2">
               <span class="w-6 h-6 rounded-md bg-slate-900 dark:bg-indigo-600 text-white font-mono text-xs font-bold flex items-center justify-center">1</span>
-              <h3 class="font-bold text-sm sm:text-base">表观遗传门控（上一纪元激素 H(t-1) 开关当前 DNA）</h3>
+              <h3 class="font-bold text-sm sm:text-base">表观遗传门控（纯物理属性阈值开关 DNA）</h3>
             </div>
             <ul class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 space-y-1.5 ml-8 list-disc">
-              <li><strong>基因沉默（甲基化）</strong>：若 <code>H_cor ≥ 75</code> 且 <code>H_ser ≤ 35</code>，所有去中心化/平权基因（<code>concentration &lt; -0.3</code>）表达效率乘以 <code>0.4</code>，解锁门槛 <code>+25</code>；若 <code>H_mel ≥ 85</code>，高能耗/高破坏力基因门槛 <code>+30</code>。</li>
-              <li><strong>基因激活（乙酰化）</strong>：若 <code>H_dop ≥ 65</code>，合成材料与传感基因门槛降低 <code>0.35 × (H_dop - 50)</code>；若 <code>H_adr ≥ 65</code>，高攻防比与重工基因门槛降低 <code>0.40 × (H_adr - 50)</code>。</li>
-              <li><strong>解锁判定</strong>：节点未被敲除、满足 <code>t ≥ origin_epoch</code> 且全部 <code>C(t-1) ≥ craft_req + ΔReq</code> 时进入活跃池。</li>
+              <li><strong>基因沉默（甲基化）</strong>：若 <code>H_cor ≥ 75</code> 且 <code>H_ser ≤ 35</code>，去中心化（<code>concentration ≤ 0.25</code>）基因效率 ×<code>0.4</code>、门槛 <code>+25</code>；若 <code>H_mel ≥ 85</code>，高能耗/高破坏基因门槛 <code>+30</code>；若处于铁血封印期（<code>extremeWeaponSealEpochs &gt; 0</code>），任何满足 <code>offense_ratio ≥ 0.88</code> 且 <code>deterrence ≥ 75</code> 的极端攻防基因将被自动封印（不依赖基因 ID，且惯性期有限而非永久锁死）。</li>
+              <li><strong>基因激活（乙酰化）</strong>：若 <code>H_dop ≥ 65</code>，合成与传感基因门槛降 <code>0.35 × (H_dop - 50)</code>；若 <code>H_adr ≥ 65</code>，高攻防比与重工基因门槛降 <code>0.40 × (H_adr - 50)</code>。</li>
             </ul>
           </div>
 
-          <!-- Step 2 -->
           <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs">
             <div class="flex items-center gap-2.5 mb-2">
               <span class="w-6 h-6 rounded-md bg-slate-900 dark:bg-indigo-600 text-white font-mono text-xs font-bold flex items-center justify-center">2</span>
-              <h3 class="font-bold text-sm sm:text-base">刚性需求竞标与廉价挤出效应（Demand Bidding）</h3>
+              <h3 class="font-bold text-sm sm:text-base">8 项刚性需求竞标与领域加权物理观测量（Demand Bidding）</h3>
             </div>
-            <div class="ml-8 space-y-2.5">
+            <div class="ml-8 space-y-2">
               <div class="math-block p-3.5 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-slate-800 text-xs overflow-x-auto">
                 <div>U(i, k) = supply(i, k) × accessibility(i) × M_epi(i) × (1 - λ_ceil(i, k))</div>
                 <div class="mt-1">w(i, k) = U(i, k)^γ / [ Σ U(j, k)^γ + ε ]   <span class="text-indigo-600 dark:text-indigo-400 font-semibold">(挤出指数 γ = 2.5)</span></div>
-                <div class="mt-1">Usage(i) = (1 / 8) × Σ w(i, k)   (k = 1..8)</div>
+                <div class="mt-1">Usage(i) = (1 / 8) × Σ w(i, k) ,   Social(k) = Σ w(i, k) × social_props(i)</div>
               </div>
-              <p class="text-xs text-slate-600 dark:text-slate-300">
-                <strong>物理硬墙惩罚 λ_ceil</strong>：当需求步入高阶纪元（如 t ≥ 3 的高真空照明/高温化工），携带 <code>LOW_TEMP</code> 或 <code>NO_VACUUM</code> 标签的基因触发 <code>0.75</code> 惩罚。指数 <code>γ = 2.5</code> 自动实现“赢家通吃挤出”与“缺失即刻接管”。
-              </p>
+              <p class="text-xs text-slate-600 dark:text-slate-300">指数 <code>γ = 2.5</code> 自动涌现高性价比挤出与次优路线接管。系统按 8 大需求域分别聚合赢家物理属性（如密封/机动域的 <code>inelasticShare</code> 刚性应力、光学/容器域的 <code>opacityShare</code> 不可检验应力、能源/承载域的 <code>abundanceAtrophyIndex</code> 零压强免疫萎缩指数），彻底消除对特定基因 ID 的写死判断。</p>
             </div>
           </div>
 
-          <!-- Step 3 -->
           <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs">
             <div class="flex items-center gap-2.5 mb-2">
               <span class="w-6 h-6 rounded-md bg-slate-900 dark:bg-indigo-600 text-white font-mono text-xs font-bold flex items-center justify-center">3</span>
               <h3 class="font-bold text-sm sm:text-base">缺口压强与底层工艺代偿肥大（Compensatory Hypertrophy）</h3>
             </div>
-            <div class="ml-8 space-y-2.5">
+            <div class="ml-8 space-y-2">
               <div class="math-block p-3.5 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-slate-800 text-xs overflow-x-auto">
                 <div>Q(k) = min(100, Σ w(i, k) × U(i, k) × 1.15) ,   G(k) = max(0, R(t, k) - Q(k))</div>
-                <div class="mt-1">C(t, m) = min(100, C(t-1, m) + Σ Usage(i) × feedback(i, m) × (12 + 0.45 × G_bar(i)))</div>
+                <div class="mt-1">C(t, m) = min(100, C(t-1, m) + Σ Usage(i)·feedback(i, m)·(28 + 1.25·G_bar(i)) + Σ max(0, G(k)-8)·Coupling(k, m))</div>
               </div>
-              <p class="text-xs text-slate-600 dark:text-slate-300">
-                高缺口压强 <code>G_bar</code> 放大次优路线的工艺反哺倍率（如无玻璃肥大精密冶金与过程传感，提前击穿合成树脂门槛）。<strong>应激副作用</strong>：若平均缺口压强 &gt; 35，直接注入焦躁与控制欲：<code>ΔH_cor += 0.25·G_bar</code>、<code>ΔH_adr += 0.20·G_bar</code>。
-              </p>
+              <p class="text-xs text-slate-600 dark:text-slate-300">缺口压强通过统一的 <code>DEMAND_CRAFT_COUPLING</code> 物理矩阵自动把任意需求域缺口（如光学/容器、密封/机动、医疗/物流）耦合至对应底层工艺（传感、化工、冶金、热工），驱动合成高分子等高级基因提前解锁形成「金缮」代偿修复。</p>
             </div>
           </div>
 
-          <!-- Step 4 -->
-          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs">
-            <div class="flex items-center gap-2.5 mb-2">
-              <span class="w-6 h-6 rounded-md bg-slate-900 dark:bg-indigo-600 text-white font-mono text-xs font-bold flex items-center justify-center">4</span>
-              <h3 class="font-bold text-sm sm:text-base">双轨蛋白表达（躯体 5 维硬件 B(t) + 六大激素 H(t)）</h3>
-            </div>
-            <p class="ml-8 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              按各活跃基因表达权重 <code>Usage(i)</code> 汇总更新躯体 5 维指标（代谢功率、精密刚性、空间延展、认知带宽、物理威慑）；同时引入世代自然回归系数 <code>α = 0.7</code> 防止历史数值锁死，严格依照第 3 章的 <strong>5 条物理-社会转化律</strong>计算 6 大激素增量。当躯体威慑或代谢增速远超前代均值时，触发“巨婴效应”使敬畏褪黑素 <code>H_mel</code> 下跌。
-            </p>
-          </div>
-
-          <!-- Step 5 -->
-          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs">
-            <div class="flex items-center gap-2.5 mb-2">
-              <span class="w-6 h-6 rounded-md bg-rose-600 text-white font-mono text-xs font-bold flex items-center justify-center">5</span>
-              <h3 class="font-bold text-sm sm:text-base">代谢熵债累积与「大氧化危机」三选一分叉</h3>
-            </div>
-            <div class="ml-8 space-y-3">
-              <div class="math-block p-3.5 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-slate-800 text-xs overflow-x-auto">
-                E(t, d) = clamp(0.75 × E(t-1, d) + 45·Σ Usage(i)·Emit(i, d) - 40·Σ Usage(j)·Consume(j, d), 0, 100)
-              </div>
-              <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
-                <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
-                  <div class="font-bold text-emerald-800 dark:text-emerald-300">分叉 A：修己跃迁（有氧呼吸）</div>
-                  <div class="font-mono text-[10.5px] text-emerald-700 dark:text-emerald-400 my-1">H_dop≥65 且 H_oxy+H_mel≥115</div>
-                  <p class="text-slate-600 dark:text-slate-300">合成专项解毒基因，将毒素转化为新生产力，该熵债减半并跃升认知与共生。</p>
-                </div>
-                <div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
-                  <div class="font-bold text-amber-800 dark:text-amber-300">分叉 B：改世强控（向外转嫁）</div>
-                  <div class="font-mono text-[10.5px] text-amber-700 dark:text-amber-400 my-1">不满足 A 且 H_adr+H_cor≥130</div>
-                  <p class="text-slate-600 dark:text-slate-300">靠暴力掠夺或镇压暂压表象（该债 -25），但暴力反噬熵债 <code>E_vio</code> 暴涨 +35。</p>
-                </div>
-                <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800">
-                  <div class="font-bold text-rose-800 dark:text-rose-300">分叉 C：毒化崩溃（免疫衰竭）</div>
-                  <div class="font-mono text-[10.5px] text-rose-700 dark:text-rose-400 my-1">A、B 均不满足且 E(t,d) ≥ 80</div>
-                  <p class="text-slate-600 dark:text-slate-300">爆发文明大衰退或断代，全部躯体硬件 <code>B(t)</code> 削减 35%，熵债回落至 45。</p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Step 6 & 7 -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs">
               <div class="flex items-center gap-2.5 mb-2">
-                <span class="w-6 h-6 rounded-md bg-amber-600 text-white font-mono text-xs font-bold flex items-center justify-center">6</span>
-                <h3 class="font-bold text-sm sm:text-base">历史变构酶相变检测</h3>
+                <span class="w-6 h-6 rounded-md bg-slate-900 dark:bg-indigo-600 text-white font-mono text-xs font-bold flex items-center justify-center">4</span>
+                <h3 class="font-bold text-sm sm:text-base">双轨蛋白表达 + 平滑渐近饱和（Soft Saturation）</h3>
               </div>
               <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                在每纪元末扫描 4 类非线性相变红线（铁血整合、铁腕捕食、纯化清洗、破壁启蒙），自动触发极性反转并写入下一纪元表观遗传后遗症；亦支持用户作为“上帝”在任意纪元手动空投指定变构酶（详见第 6 章）。
+                结合世代回归系数 <code>α = 0.65</code> 与各需求域物理通道（密封刚性应力、光学不可检验应力、丰裕萎缩指数、极端攻防脉冲）更新 6 大激素；采用 <code>softHormone(raw)</code> 渐近压缩函数（<code>[25, 75]</code> 线性保真，边界外以 <code>tanh</code> 平滑压缩至 <code>(3, 97)</code>），彻底消除线性硬截断顶格至 <code>0 / 100</code> 导致的区分度丢失，所有输出统一 1 位小数 <code>round1</code> 精度。
               </p>
             </div>
+
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs">
+              <div class="flex items-center gap-2.5 mb-2">
+                <span class="w-6 h-6 rounded-md bg-rose-600 text-white font-mono text-xs font-bold flex items-center justify-center">5</span>
+                <h3 class="font-bold text-sm sm:text-base">大氧化代谢熵债危机三选一分叉</h3>
+              </div>
+              <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                熵债动力学 <code>E(t,d) = softDebt(0.72·E(t-1,d) + 66·Emit_coupled - 46·Consume_coupled)</code>（引入 <code>DEBT_DEMAND_WEIGHTS</code> 与缺口放大器）。当 <code>E(t,d) ≥ 80</code> 触发三叉口：<strong>A. 修己跃迁</strong>（有氧解毒减半熵债）、<strong>B. 改世强控</strong>（暂压表象但暴力债 +35）、<strong>C. 毒化崩溃</strong>（躯体削减 35% 断代，已纳入未知高污自定义材料单测覆盖）。
+              </p>
+            </div>
+
+            <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs">
+              <div class="flex items-center gap-2.5 mb-2">
+                <span class="w-6 h-6 rounded-md bg-amber-600 text-white font-mono text-xs font-bold flex items-center justify-center">6</span>
+                <h3 class="font-bold text-sm sm:text-base">4 类历史变构酶与有限周期制度惯性</h3>
+              </div>
+              <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                自动检测铁血整合酶（粗暴→铁幕和平，惯性期有限且支持后期解冻）、铁腕捕食酶（温和→暴力夺舍）、纯化清洗酶（善良→狂热清洗）、破壁启蒙酶（瓶颈→奇点跃迁）；所有激素与熵债变更均经过 <code>softHormone / softDebt + round1</code> 防止浮点尾数毛刺。
+              </p>
+            </div>
+
             <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs">
               <div class="flex items-center gap-2.5 mb-2">
                 <span class="w-6 h-6 rounded-md bg-emerald-600 text-white font-mono text-xs font-bold flex items-center justify-center">7</span>
-                <h3 class="font-bold text-sm sm:text-base">存在三难罗盘归一化映射</h3>
+                <h3 class="font-bold text-sm sm:text-base">统一健康诊断与 4 层权威优先级契约</h3>
               </div>
-              <div class="math-block p-2.5 rounded-lg bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-slate-800 text-[11px] overflow-x-auto">
-                <div>V_sur = 0.40·H_cor + 0.35·H_mel + 0.25·(100 - E_bar)</div>
-                <div>V_exp = 0.40·B_bar + 0.35·H_dop + 0.25·H_adr</div>
-                <div>V_sym = 0.45·H_oxy + 0.35·H_ser + 0.20·(100 - H_adr)</div>
-                <div class="text-emerald-700 dark:text-emerald-400">P_x = V_x / (V_sur + V_exp + V_sym) × 100%</div>
+              <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                归一化计算 <code>P_sur / P_exp / P_sym</code> 并按统一 <code>[35, 75]</code> 健康窗诊断 7 类表型。随后按严格的 <strong>4 层权威优先级</strong>移交上层叠加（见下方契约），杜绝层间权威模糊。
+              </p>
+            </div>
+          </div>
+
+          <!-- 4 层权威优先级契约 -->
+          <div class="rounded-2xl bg-slate-900 text-slate-100 border border-slate-700 p-5 shadow-xs space-y-2.5">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <h3 class="text-sm font-bold font-mono text-amber-300">AUTHORITY HIERARCHY // 四层叠加架构的权威优先级说明</h3>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-900/80 text-emerald-300 border border-emerald-700">默认启动 = Layer 1 确定性基准</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+              <div class="p-3 rounded-xl bg-slate-800/90 border border-emerald-700/70">
+                <div class="font-mono font-bold text-emerald-300">Layer 1 · 确定性第一性原理引擎</div>
+                <p class="text-slate-300 mt-1 leading-relaxed"><strong>唯一物理权威基准（默认开启）</strong>。所有预设对照、表型诊断、激素/熵债轨迹均以此层为准，100% 可复现。</p>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-800/70 border border-slate-700">
+                <div class="font-mono font-bold text-sky-300">Layer 2 · 可选随机事件与异构涌现</div>
+                <p class="text-slate-300 mt-1 leading-relaxed"><strong>默认关闭（混沌关）</strong>。用户主动开启后，以 Seeded PRNG 在物理应力引导下叠加小幅扰动与突变体。</p>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-800/70 border border-slate-700">
+                <div class="font-mono font-bold text-amber-300">Layer 3 · 混沌镜像与场景投影</div>
+                <p class="text-slate-300 mt-1 leading-relaxed">读取 Layer 1/2 的真实激素/躯体输出，计算 0 号地球分歧度并驱动 3D 体素孤岛与抗熵归属投影，不反向篡改基准数据。</p>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-800/70 border border-slate-700">
+                <div class="font-mono font-bold text-purple-300">Layer 4 · 可选 Qwen LLM 润色</div>
+                <p class="text-slate-300 mt-1 leading-relaxed">受严格有界 DSL 约束（<code>±15</code> 限幅），仅丰富突变体命名、物理机制叙事与奇观意象，无法越权覆盖底层守恒律。</p>
               </div>
             </div>
           </div>
@@ -841,133 +867,303 @@
       </section>
 
       <!-- =====================================================================
-           第 6 章：历史变构酶与非线性极性反转机制
+           第 6 章：混沌突变系统、六维物理特质与 Qwen LLM 混合驱动（v2.0 核心新增）
            ===================================================================== -->
-      <section id="sec-enzymes" class="space-y-6">
+      <section id="sec-chaos-llm" class="space-y-6">
         <div class="flex items-baseline gap-3 border-b border-stone-200 dark:border-slate-800 pb-3">
-          <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">CHAPTER 06</span>
-          <h2 class="text-xl sm:text-2xl font-bold">历史变构酶：极端势能下的非线性极性反转</h2>
+          <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">CHAPTER 06 · v2.0 CORE</span>
+          <h2 class="text-xl sm:text-2xl font-bold">混沌突变动力学、六维无道德物理特质与 Qwen LLM 混合驱动</h2>
         </div>
 
-        <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-          历史人物无法凭空修改物质 DNA，但当社会血液中某类激素蓄积至相变临界点时，系统会催化出特定原型的“变构酶”，瞬间逆转文明走向：<strong>极端粗暴可以进化出大一统和平，极致温和也可以异变为最残酷的暴力清洗</strong>。
-        </p>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <!-- Enzyme 1 -->
-          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs flex flex-col justify-between">
-            <div>
-              <div class="flex items-center justify-between gap-2 mb-2">
-                <span class="font-bold text-base text-slate-900 dark:text-white">① 铁血整合酶</span>
-                <span class="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">粗暴 → 铁幕和平</span>
+        <!-- 6.1 混沌触发机制 -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-5 rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs space-y-3">
+            <h3 class="text-base font-bold flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-amber-600"></span>
+              6.1 间断平衡混沌系统（Coupled Map + SOC 沙堆）
+            </h3>
+            <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              遵循真实历史规律：文明既可能陷入漫长稳定的<strong>层流稳态</strong>（0 突变），也可能在张力跨越阈值后瞬间爆发<strong>混沌雪崩</strong>（单纪元连环 2+ 突变重构）。
+            </p>
+            <div class="space-y-2 text-xs">
+              <div class="p-3 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
+                <div class="font-bold text-slate-900 dark:text-white">• 确定性可复现种子（#seed）与蝴蝶效应</div>
+                <p class="text-slate-600 dark:text-slate-400 mt-0.5">相同物质配置 + 相同种子 100% 复现世界线；点击重掷种子 <code>#4821</code> 或关闭混沌开关即可对比不同平行演化分支。</p>
               </div>
-              <div class="text-xs font-medium text-indigo-700 dark:text-indigo-400 mb-2">历史原型：秦始皇（嬴政） / 屋大维（奥古斯都） / 德川家康</div>
-              <div class="p-2.5 rounded-lg bg-stone-50 dark:bg-slate-800/60 font-mono text-[11px] text-slate-700 dark:text-slate-300 mb-3">
-                触发条件：H_adr ≥ 78 且 (B_威慑 ≥ 55 或 E_vio ≥ 70)
+              <div class="p-3 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
+                <div class="font-bold text-slate-900 dark:text-white">• 三态相区判定</div>
+                <p class="text-slate-600 dark:text-slate-400 mt-0.5"><code>laminar_stasis</code>（层流稳态） / <code>edge_of_chaos</code>（混沌边缘） / <code>chaotic_cascade</code>（混沌雪崩），直接驱动 3D 孤岛能量脉冲与异构体登场。</p>
               </div>
-              <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                <strong>反转机制</strong>：社会蓄满“止血渴求势能”。催化体将当代最粗暴的武力运用到极致，消灭一切其他暴力源实现暴力垄断，随后销锋镝、统度量、立严法。<code>H_adr -42</code>、<code>H_cor → 85</code>、<code>E_vio -35</code>。
-              </p>
-            </div>
-            <div class="mt-3 pt-3 border-t border-stone-100 dark:border-slate-800 text-[11.5px] text-amber-700 dark:text-amber-400">
-              <strong>表观后遗症</strong>：下一纪元强制沉默民间武装与高自由传播基因（刀狩令 / 焚书 / 闭关锁国效应）。
             </div>
           </div>
 
-          <!-- Enzyme 2 -->
-          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs flex flex-col justify-between">
-            <div>
-              <div class="flex items-center justify-between gap-2 mb-2">
-                <span class="font-bold text-base text-slate-900 dark:text-white">② 铁腕捕食酶</span>
-                <span class="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300">温和 → 暴力夺舍</span>
+          <!-- 6.2 六维无道德物理特质基因 -->
+          <div class="lg:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs">
+            <h3 class="text-base font-bold mb-3">6.2 结构体六维纯粹无道德物理特质基因（TraitGenome）</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <div class="p-3 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
+                <div class="font-mono font-bold text-indigo-600 dark:text-indigo-400">1. 空间拓扑 (Topology · 5)</div>
+                <div class="text-slate-700 dark:text-slate-300 mt-1">点状圣核 · 毛细网格 · 层叠壳层 · 游牧孢群 · 垂直尖塔</div>
               </div>
-              <div class="text-xs font-medium text-indigo-700 dark:text-indigo-400 mb-2">历史原型：尤利乌斯·凯撒 / 金元接管北宋文官体系</div>
-              <div class="p-2.5 rounded-lg bg-stone-50 dark:bg-slate-800/60 font-mono text-[11px] text-slate-700 dark:text-slate-300 mb-3">
-                触发条件：H_oxy ≥ 72 且 H_cor ≤ 32 且 B_威慑 ≤ 40
+              <div class="p-3 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
+                <div class="font-mono font-bold text-indigo-600 dark:text-indigo-400">2. 能量代谢 (Metabolism · 5)</div>
+                <div class="text-slate-700 dark:text-slate-300 mt-1">暴燃提取 · 极简休眠 · 废债食腐 · 寄生虹吸 · 周期潮汐</div>
               </div>
-              <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                <strong>反转机制</strong>：无防卫温和环境蓄满“捕食套利势能”——第一个撕毁规则动武者收益趋近无穷。内外强权低成本夺舍发达物资躯体。<code>H_ser -45</code>、<code>H_oxy -35</code>、<code>H_adr +40</code>。
-              </p>
+              <div class="p-3 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
+                <div class="font-mono font-bold text-indigo-600 dark:text-indigo-400">3. 传导媒介 (Medium · 6)</div>
+                <div class="text-slate-700 dark:text-slate-300 mt-1">光学棱镜 · 声波共振 · 化学菌膜 · 躯体痛觉 · 机械齿轨 · 电磁晶格</div>
+              </div>
+              <div class="p-3 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
+                <div class="font-mono font-bold text-indigo-600 dark:text-indigo-400">4. 边界膜层 (Membrane · 4)</div>
+                <div class="text-slate-700 dark:text-slate-300 mt-1">半透过滤 · 绝对硬壳 · 吞噬同化 · 孢子溢散</div>
+              </div>
+              <div class="p-3 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
+                <div class="font-mono font-bold text-indigo-600 dark:text-indigo-400">5. 演化节律 (Rhythm · 4)</div>
+                <div class="text-slate-700 dark:text-slate-300 mt-1">缓慢结晶 · 脉冲裂变 · 拟态演化 · 返祖苏醒</div>
+              </div>
+              <div class="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
+                <div class="font-mono font-bold text-amber-800 dark:text-amber-300">6. 狂想野卡 (Wildcard · 6)</div>
+                <div class="text-slate-700 dark:text-slate-300 mt-1">群体神经谐振 · 活体自愈表皮 · 非欧声学拓扑 · 技艺血脉遗传 · 星轨非日夜历法 · 张拉反重浮空</div>
+              </div>
             </div>
-            <div class="mt-3 pt-3 border-t border-stone-100 dark:border-slate-800 text-[11.5px] text-rose-700 dark:text-rose-400">
-              <strong>躯体-激素错配</strong>：继承前代发达商业/科技躯体却瞬间注入暴君激素，沦为高危扩张帝国。
+          </div>
+        </div>
+
+        <!-- 6.3 6 类深时突变算子与 3D 巨构形态 + 6.4 Qwen 混合代理 -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs">
+            <h3 class="text-base font-bold mb-3">6.3 深时突变算子与 3D 巨型发光异构雕塑映射</h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="border-b border-stone-200 dark:border-slate-700 text-slate-500 font-mono">
+                    <th class="py-2 pr-3">算子 Operator</th>
+                    <th class="py-2 pr-3">机制含义</th>
+                    <th class="py-2">3D 孤岛巨构视觉表达（东北高地 + 发光地表脉络）</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-stone-100 dark:divide-slate-800">
+                  <tr>
+                    <td class="py-2.5 pr-3 font-mono font-semibold text-indigo-700 dark:text-indigo-400">spawn 涌现</td>
+                    <td class="py-2.5 pr-3">凭空涌现新异构体</td>
+                    <td class="py-2.5 text-slate-600 dark:text-slate-300">反重力扭曲黑曜晶塔 + 3 枚倾斜浮空发光晶簇 + 旋转黄铜浑天环</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 pr-3 font-mono font-semibold text-indigo-700 dark:text-indigo-400">collision_fusion 碰撞融合</td>
+                    <td class="py-2.5 pr-3">两类特质强行对撞杂交</td>
+                    <td class="py-2.5 text-slate-600 dark:text-slate-300">双交叉等离子对撞拱门 + 双向自转光环 + 悬浮发光十二面体核</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 pr-3 font-mono font-semibold text-amber-700 dark:text-amber-400">hypertrophic_takeover 代偿夺舍</td>
+                    <td class="py-2.5 pr-3">代偿结构反客为主吞噬主干</td>
+                    <td class="py-2.5 text-slate-600 dark:text-slate-300">巨型发光菌膜穹顶 + 5 向张拉黄铜触须 + 顶部旋转环结王冠</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 pr-3 font-mono font-semibold text-rose-700 dark:text-rose-400">fission 分裂重构</td>
+                    <td class="py-2.5 pr-3">既有形态沿裂缝一分为二</td>
+                    <td class="py-2.5 text-slate-600 dark:text-slate-300">对角劈裂悬浮的双半黑曜方尖碑 + 中央能量光桥与脉冲晶体</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 pr-3 font-mono font-semibold text-purple-700 dark:text-purple-400">atavism 返祖苏醒</td>
+                    <td class="py-2.5 pr-3">远古沉默结构跨纪元复活</td>
+                    <td class="py-2.5 text-slate-600 dark:text-slate-300">三层黑曜石阶梯金字塔 + 黄铜镶边 + 发光裂隙带 + 悬浮古日金环</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 pr-3 font-mono font-semibold text-slate-600 dark:text-slate-400">dissolution 溶解重构</td>
+                    <td class="py-2.5 pr-3">硬壳消解为弥散节点</td>
+                    <td class="py-2.5 text-slate-600 dark:text-slate-300">发光裂缝地砖光晕 + 外围晶体标柱 + 直连都心的 6 节点能量脉络</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </div>
 
-          <!-- Enzyme 3 -->
-          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs flex flex-col justify-between">
-            <div>
-              <div class="flex items-center justify-between gap-2 mb-2">
-                <span class="font-bold text-base text-slate-900 dark:text-white">③ 纯化清洗酶</span>
-                <span class="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300">善良 → 狂热暴政</span>
-              </div>
-              <div class="text-xs font-medium text-indigo-700 dark:text-indigo-400 mb-2">历史原型：罗伯斯庇尔 / 萨伏那洛拉 / 王莽</div>
-              <div class="p-2.5 rounded-lg bg-stone-50 dark:bg-slate-800/60 font-mono text-[11px] text-slate-700 dark:text-slate-300 mb-3">
-                触发条件：H_oxy≥70 且 H_ser≥68 且 H_mel≤35 且 max(E_t)≥55
-              </div>
-              <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                <strong>反转机制</strong>：高善良失去敬畏刹车，将不完美与异见定义为“善的毒瘤”，以最高尚名义实施残酷清洗。<code>H_oxy 倒转至 20</code>、<code>H_dop -35</code>、<code>H_cor +35</code>、<code>E_vio +30</code>。
-              </p>
+          <div class="lg:col-span-5 rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs space-y-3">
+            <h3 class="text-base font-bold flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-indigo-600"></span>
+              6.4 Qwen LLM 服务端代理与有界混合驱动
+            </h3>
+            <div class="math-block p-3 rounded-xl bg-slate-900 text-slate-100 text-[11px] overflow-x-auto">
+              <div>BASE_URL: https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1</div>
+              <div>MODEL:    qwen-plus (可通过 QWEN_MODEL 覆盖)</div>
+              <div>API_KEY:  process.env.QWEN_API_KEY (仅服务端读取)</div>
+              <div>ROUTES:   GET /api/mirror/status | POST /api/mirror/evolve</div>
             </div>
-            <div class="mt-3 pt-3 border-t border-stone-100 dark:border-slate-800 text-[11.5px] text-purple-700 dark:text-purple-400">
-              <strong>认知断层</strong>：独立思考节点遭清除，躯体<code>认知带宽 -25%</code>，常在下一周期引发剧烈反噬反弹。
-            </div>
+            <ul class="text-xs text-slate-600 dark:text-slate-300 space-y-1.5 list-disc ml-4">
+              <li><strong>零密钥泄露与安全校验</strong>：密钥保存在环境变量，前端无 API Key 输入框；服务端强制校验 HTTPS 与防 SSRF 私网地址过滤，内置单 IP 限流（20 次/60 秒）。</li>
+              <li><strong>无道德系统提示词约束</strong>：严格禁止 Qwen 输出善恶进步等道德词汇，仅以热力学抗熵与物理拓扑视角返回严格 JSON（狂想文明名、0 号地球冷峻对照铭文、异构体名称与运行机制）。</li>
+              <li><strong>有界 Effect DSL 与无缝降级</strong>：LLM 返回的 <code>negentropyDelta / complexityDelta / plasticityDelta</code> 经服务端严格截断边界后再合并；未配置 Key 或超时时静默降级至本地确定性混沌引擎，零报错卡顿。</li>
+            </ul>
           </div>
+        </div>
+      </section>
 
-          <!-- Enzyme 4 -->
-          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs flex flex-col justify-between">
-            <div>
-              <div class="flex items-center justify-between gap-2 mb-2">
-                <span class="font-bold text-base text-slate-900 dark:text-white">④ 破壁启蒙酶</span>
-                <span class="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">瓶颈 → 奇点跃迁</span>
-              </div>
-              <div class="text-xs font-medium text-indigo-700 dark:text-indigo-400 mb-2">历史原型：蔡伦 / 古腾堡 / 瓦特 / 牛顿</div>
-              <div class="p-2.5 rounded-lg bg-stone-50 dark:bg-slate-800/60 font-mono text-[11px] text-slate-700 dark:text-slate-300 mb-3">
-                触发条件：H_dop ≥ 68 且 max(G_k) ≥ 55
-              </div>
-              <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                <strong>反转机制</strong>：高实证好奇心遭遇极端物质瓶颈压强，定点撞破当前物理天花板，对应底层工艺瞬间 <code>+25</code>，知识平权 <code>H_ser +15</code>。
-              </p>
+      <!-- =====================================================================
+           第 7 章：纯 Three.js 3D 体素浮空孤岛、建筑风格、光影与慢赏节奏（v2.0 核心新增）
+           ===================================================================== -->
+      <section id="sec-3d-sandbox" class="space-y-6">
+        <div class="flex items-baseline gap-3 border-b border-stone-200 dark:border-slate-800 pb-3">
+          <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300">CHAPTER 07 · v2.0 3D</span>
+          <h2 class="text-xl sm:text-2xl font-bold">纯 Three.js 3D 上帝视角体素孤岛、建筑美学与交互体验</h2>
+        </div>
+
+        <!-- 7.1 核心空间构造与质感体系 -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs space-y-2">
+            <div class="font-mono font-bold text-teal-700 dark:text-teal-400">01 / 28×28 浮空地质孤岛</div>
+            <div class="font-bold text-sm">四层地下矿脉剖面实时掏空</div>
+            <p class="text-slate-600 dark:text-slate-300 leading-relaxed">
+              采用博物馆微缩标本（Museum Diorama）正交等距视角。孤岛侧壁完整呈现<strong>红陶土层 → 红铜/孔雀石矿脉 → 赤铁矿与黑煤石油带 → 锥形基岩</strong>；敲除任意基础资源，对应地下矿脉即刻物理变暗掏空。边角配有持续下泄的体素瀑布与浮空投影底座。
+            </p>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs space-y-2">
+            <div class="font-mono font-bold text-indigo-700 dark:text-indigo-400">02 / 10 组 PBR 程序化材质桶</div>
+            <div class="font-bold text-sm">倒角体素 + 程序化砖石窗格立面</div>
+            <p class="text-slate-600 dark:text-slate-300 leading-relaxed">
+              全部体素采用倒角挤出几何体（Beveled Voxel）配合 <code>InstancedMesh</code> 合批渲染，拒绝平面直书。内建 10 组程序化 PBR 材质：石材凹凸、256×256 建筑窗格立面（冷灰玻璃与暖灯内透窗格交替）、釉面陶瓷、拉丝金属、黄金、冷钢、清漆玻璃、流动水体、暖光与异构能量自发光。
+            </p>
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs space-y-2">
+            <div class="font-mono font-bold text-amber-700 dark:text-amber-400">03 / 6 套动态光影与真实投影</div>
+            <div class="font-bold text-sm">纪元光影导演 + 实时双光幕对比</div>
+            <p class="text-slate-600 dark:text-slate-300 leading-relaxed">
+              随纪元与文化平滑插值 6 套光影（<code>dawn_kiln</code> / <code>bright_maritime</code> / <code>amber_foundry</code> / <code>twilight_cyber</code> / <code>gallery_quantum</code> / <code>chiaroscuro_bronze</code>），启用全建筑真实方向阴影、中央圣殿呼吸点光与突变体脉冲点光。支持双裁剪平面黄铜光幕，一键 <code>镜像 / 50%对照 / 0号地球</code> 实时切开孤岛同屏比对。
+            </p>
+          </div>
+        </div>
+
+        <!-- 7.2 8 类文化建筑形制与社会结构可视化对照表 -->
+        <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs">
+          <h3 class="text-base font-bold mb-3">7.1 文化特色 × 社会形态 × 建筑风格 3D 体素映射矩阵</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-stone-200 dark:border-slate-700 text-slate-500 font-mono">
+                  <th class="py-2 pr-3">文明路径 / 触发条件</th>
+                  <th class="py-2 pr-3">3D 建筑复合形制</th>
+                  <th class="py-2 pr-3">社会结构空间特征</th>
+                  <th class="py-2">中央奇观与动态生态</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-stone-100 dark:divide-slate-800">
+                <tr>
+                  <td class="py-2.5 pr-3 font-semibold whitespace-nowrap">现代基准线（E4–E5）</td>
+                  <td class="py-2.5 pr-3 text-slate-700 dark:text-slate-300">退台玻璃窗格摩天楼 + 生态天台花园 + 发光塔冠天线</td>
+                  <td class="py-2.5 pr-3 text-teal-700 dark:text-teal-300">高通量算力互联 · 开放广场</td>
+                  <td class="py-2.5 text-slate-600 dark:text-slate-400">极低温量子计算机圣殿、托卡马克核聚变环、绕岛近地卫星与远洋帆船</td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 pr-3 font-semibold whitespace-nowrap">工业蒸汽期（E2–E3）</td>
+                  <td class="py-2.5 pr-3 text-slate-700 dark:text-slate-300">红砖窗格厂房 + 锯齿青石坡顶 + 铸铁高烟囱 + 发光暖橙炉膛</td>
+                  <td class="py-2.5 pr-3 text-amber-700 dark:text-amber-300">沿街红/青双色开放集市彩篷与廊柱</td>
+                  <td class="py-2.5 text-slate-600 dark:text-slate-400">蒸汽电气都会总站（旋转齿轮）、飘散煤烟颗粒与琥珀工业黄昏光影</td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 pr-3 font-semibold whitespace-nowrap">敲除「玻璃」（缺玻璃）</td>
+                  <td class="py-2.5 pr-3 text-slate-700 dark:text-slate-300">哑光黑铜声学暗室塔群；E3+ 树脂早产顶冠亮起金色「金缮」发光盖</td>
+                  <td class="py-2.5 pr-3 text-rose-700 dark:text-rose-300">内城高墙与瞭望箭塔围合（烽火警戒灯）</td>
+                  <td class="py-2.5 text-slate-600 dark:text-slate-400">青铜声学听诊共振堂、明暗对照青铜展馆射灯光影</td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 pr-3 font-semibold whitespace-nowrap">敲除「柳树叶 / 医药 / 化石」</td>
+                  <td class="py-2.5 pr-3 text-slate-700 dark:text-slate-300">砂岩多层飞檐挑角禅院 + 暖灯上层修持阁 + 黄铜/朱红攒尖顶</td>
+                  <td class="py-2.5 pr-3 text-emerald-700 dark:text-emerald-300">低耗内观修持 · 去工业化慢城社区</td>
+                  <td class="py-2.5 text-slate-600 dark:text-slate-400">灵肉内观武道大禅院 + 悬浮经脉金环 + 零烟雾清澈孢子光斑</td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 pr-3 font-semibold whitespace-nowrap">敲除「天然橡胶」（缺橡胶）</td>
+                  <td class="py-2.5 pr-3 text-slate-700 dark:text-slate-300">粗野主义冷钢巨构（带中层钢肋环箍）</td>
+                  <td class="py-2.5 pr-3 text-slate-700 dark:text-slate-300">90° 绝对正交高架冷钢轨网 · 零容错协同</td>
+                  <td class="py-2.5 text-slate-600 dark:text-slate-400">刚性钢轨垂直巨构与有轨穿梭车流（柔曲公路完全消失）</td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 pr-3 font-semibold whitespace-nowrap">敲除「火药」（无火药）</td>
+                  <td class="py-2.5 pr-3 text-slate-700 dark:text-slate-300">哥特陡坡青石板城堡 + 黄铜发条钟楼尖顶</td>
+                  <td class="py-2.5 pr-3 text-indigo-700 dark:text-indigo-300">封建行会契约城坊与精密钟表历律</td>
+                  <td class="py-2.5 text-slate-600 dark:text-slate-400">大钟楼发条奇观与精密齿轮群</td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 pr-3 font-semibold whitespace-nowrap">敲除「指南针 / 农耕 / 陶器」</td>
+                  <td class="py-2.5 pr-3 text-slate-700 dark:text-slate-300">无农耕→两段式游牧毡帐营地；无陶→朱漆活漆多檐阁楼；两段式立体树木</td>
+                  <td class="py-2.5 pr-3 text-sky-700 dark:text-sky-300">无罗盘→外海浓雾零船只 + 内陆青绿大运河</td>
+                  <td class="py-2.5 text-slate-600 dark:text-slate-400">内陆星象浑天仪、运河驳船与迁徙草原地貌</td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 pr-3 font-semibold whitespace-nowrap">注入「绝对武力 E1」</td>
+                  <td class="py-2.5 pr-3 text-slate-700 dark:text-slate-300">黑曜石铁幕堡垒与高压隔离壁</td>
+                  <td class="py-2.5 pr-3 text-rose-700 dark:text-rose-300">全岛高墙箭塔封锁 + 赤红警戒烽火</td>
+                  <td class="py-2.5 text-slate-600 dark:text-slate-400">绝对威慑黑曜尖碑、明暗铁幕光影</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 7.3 交互控制、慢赏节奏与全功能清单 -->
+        <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs">
+          <h3 class="text-base font-bold mb-3">7.2 演进节奏控制、空间标注与完整交互功能清单</h3>
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            <div class="p-3.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
+              <div class="font-bold text-slate-900 dark:text-white mb-1">慢赏级三档倍速 + 步进控制</div>
+              <p class="text-slate-600 dark:text-slate-400">默认放慢至 <strong>6.5 秒 / 纪元</strong>，内置 <code>0.5×慢赏(13s)</code> / <code>1×标准(6.5s)</code> / <code>2×快进(3.25s)</code>、纪元进度条、<code>上一/下一纪元</code> 按钮与 <code>Space / ← / → / 1-5</code> 快捷键。</p>
             </div>
-            <div class="mt-3 pt-3 border-t border-stone-100 dark:border-slate-800 text-[11.5px] text-emerald-700 dark:text-emerald-400">
-              <strong>新挤出阵痛</strong>：旧行业与旧阶层快速瓦解，短期拉高<code>认知撕裂熵债 +15</code>。
+            <div class="p-3.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
+              <div class="font-bold text-slate-900 dark:text-white mb-1">1.65s 三波次建筑生长动画</div>
+              <p class="text-slate-600 dark:text-slate-400">基于真实墙钟计时（低帧率永不卡死）：第 1 波路网运河铺开 → 第 2 波街区建筑从地基平滑拔地生长 → 第 3 波中央奇观与突变巨构破土登场，伴随扩散光环。</p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
+              <div class="font-bold text-slate-900 dark:text-white mb-1">3D 实时投影标注 & 标本铭牌</div>
+              <p class="text-slate-600 dark:text-slate-400">中央圣殿与东北突变巨构正上方实时投影 3D 锚点铭牌；左上角无框标本直出<strong>建筑风格、社会形态、本纪元新增发明与活跃突变体</strong>。</p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
+              <div class="font-bold text-slate-900 dark:text-white mb-1">4 组预设机位 + 自由轨道检视</div>
+              <p class="text-slate-600 dark:text-slate-400">支持鼠标左键旋转、滚轮缩放、右键平移与射线悬停检视任意方块/矿层；一键切换「等距上帝 / 微距细节 / 顶视格子 / 矿脉剖面」。</p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
+              <div class="font-bold text-slate-900 dark:text-white mb-1">造物工坊 & 随机拨弄</div>
+              <p class="text-slate-600 dark:text-slate-400">可自定义全新异质物质 DNA（自由设定 8 项物理供给、5 条社会属性与熵债，本地持久化保存），或一键「随机拨弄」体验意外组合。</p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700">
+              <div class="font-bold text-slate-900 dark:text-white mb-1">神明账本抽屉 + WebAudio 音效</div>
+              <p class="text-slate-600 dark:text-slate-400">不遮挡画布的侧滑「神明账本」呈现 0 号地球对照铭文、混沌突变体六维档案、六大激素仪表与可折叠底部控制台；附带程序化合成交互音效（可静音）。</p>
             </div>
           </div>
         </div>
       </section>
 
       <!-- =====================================================================
-           第 7 章：首批 15 个基准物质 DNA 基因库矩阵
+           第 8 章：全史跨度 34 项物质 DNA 基因库矩阵（陶器 → 量子计算与核聚变）
            ===================================================================== -->
       <section id="sec-gene-matrix" class="space-y-5">
         <div class="flex items-baseline gap-3 border-b border-stone-200 dark:border-slate-800 pb-3">
-          <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">CHAPTER 07</span>
-          <h2 class="text-xl sm:text-2xl font-bold">首批 15 个基准物质 DNA 基因库矩阵</h2>
+          <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">CHAPTER 08</span>
+          <h2 class="text-xl sm:text-2xl font-bold">全史跨度 34 项物质 DNA 基因库矩阵（10000 BCE – 未来）</h2>
         </div>
 
         <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs">
-          <!-- 筛选控件 -->
           <div class="no-print flex flex-wrap items-center justify-between gap-3 mb-4">
             <div class="flex flex-wrap gap-1.5" id="geneFilterBtns">
-              <button type="button" data-filter="all" class="px-3 py-1 rounded-lg text-xs font-semibold bg-slate-900 text-white dark:bg-indigo-600">全部 (15)</button>
-              <button type="button" data-filter="base" class="px-3 py-1 rounded-lg text-xs font-medium bg-stone-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-stone-200">现实基石 (13)</button>
-              <button type="button" data-filter="mutation" class="px-3 py-1 rounded-lg text-xs font-medium bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 hover:bg-amber-100">奇点突变 (2)</button>
+              <button type="button" data-filter="all" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-900 text-white dark:bg-indigo-600">全部 (34)</button>
+              <button type="button" data-filter="E1" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-stone-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-stone-200">E1 陶器·古典 (12)</button>
+              <button type="button" data-filter="E2" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-stone-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-stone-200">E2 航海·机械 (6)</button>
+              <button type="button" data-filter="E3" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-stone-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-stone-200">E3 电气·医药 (5)</button>
+              <button type="button" data-filter="E4" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-stone-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-stone-200">E4 硅片·互联 (5)</button>
+              <button type="button" data-filter="E5" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-stone-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-stone-200">E5 量子·奇点 (4)</button>
+              <button type="button" data-filter="mutation" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 hover:bg-amber-100">奇点突变 (2)</button>
             </div>
-            <input id="geneSearch" type="text" placeholder="搜索物质、硬上限或熵债..." class="px-3 py-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50 dark:bg-slate-800 text-xs w-full sm:w-60 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <input id="geneSearch" type="text" placeholder="搜索发明、年份、硬上限或 3D 效果..." class="px-3 py-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50 dark:bg-slate-800 text-xs w-full sm:w-64 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
 
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse text-xs">
               <thead>
                 <tr class="border-b border-stone-200 dark:border-slate-700 text-slate-500 font-mono">
-                  <th class="py-2 pr-3">物质 DNA</th>
+                  <th class="py-2 pr-3">编号与发明 DNA</th>
                   <th class="py-2 pr-3">纪元</th>
-                  <th class="py-2 pr-3">前置工艺门槛</th>
+                  <th class="py-2 pr-3">历史纪年</th>
                   <th class="py-2 pr-3">普及度</th>
-                  <th class="py-2 pr-3">核心物理供给</th>
-                  <th class="py-2 pr-3">物理硬上限</th>
-                  <th class="py-2 pr-3">主导社会博弈属性</th>
-                  <th class="py-2">排放熵债</th>
+                  <th class="py-2 pr-3">物理硬墙</th>
+                  <th class="py-2">3D 孤岛实体与敲除代偿视觉映射</th>
                 </tr>
               </thead>
               <tbody id="geneTableBody" class="divide-y divide-stone-100 dark:divide-slate-800"></tbody>
@@ -977,36 +1173,108 @@
       </section>
 
       <!-- =====================================================================
-           第 8 章：逻辑干跑与极端边界压力测试
+           第 9 章：10 组预设实验验证、自动化单测与工程模块清单
            ===================================================================== -->
-      <section id="sec-validation" class="space-y-5">
+      <section id="sec-validation" class="space-y-6">
         <div class="flex items-baseline gap-3 border-b border-stone-200 dark:border-slate-800 pb-3">
-          <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">CHAPTER 08</span>
-          <h2 class="text-xl sm:text-2xl font-bold">逻辑自洽性干跑与极端边界压力测试</h2>
+          <span class="font-mono text-xs font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">CHAPTER 09</span>
+          <h2 class="text-xl sm:text-2xl font-bold">10 组预设对照实验、23 项自动化测试与工程结构</h2>
         </div>
 
         <div class="rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs">
           <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mb-4">
-            以下 6 组核心测试用例均严格通过同一套数学方程推导，不依赖任何特殊补丁，用以验证引擎在缺失、突变与极端边界输入下的逻辑自洽性。
+            以下 10 组内置预设（含最初 6 组核心压力测试 + v2.0 扩展的 4 组文化分叉实验）均在真实应用中可一键切换并经由统一动力学方程推演：
           </p>
-
-          <!-- 测试用例标签切换 -->
-          <div class="no-print flex flex-wrap gap-2 mb-4" id="caseTabs"></div>
-
-          <!-- 动态展示选中案例（打印时渲染全部案例） -->
+          <div class="no-print flex flex-wrap gap-1.5 mb-4" id="caseTabs"></div>
           <div id="caseDisplay" class="space-y-4"></div>
+        </div>
+
+        <!-- 工程代码结构与测试验证状态 -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs">
+            <h3 class="text-base font-bold mb-3">9.2 核心源码模块清单（React + TypeScript + Pure Three.js + Express）</h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="border-b border-stone-200 dark:border-slate-700 text-slate-500 font-mono">
+                    <th class="py-2 pr-3">模块路径</th>
+                    <th class="py-2">核心职责</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-stone-100 dark:divide-slate-800">
+                  <tr>
+                    <td class="py-2 pr-3 font-mono text-indigo-700 dark:text-indigo-400 whitespace-nowrap">src/engine/geneCatalog.ts</td>
+                    <td class="py-2 text-slate-600 dark:text-slate-300">34 项全史物质 DNA 基因库、纪年元数据、3D 提示与 11 组预设实验</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 pr-3 font-mono text-indigo-700 dark:text-indigo-400 whitespace-nowrap">src/engine/civBioEngine.ts</td>
+                    <td class="py-2 text-slate-600 dark:text-slate-300">7 步确定性发育演算引擎（表观门控、竞标挤出、代偿肥大、大氧化与变构酶）</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 pr-3 font-mono text-indigo-700 dark:text-indigo-400 whitespace-nowrap">src/engine/chaosMirrorEngine.ts</td>
+                    <td class="py-2 text-slate-600 dark:text-slate-300">耦合映射 + SOC 沙堆混沌突变体、6 维物理特质、4 轨等权抗熵与 0 号地球对照</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 pr-3 font-mono text-teal-700 dark:text-teal-400 whitespace-nowrap">src/scene/voxelWorldBuilder.ts</td>
+                    <td class="py-2 text-slate-600 dark:text-slate-300">28×28 体素孤岛生成器：4 层矿脉掏空、8 类文化建筑、社会围墙/彩篷与突变能量脉络</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 pr-3 font-mono text-teal-700 dark:text-teal-400 whitespace-nowrap">src/scene/voxelMaterials.ts</td>
+                    <td class="py-2 text-slate-600 dark:text-slate-300">10 组程序化 PBR 材质桶（含 256×256 砖石窗格立面贴图与暖/异构自发光）</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 pr-3 font-mono text-teal-700 dark:text-teal-400 whitespace-nowrap">src/scene/voxelLandmarks.ts</td>
+                    <td class="py-2 text-slate-600 dark:text-slate-300">中央纪元圣殿奇观与 5 类混沌算子巨型动态雕塑（对撞拱、夺舍穹顶、黑曜阶梯塔等）</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 pr-3 font-mono text-teal-700 dark:text-teal-400 whitespace-nowrap">src/scene/VoxelDioramaCanvas.tsx</td>
+                    <td class="py-2 text-slate-600 dark:text-slate-300">纯 Three.js 渲染舞台：双光幕切片、6 套动态光影、真投影、1.65s 生长动画与 3D 标注投影</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 pr-3 font-mono text-amber-700 dark:text-amber-400 whitespace-nowrap">src/components/GodControlDock.tsx</td>
+                    <td class="py-2 text-slate-600 dark:text-slate-300">全史 34 项发明矩阵、三档倍速与步进时钟、光幕滑块、混沌种子与 4 机位控制台</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 pr-3 font-mono text-amber-700 dark:text-amber-400 whitespace-nowrap">server.ts</td>
+                    <td class="py-2 text-slate-600 dark:text-slate-300">Express 全栈服务与 Qwen LLM 安全代理（<code>/api/mirror/status</code>、<code>/api/mirror/evolve</code>）</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 shadow-xs space-y-3">
+            <h3 class="text-base font-bold flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
+              9.3 工程质量与自动化验证闭环
+            </h3>
+            <div class="p-3.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs space-y-1.5">
+              <div class="font-mono font-bold text-emerald-800 dark:text-emerald-300">npm test (node:test) 单元测试：23 / 23 PASS</div>
+              <ul class="list-disc ml-4 text-slate-700 dark:text-slate-300 space-y-1">
+                <li><strong>civBioEngine.test.ts (20 项)</strong>：含<strong>零基因 ID 硬编码源码静态断言</strong>、人类基准 35–75 零病理健康窗、平滑渐近饱和与 1 位小数精度、案例 7–10 引擎物理层真实分叉、以及 <strong>5 项未知自定义材料涌现测试</strong>（含高刚性密封、弹性体救赎、零压强反转、绝武封印与大氧化 C 支「毒化崩溃」）。</li>
+                <li><strong>voxelWorldBuilder.test.ts (3 项)</strong>：验证 0 号地球与镜像世界的矿脉掏空分化、地标拓扑演化及实时对比光幕坐标映射数学。</li>
+              </ul>
+            </div>
+            <div class="p-3.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-200 dark:border-slate-700 text-xs space-y-1.5">
+              <div class="font-mono font-bold text-slate-800 dark:text-slate-200">构建分包与浏览器实景验证</div>
+              <ul class="list-disc ml-4 text-slate-600 dark:text-slate-300 space-y-1">
+                <li><code>npm test</code>、<code>tsc --noEmit</code> 与 <code>npm run build</code> 零错误通过；Vite <code>manualChunks</code> 已将原 1.1MB 单体前端拆分为 <code>vendor-three / vendor-charts / vendor-motion / vendor-react / app</code> 独立分包。</li>
+                <li>默认以<strong>确定性基准模式（混沌关）</strong>启动；Chromium 实景巡检验证 0 号基准稳态、武力 E1 精度取整与 3D 孤岛渲染，控制台 0 报错。</li>
+              </ul>
+            </div>
+          </div>
         </div>
       </section>
 
       <!-- 页脚签名 -->
       <footer class="pt-6 border-t border-stone-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 font-mono">
-        <span>CIV-BIO v1.0 // Civilization Biological Development Engine Specification</span>
-        <span>单文件离线架构文档 · 支持 A4 打印归档</span>
+        <span>CIV-BIO v2.1 // 造物图谱 · First-Principles Mirror World 3D Civilization Sandbox Specification</span>
+        <span>单文件离线架构与需求总纲 · 支持 A4 打印归档</span>
       </footer>
     </main>
   </div>
 
-  <!-- 轻量消息提示 Toast (替代 alert) -->
+  <!-- 轻量消息提示 Toast -->
   <div id="toast" class="no-print fixed bottom-6 left-1/2 -translate-x-1/2 translate-y-4 opacity-0 pointer-events-none transition-all duration-200 z-50 px-4 py-2 rounded-xl bg-slate-900 dark:bg-indigo-600 text-white text-xs font-medium shadow-lg"></div>
 
   <script>
@@ -1014,161 +1282,219 @@
       'use strict';
 
       try {
-        /* =====================================================================
-           1. 静态规格数据集（与全篇逻辑 100% 对齐）
-           ===================================================================== */
         const TOC_ITEMS = [
-          { id: 'sec-overview',     num: '00', title: '项目总述与核心破局' },
-          { id: 'sec-philosophy',   num: '01', title: '核心范式与存在三难' },
-          { id: 'sec-architecture', num: '02', title: '五层闭环与状态空间' },
-          { id: 'sec-dna-schema',   num: '03', title: 'DNA 模型与 5 大转化律' },
-          { id: 'sec-hormones',     num: '04', title: '六大激素与人格图谱' },
-          { id: 'sec-engine-math',  num: '05', title: '7 步确定性演算方程' },
-          { id: 'sec-enzymes',      num: '06', title: '历史变构酶极性反转' },
-          { id: 'sec-gene-matrix',  num: '07', title: '15 项基准 DNA 矩阵' },
-          { id: 'sec-validation',   num: '08', title: '干跑与边界压力测试' }
+          { id: 'sec-overview',     num: '00', title: '项目总述与核心公理' },
+          { id: 'sec-philosophy',   num: '01', title: '哲学内核与四轨抗熵' },
+          { id: 'sec-architecture', num: '02', title: '六层架构与状态空间' },
+          { id: 'sec-dna-schema',   num: '03', title: 'DNA 模型与 5 转化律' },
+          { id: 'sec-hormones',     num: '04', title: '六大激素与 7 表型' },
+          { id: 'sec-engine-math',  num: '05', title: '7 步确定性演算引擎' },
+          { id: 'sec-chaos-llm',    num: '06', title: '混沌突变与 Qwen LLM' },
+          { id: 'sec-3d-sandbox',   num: '07', title: '纯 Three.js 3D 孤岛' },
+          { id: 'sec-gene-matrix',  num: '08', title: '34 项全史 DNA 矩阵' },
+          { id: 'sec-validation',   num: '09', title: '10 预设与 20 项单测' }
         ];
 
         const LAYER_DETAILS = {
           L1: {
-            title: 'L1 · 物质 DNA 池 D(t) — 沉默的物理可能性底稿',
-            text: '输入：用户敲除/保留配置 + 奇点突变注入 + 上一纪元表观遗传门控信号。输出：当前纪元通过前置工艺与表观门槛筛选的「活跃表达基因池」。不包含任何预写的历史结局。'
+            title: 'L1 · 34 项全史物质 DNA 池 D(t) — src/engine/geneCatalog.ts',
+            text: '覆盖公元前 10000 年陶器至近未来量子计算与核聚变共 32 项现实基石 + 2 项奇点突变 + 造物工坊自定义合成基因。支持任意敲除或注入，并在 3D 孤岛剖面中物理联动红陶、铜脉、铁脉与煤油层。'
           },
           L2: {
-            title: 'L2 · 蛋白质工艺层 C(t) — 需求竞标与代偿肥大引擎',
-            text: '执行 8 项刚性物理需求竞标（挤出指数 γ=2.5），计算需求缺口压强 G(k)，并将压强放大转化为 6 维底层工艺（冶金、高压化工、过程传感、光学电磁、信息编码、生物能源）的经验跃迁，同时排放 4 类大氧化熵债。'
+            title: 'L2 · 蛋白质工艺与代偿肥大层 C(t) — src/engine/civBioEngine.ts',
+            text: '执行 8 项刚性物理需求竞标（廉价挤出指数 γ=2.5），计算缺口压强 G(k)，驱动 6 维底层工艺（冶金、高压化工、过程传感、光学电磁、信息编码、生物能源）代偿肥大与提前跨代解锁。'
           },
           L3: {
-            title: 'L3 · 社会躯体硬件 B(t) — 文明的骨骼与肌肉',
-            text: '汇总活跃工艺的物理产出，实时更新 5 维硬件状态：代谢功率、精密刚性、空间延展、认知带宽、物理威慑。单独高躯体不代表高文明，若与激素脱节则构成发育错配。'
+            title: 'L3 · 社会躯体硬件 B(t) — 文明的骨骼与基础设施拓扑',
+            text: '输出 5 维物理躯体指标（代谢功率、精密刚性、空间延展、认知带宽、物理威慑），直接驱动 3D 孤岛城市密度、港口航船数量、运河与 90° 正交钢轨网络、以及轨道卫星数量。'
           },
           L4: {
-            title: 'L4 · 文明内分泌激素 H(t) — 集体心智与道德人格',
-            text: '依照 5 条物理-社会第一性原理转化律，由生产方式自动分泌 6 种双向病理激素（多巴胺、催产素、皮质醇、肾上腺素、血清素、褪黑素），并引入世代自然衰减系数 α=0.7。'
+            title: 'L4 · 六大文明激素 H(t) + 四轴无道德文化力场 F_cul',
+            text: '依 5 条第一性原理转化律自动分泌 6 维双极激素，并衍生 4 轴无道德文化力场（内观↔扩张、密室↔实证、刚性↔柔性、低熵↔高燃），决定 3D 孤岛呈现开放彩篷集市还是寡头高墙箭塔。'
           },
           L5: {
-            title: 'L5 · 相变诊断与表观遗传回写 — 非线性涌现核心',
-            text: '按序执行：大氧化熵债危机三选一分叉 → 4 类历史变构酶极性反转检测 → 存在三难罗盘归一化 → 7 类人格表型诊断；最终将新的激素浓度回写至下一纪元 L1，完成生物发育闭环。'
+            title: 'L5 · 相变诊断 + 混沌沙堆突变 + 0 号地球镜像比对 — chaosMirrorEngine.ts',
+            text: '执行大氧化熵债危机分叉、4 类历史变构酶极性反转、存在三难罗盘归一化；并由耦合映射 + SOC 沙堆在深时尺度随机激发 6 维无道德物理特质突变体，计算偏离地球度与四轨等权抗熵归属。'
+          },
+          L6: {
+            title: 'L6a · 纯 Three.js 3D 体素孤岛与实时光幕 — src/scene/VoxelDioramaCanvas.tsx',
+            text: '28×28 浮空地质孤岛、10 组 PBR 程序化材质桶（含建筑窗格立面贴图）、8 类文化建筑形制、5 类巨型发光突变雕塑、6 套动态光影与真实投影、0 号地球双裁剪平面光幕与 1.65s 墙钟三波次生长动画。'
+          },
+          L6B: {
+            title: 'L6b · Qwen LLM 服务端无道德代理 — server.ts (/api/mirror/*)',
+            text: '通过兼容模式端点（qwen-plus）安全代理狂想续写，强制禁绝人类道德词汇，返回狂想文明名、0 号地球冷峻对照铭文及受服务端边界截断约束的 Effect DSL；无 Key 时零延迟静默回退至本地引擎。'
           }
         };
 
         const HORMONES = [
           {
-            id: 'dop', name: '1. 实证多巴胺 (H_dop)', meta: '探索与奖赏递质',
+            id: 'dop', name: '1. 实证多巴胺 (H_dop)', meta: '探索与实证递质',
             healthy: '聪明、好奇、尊重客观物理规律、高频开放试错',
-            low: '愚昧守旧、迷信神权、技术研发长期停滞',
-            high: '狂妄傲慢、漠视伦理边界的危险高能/生物实验'
+            low: '愚昧守旧、迷信封闭、技术研发长期停滞',
+            high: '狂妄越界、漠视物理与伦理边界的高危不可逆实验'
           },
           {
             id: 'oxy', name: '2. 共情催产素 (H_oxy)', meta: '依恋与利他激素',
-            healthy: '善良、高社会互信、保护弱者、正和共生合作',
-            low: '冷酷、反人格，将人类彻底工具化为系统零件与耗材',
-            high: '过度软弱、圣母化，面对外部捕食势力丧失防卫意志'
+            healthy: '高社会互信、保护弱者、正和共生合作',
+            low: '冷酷反人格，将个体彻底工具化为系统零件与耗材',
+            high: '无防卫软弱与免疫真空，面对外部捕食丧失防卫意志'
           },
           {
             id: 'cor', name: '3. 秩序皮质醇 (H_cor)', meta: '应激与纪律激素',
             healthy: '精密协同、守约守时、面对外部灾难具备强抗压韧性',
             low: '一盘散沙、基础设施失序、无法组织大型公共工程',
-            high: '高压极权、神经质全盘管控、零容错窒息个体创造力'
+            high: '高压极权、神经质全盘管控、零容错窒息个体变异'
           },
           {
-            id: 'adr', name: '4. 扩张肾上腺素 (H_adr)', meta: '战逃与竞争激素',
-            healthy: '进取心、开拓新疆域、打破阶层与技术死水',
-            low: '昏沉萎靡、内卷躺平、彻底丧失对外探索与进化动力',
-            high: '粗暴、嗜血、疯狂殖民掠夺，以暴力替代一切博弈'
+            id: 'adr', name: '4. 扩张肾上腺素 (H_adr)', meta: '竞争与开拓激素',
+            healthy: '锐意进取、开拓新疆域、打破阶层与技术死水',
+            low: '昏沉萎靡、内卷停滞、丧失对外探索与更新动力',
+            high: '粗暴掠夺、嗜血扩军，以零和暴力替代一切博弈'
           },
           {
-            id: 'ser', name: '5. 平权血清素 (H_ser)', meta: '尊严与稳态递质',
-            healthy: '阶层流动顺畅、知识平权、个体具备独立人格尊严',
-            low: '奴隶制/种姓固化、技术寡头垄断、强烈人身依附',
-            high: '极端原子化、共识撕裂、人人互不妥协导致治理瘫痪'
+            id: 'ser', name: '5. 平权血清素 (H_ser)', meta: '尊严与流动递质',
+            healthy: '阶层流动顺畅、知识平权、个体具备独立尊严',
+            low: '寡头固化、技术垄断、高墙隔绝与人身依附',
+            high: '极端原子化、共识撕裂、互不妥协导致治理瘫痪'
           },
           {
-            id: 'mel', name: '6. 敬畏褪黑素 (H_mel)', meta: '节律与抑制激素',
-            healthy: '长期主义、伦理刹车健全、敬畏生命与物理承载极限',
-            low: '失控巨婴状态（能力越强破坏越快，且易诱发纯化清洗）',
-            high: '极端反智保守、自我阉割、主动封杀并销毁前沿科技'
+            id: 'mel', name: '6. 敬畏褪黑素 (H_mel)', meta: '节律与刹车激素',
+            healthy: '长期主义、伦理刹车健全、敬畏物理承载极限',
+            low: '失控巨婴状态（破坏力远超刹车，且易触发纯化清洗）',
+            high: '极端反智保守、自我阉割、主动封杀前沿物质基因'
           }
         ];
 
         const GENE_MATRIX = [
-          { id: '01', name: '玻璃', type: 'base', epoch: 'E1', req: '无', acc: '0.90', supply: '光学(85)、耐蚀容器(85)', ceil: '易脆', social: '极低门槛、极高可验证度', debt: '低生态债' },
-          { id: '02', name: '天然水晶', type: 'base', epoch: 'E1', req: '无', acc: '0.15', supply: '光学(95)、谐振(50)', ceil: '不可吹制中空', social: '极高垄断集中度', debt: '极低' },
-          { id: '03', name: '精密陶瓷', type: 'base', epoch: 'E1', req: '无', acc: '0.85', supply: '耐蚀容器(80)、高温绝缘(75)', ceil: '完全不透明', social: '温和稳态、中等刚性', debt: '低生态债' },
-          { id: '04', name: '钢铁与标准螺纹', type: 'base', epoch: 'E1', req: '冶金(20)', acc: '0.85', supply: '动力传输(90)、威慑(75)、空间(70)', ceil: '易锈蚀、无弹性', social: '高系统刚性、高盈余', debt: '生态债、异化债' },
-          { id: '05', name: '天然橡胶', type: 'base', epoch: 'E2', req: '无', acc: '0.80', supply: '缓冲密封(95)、绝缘(80)、空间(85)', ceil: '不耐高温', social: '极大降低刚性(高容错)、去中心化', debt: '生态债' },
-          { id: '06', name: '铜与导电金属', type: 'base', epoch: 'E1', req: '冶金(15)', acc: '0.80', supply: '动力(90)、能源(85)、信息(70)', ceil: '资源有限、有电阻', social: '促成互联、中等集中度', debt: '生态债' },
-          { id: '07', name: '造纸与印刷', type: 'base', epoch: 'E1', req: '无', acc: '0.95', supply: '信息载体(90)', ceil: '易燃、密度低', social: '极高平权、极高可验证度', debt: '认知撕裂债(中)' },
-          { id: '08', name: '火药与含能材料', type: 'base', epoch: 'E1', req: '化工(15)', acc: '0.75', supply: '防御威慑(90)、能源(45)', ceil: '不可控稳态做功', social: '极高攻防比(+)', debt: '高暴力反噬债' },
-          { id: '09', name: '煤炭与石油', type: 'base', epoch: 'E2', req: '冶金(35)', acc: '0.90', supply: '能源转换(95)、空间移动(90)', ceil: '不可再生、污染', social: '极高生存盈余、中等集中', debt: '极高生态热力学债' },
-          { id: '10', name: '合成高分子与树脂', type: 'base', epoch: 'E2', req: '高压化工(55)+传感(45)', acc: '0.90', supply: '容器(90)、密封(85)、光学(75)', ceil: '300°C上限、不可高真空', social: '高普及、高盈余', debt: '高生态债(难降解)' },
-          { id: '11', name: '人工制冷与冷链', type: 'base', epoch: 'E3', req: '冶金(50)+化工(45)', acc: '0.85', supply: '代谢保鲜(90)、医疗(85)', ceil: '高度耗能', social: '极高生存盈余、超大都市', debt: '生态热力学债' },
-          { id: '12', name: '抗生素与现代医药', type: 'base', epoch: 'E3', req: '化工(60)+生物(50)', acc: '0.85', supply: '代谢延续(95)、减痛(90)', ceil: '耐药性演化', social: '极高共情与盈余', debt: '低生态/耐药债' },
-          { id: '13', name: '高纯硅与半导体', type: 'base', epoch: 'E4', req: '传感(70)+光学电磁(70)', acc: '0.85', supply: '信息载体(100)、算力(100)', ceil: '散热瓶颈', social: '高可验证度、高算力集中', debt: '极高认知撕裂+异化债' },
-          { id: '14', name: '[突变] 廉价室温超导', type: 'mutation', epoch: '任意', req: '奇点注入', acc: '0.85', supply: '能源(100)、动力(100)、空间(95)', ceil: '强磁场生物干扰', social: '极高盈余、大幅消解稀缺', debt: '消耗生态债；产生低应激债' },
-          { id: '15', name: '[突变] 低门槛绝对武力', type: 'mutation', epoch: '任意', req: '奇点注入', acc: '0.70', supply: '防御威慑(100)', ceil: '不可逆生态灭绝', social: '攻防比拉满(+1.0)、零盈余', debt: '极高暴力反噬+生态债' }
+          { id: '01', name: '陶器与高温瓷窑', epoch: 'E1', type: 'base', year: '约 10000 BCE', acc: '0.85', ceil: '不透明', hint: '红陶窑群与釉瓷屋顶；敲除后剖面陶层枯竭，地表转为朱漆活漆多檐阁楼' },
+          { id: '02', name: '驯化农耕与灌溉', epoch: 'E1', type: 'base', year: '约 9000 BCE', acc: '0.36', ceil: '地力透支', hint: '金黄梯田与灌溉水渠；敲除后农田退化为两段式游牧毡帐与草原' },
+          { id: '03', name: '轮轴与车舆传动', epoch: 'E1', type: 'base', year: '约 3500 BCE', acc: '0.34', ceil: '无弹性', hint: '平缓大道与车舆物流；敲除后改为阶梯山城与密集内陆水运网' },
+          { id: '04', name: '文字与账本编码', epoch: 'E1', type: 'base', year: '约 3200 BCE', acc: '0.38', ceil: '易燃', hint: '碑林档案馆与清晰街区；敲除后演化为巨石声律剧场' },
+          { id: '05', name: '铜与导电金属', epoch: 'E1', type: 'base', year: '约 3000 BCE', acc: '0.80', ceil: '矿藏有限', hint: '地质剖面红铜/孔雀石矿脉与电网铜缆；敲除后剖面铜脉掏空、转向纯光棱镜塔' },
+          { id: '06', name: '玻璃', epoch: 'E1', type: 'base', year: '约 2500 BCE', acc: '0.90', ceil: '易脆', hint: '透亮玻璃穹顶与观测塔；敲除后坍缩为黑铜声学暗室、高墙箭塔与金缮修复冠' },
+          { id: '07', name: '柳树叶与天然水杨酸', epoch: 'E1', type: 'base', year: '约 2000 BCE', acc: '0.55', ceil: '不可量产', hint: '草药医馆与温和村落；敲除后山脊升起砂岩多层飞檐武道禅院与悬浮经脉金环' },
+          { id: '08', name: '钢铁与标准螺纹', epoch: 'E1', type: 'base', year: '约 1200 BCE', acc: '0.85', ceil: '易锈/无弹性', hint: '剖面赤铁矿脉与钢铁桥塔；敲除后剖面铁脉抽空、改建白陶晶格拱顶' },
+          { id: '09', name: '天然水晶', epoch: 'E1', type: 'base', year: '古典时期', acc: '0.15', ceil: '不可吹制', hint: '山巅晶簇观象坛；缺玻璃时被寡头垄断为黄金水晶圣核' },
+          { id: '10', name: '造纸与印刷', epoch: 'E1', type: 'base', year: '105 CE', acc: '0.95', ceil: '易燃', hint: '平权书院与印刷坊；敲除后信息锁回高墙密室尖塔并触发寡头围墙' },
+          { id: '11', name: '火药与含能材料', epoch: 'E1', type: 'base', year: '9 世纪', acc: '0.75', ceil: '难稳态做功', hint: '炮台堡垒与热兵器工业；敲除后保留哥特陡坡青石古堡与黄铜发条钟楼' },
+          { id: '12', name: '指南针与磁极定向', epoch: 'E1', type: 'base', year: '11 世纪', acc: '0.52', ceil: '磁偏漂移', hint: '远洋帆船与港口航道；敲除后外海浓雾封锁零船只、内陆凿出青绿大运河与浑天仪' },
+          { id: '13', name: '机械钟表与擒纵', epoch: 'E2', type: 'base', year: '13 – 17 世纪', acc: '0.35', ceil: '无弹性', hint: '黄铜钟楼与精密齿轮；敲除后回归日晷与潮汐节律广场' },
+          { id: '14', name: '蒸汽机与热力做功', epoch: 'E2', type: 'base', year: '1712 – 1776', acc: '0.38', ceil: '高污染', hint: '红砖锯齿蒸汽工坊、发光炉膛与铸铁烟囱；敲除后代偿为巨型风帆水车塔阵' },
+          { id: '15', name: '煤炭与石油', epoch: 'E2', type: 'base', year: '18 – 19 世纪', acc: '0.90', ceil: '高碳污染', hint: '剖面黑煤层与高燃工业区；敲除后剖面煤层消失、天空清澈转为低耗慢城禅院' },
+          { id: '16', name: '天然橡胶', epoch: 'E2', type: 'base', year: '1839 硫化', acc: '0.80', ceil: '不耐高温', hint: '柔曲公路与车流；敲除后全城瞬间绷直为 90° 正交冷钢高架轨网与粗野主义巨构' },
+          { id: '17', name: '人工固氮与化肥', epoch: 'E2', type: 'base', year: '1909 哈伯法', acc: '0.62', ceil: '径流污染', hint: '高产连片农田与巨城；敲除后城市缩减为低密度潮汐菌群慢城' },
+          { id: '18', name: '合成高分子与树脂', epoch: 'E2', type: 'base', year: '1930s', acc: '0.90', ceil: '低温/非真空', hint: '流线树脂复合壳层；缺玻璃时提前早产，于黑铜屋顶触发金色「金缮」光冠修复' },
+          { id: '19', name: '交流电网与输配网', epoch: 'E3', type: 'base', year: '1880s', acc: '0.38', ceil: '高耗能', hint: '温暖灯窗与输电铁塔；敲除后改为黄铜气动管网与日光反射镜塔' },
+          { id: '20', name: '无线电波与大众广播', epoch: 'E3', type: 'base', year: '1895 – 1920s', acc: '0.36', ceil: '电磁干扰', hint: '山巅无线电发射铁塔；敲除后改为地下铜缆交换机房' },
+          { id: '21', name: '内燃机与动力航空', epoch: 'E3', type: 'base', year: '1903 莱特兄弟', acc: '0.34', ceil: '高碳排放', hint: '岛屿航站跑道与低空飞行器；敲除后转为巨型飞艇港' },
+          { id: '22', name: '人工制冷与冷链', epoch: 'E3', type: 'base', year: '1910s', acc: '0.85', ceil: '高耗电', hint: '高密度大都市与冷库港；敲除后城市化放缓、退回分散农渔聚落' },
+          { id: '23', name: '抗生素与现代医药', epoch: 'E3', type: 'base', year: '1928 青霉素', acc: '0.85', ceil: '耐药演化', hint: '现代洁白医疗中心；敲除后与无柳树叶共振，演化灵肉内观超人武道禅院' },
+          { id: '24', name: '核裂变与原子能', epoch: 'E4', type: 'base', year: '1942 – 1954', acc: '0.32', ceil: '灭绝风险', hint: '双曲面冷却塔与深蓝核芯；敲除后改为地热潮汐清洁阵列' },
+          { id: '25', name: '高纯硅与半导体', epoch: 'E4', type: 'base', year: '1947 晶体管', acc: '0.85', ceil: '散热热墙', hint: '硅晶玻璃数据塔楼；敲除后脱壳转向透明棱镜光子脑与活体生物计算' },
+          { id: '26', name: '运载火箭与近地卫星', epoch: 'E4', type: 'base', year: '1957 – 1969', acc: '0.34', ceil: '高耗能', hint: '发射塔架与绕岛运行微缩卫星；敲除后卫星消失、转为深海潜航平台' },
+          { id: '27', name: '互联网与全球光缆', epoch: 'E4', type: 'base', year: '1969 – 1995', acc: '0.40', ceil: '散热热墙', hint: '地表流光光纤脉络；敲除后城市退回孤立高塔信号台' },
+          { id: '28', name: '基因测序与分子编辑', epoch: 'E4', type: 'base', year: '2012 基因编辑', acc: '0.34', ceil: '生物漂移', hint: '双螺旋生态温室穹顶；敲除后保留传统自然林地与化工设施' },
+          { id: '29', name: '深度学习与大模型', epoch: 'E5', type: 'base', year: '2017 – 2025', acc: '0.38', ceil: '算力热墙', hint: '算力晶阵方尖碑与数据星轨；敲除后保留手艺工坊与经典纸库' },
+          { id: '30', name: '量子计算机与纠缠态', epoch: 'E5', type: 'base', year: '2019 – 未来', acc: '0.30', ceil: '极低温墙', hint: '岛心金色极低温量子吊灯圣殿与相干光环；敲除后止步经典硅算力' },
+          { id: '31', name: '生物计算与基因编织', epoch: 'E5', type: 'base', year: '2020s – 未来', acc: '0.65', ceil: '生物漂移', hint: '翠绿活体生物计算穹顶与低熵微光孢子' },
+          { id: '32', name: '可控核聚变反应堆', epoch: 'E5', type: 'base', year: '2025 – 未来', acc: '0.30', ceil: '磁约束壁', hint: '托卡马克琥珀人造太阳环与零烟雾清澈天穹' },
+          { id: '33', name: '[突变] 廉价室温超导', epoch: 'E5', type: 'mutation', year: '奇点注入', acc: '0.85', ceil: '强磁生物扰动', hint: '磁悬浮无轨浮岛塔与零损耗湛蓝能量环；大幅消解稀缺并易触发捕食/纯化反转' },
+          { id: '34', name: '[突变] 低门槛绝对武力', epoch: 'E5', type: 'mutation', year: '奇点注入', acc: '0.78', ceil: '不可逆灭绝', hint: '黑曜石铁幕巨墙、赤红警戒箭塔与绝对威慑尖碑；极易诱发铁血整合酶锁死为活化石' }
         ];
 
         const VALIDATION_CASES = [
           {
             id: 'no-glass',
-            tag: '遗传缺失',
+            tag: '遗传缺失 · 金缮重构',
             title: '案例 1：敲除「玻璃」',
             badgeCls: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200',
-            compensate: '耐蚀容器与光学观测产生极高缺口压强 → 资源涌入「金属高压釜 + 双金属温控/压力传感 + 抛光金属反射镜」→ 底层冶金与过程传感提前肥大 → 反向提前 1 个纪元击穿「合成树脂与工程高分子」门槛。',
-            hormone: '早期天然水晶垄断光学导致平权血清素暴跌（知识寡头化）；中期黑盒传感倒逼极度务实硬核的实证多巴胺与偏高秩序皮质醇。',
-            outcome: '【精密黑盒工匠帝国】— 更早步入塑料与精密金属模压时代，但跳过玻璃白炽灯与电子管，历经漫长机械/继电器计算期后硬切固态电子。'
+            compensate: '光学与耐蚀容器高缺口压强迫使算力涌入高压金属釜、声学听诊传感与抛光反射镜，冶金与过程传感提前肥大，E2/E3 提前早产合成树脂触发「金缮」光带修复。',
+            hormone: '早期天然水晶垄断导致平权血清素骤降、皮质醇升高，形成密室阶层隔离与内城围墙。',
+            outcome: '3D 呈现黑铜声学暗室塔群、金色金缮顶冠、内城高墙箭塔与明暗展馆光影，与 0 号地球玻璃都会形成 50% 光幕强烈反差。'
           },
           {
             id: 'no-rubber',
-            tag: '遗传缺失',
-            title: '案例 2：敲除「橡胶」',
+            tag: '遗传缺失 · 晶体锁态',
+            title: '案例 2：敲除「天然橡胶」',
             badgeCls: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200',
-            compensate: '失去机械世界最廉价的“柔性容错缓冲层” → 倒逼零公差研磨硬密封、迷宫密封、毛细钢轨网、水上飞机与刚性矿物电缆提前爆发；电缆防潮刚需另辟蹊径孵化出热塑绝缘树脂。',
-            hormone: '整套社会躯体容错率极低且个体出行高度绑定轨道调度网 → 秩序皮质醇飙升至危险区，系统效率严重挤压共情催产素。',
-            outcome: '高风险滑向【精密冷血蚁巢（高智商反人格）】— 极度守时、工程公差恐怖，但文化冷硬残酷，不容忍“脱轨异类”。'
+            compensate: '丧失机械世界廉价柔性缓冲层，倒逼零公差硬密封与毛细高架钢轨网爆发，所有柔性公路被绝对正交轨道取代。',
+            hormone: '零容错系统将秩序皮质醇推至危险区并严重挤压共情催产素。',
+            outcome: '3D 孤岛路网瞬间绷直为 90° 冷钢高架网格与粗野主义钢肋巨构，驶向「精密冷血蚁巢 / 晶体锁态流」。'
           },
           {
             id: 'dual-knockout',
             tag: '边界压力测试',
-            title: '案例 3：同时敲除「玻璃 + 橡胶」',
+            title: '案例 3：双敲除「玻璃 + 橡胶」',
             badgeCls: 'bg-rose-100 text-rose-800 dark:bg-rose-900 dark:text-rose-200',
-            compensate: 'E1–E2 触发极限综合缺口压强，精密冶金、高压化工与过程传感疯狂代偿肥大，E2 末提前撞出热固性树脂，但 E4 严重撞上高真空与微电子硬墙。',
-            hormone: '高压强应激导致秩序皮质醇早早冲破 85，表观遗传机制主动沉默了去中心化印刷与开放信息基因。',
-            outcome: '【铁血精密轨道塑料帝国】— 工程力惊人但高度森严等级化，信息时代显著延迟，证明引擎不会在极端缺失下强行编造现代社会。'
+            compensate: '极限复合缺口迫使冶金、高压化工与过程传感同时暴涨，树脂提前撞出，但 E4 严重受阻于高真空与微电子硬墙。',
+            hormone: '秩序皮质醇早早冲破 85，表观遗传主动甲基化沉默去中心化印刷与开放信息基因。',
+            outcome: '铁血精密轨道塑料帝国——高墙森严、信息时代显著延后，验证引擎在极限缺失下绝不强行编造现代社会。'
           },
           {
             id: 'supercond',
             tag: '良性突变反转',
             title: '案例 4：E2 注入「廉价室温超导」',
             badgeCls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200',
-            compensate: '零损耗直流输电与廉价强磁场打穿传统铜矿精炼、交流电网与散热工业（触发剧烈挤出效应）；磁悬浮与早期高能物理提前跳级。',
-            hormone: '能量极大充沛迅速解除稀缺冲突，共情与平权暴涨，但秩序防卫与危机应激严重萎缩。',
-            outcome: '先演化为【脆弱温室智者】，随后在 E3 精准踩中【铁腕捕食酶】或【纯化清洗酶】红线，极易突发逆转为“高举温和口号的赛博神权暴政”。'
+            compensate: '零损耗输电与强磁场剧烈挤出传统铜缆与化石电网，磁悬浮浮空塔提前跳级。',
+            hormone: '能量极大充沛解除稀缺恐惧，共情与平权飙升，但秩序防卫与危机应激严重萎缩。',
+            outcome: 'E2 形成「脆弱温室智者」，E3 精准踩中「捕食酶 / 纯化清洗酶」红线，突发非线性极权反转。'
           },
           {
             id: 'weapon',
             tag: '恶性突变反转',
             title: '案例 5：E1 注入「低门槛绝对武力」',
             badgeCls: 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200',
-            compensate: '躯体物理威慑瞬间拉满，但粮食代谢与认知带宽仍停留在前工业期，形成致命发育错配。',
-            hormone: '攻防比失衡令扩张肾上腺素与暴力反噬熵债同时爆表，敬畏与共情跌穿底线。',
-            outcome: '若未在首波毒化崩溃中灭绝，E1 末触发【铁血整合酶（超级秦始皇）】— 暴力归于一尊并永久封存武器基因，强行转入【铁幕和平活化石】状态。'
+            compensate: '前工业期躯体物理威慑瞬间拉满，与低代谢/低认知带宽形成致命发育错配。',
+            hormone: '攻防比失衡令扩张肾上腺素与暴力反噬债爆表，敬畏跌穿底线。',
+            outcome: 'E1 末触发「铁血整合酶」暴力归于一尊并永久沉默武装基因，3D 呈现黑曜石铁幕堡垒与赤红烽火高墙。'
           },
           {
             id: 'god-material',
             tag: '极端悖论检验',
-            title: '案例 6：自定义「完美上帝材料」（全 100 供给、零生态债）',
+            title: '案例 6：自定义「完美上帝材料」',
             badgeCls: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
-            compensate: '一切物理需求瞬间 100% 满足，缺口压强归零，所有次优工艺与重工业磨砺被彻底挤死。',
-            hormone: '无限盈余将共情与平权推至 85+，同时零压强导致秩序皮质醇跌穿 30、敬畏褪黑素失守。',
-            outcome: '普通模拟器会给出“100分乌托邦”；本引擎则诚实触发【捕食酶/纯化清洗酶】— 绝对无匮乏的天堂因免疫真空或道德狂热，在 E3 爆发惨烈的内部极权反转。'
+            compensate: '一切物理需求瞬间 100% 满足，缺口压强归零，所有重工业磨砺与次优工艺被彻底挤死。',
+            hormone: '零压强与无限盈余将秩序皮质醇压穿 30、敬畏刹车失守。',
+            outcome: '拒绝廉价 100 分乌托邦，诚实触发免疫真空捕食或道德狂热清洗反转。'
+          },
+          {
+            id: 'no-medicine',
+            tag: 'v2.0 文化分叉 · 低熵内观',
+            title: '案例 7：无医苦修（敲除「柳树叶 + 医药」）',
+            badgeCls: 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200',
+            compensate: '缺乏外源止痛与抗生素，文明被迫转向躯体痛觉耐受、经脉吐纳与极简低耗生活方式。',
+            hormone: '文化力场强烈偏向「向内修持」与「低熵节律」，大幅压缩高燃工业扩张冲动。',
+            outcome: '3D 孤岛化为砂岩多层飞檐武道禅院、暖灯楼阁与悬浮金环，归属「低熵内观流」。'
+          },
+          {
+            id: 'no-compass',
+            tag: 'v2.0 文化分叉 · 内陆水运',
+            title: '案例 8：无罗盘（敲除「指南针」）',
+            badgeCls: 'bg-sky-100 text-sky-800 dark:bg-sky-900 dark:text-sky-200',
+            compensate: '大航海远洋探索受阻，物流压强全部倾注至内陆人工大运河网络与精密星象浑天仪观测。',
+            hormone: '对外扩张肾上腺素受限，社会重心转向内陆灌溉与星历定疆秩序。',
+            outcome: '3D 外海升起白色浓雾且零远洋帆船，岛内纵横凿出青绿大运河与驳船航道。'
+          },
+          {
+            id: 'no-gunpowder',
+            tag: 'v2.0 文化分叉 · 发条骑士',
+            title: '案例 9：无火药（敲除「火药」）',
+            badgeCls: 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200',
+            compensate: '城防工事与冷兵器骑士体系得以长期存续，机械工程能量集中涌向精密发条钟表与机械传动。',
+            hormone: '攻防比偏向防御稳态，暴力反噬熵债显著低于现实地球同期。',
+            outcome: '3D 建筑保留哥特陡坡青石板城堡与旋转黄铜发条钟楼，呈现独特的机械封建美学。'
+          },
+          {
+            id: 'low-consumption',
+            tag: 'v2.0 文化分叉 · 低耗蛰伏',
+            title: '案例 10：低耗蛰伏（敲除「煤炭与石油 + 化肥」）',
+            badgeCls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200',
+            compensate: '主动放弃化石能源暴燃与化学农业，地下剖面黑煤层完全消失，发展潮汐菌群与风帆水车微网。',
+            hormone: '生态热力学熵债近乎归零，敬畏褪黑素与共生权重稳居高位。',
+            outcome: '3D 天空彻底清澈零烟雾，城市化收缩为低密度林木环抱的飞檐慢城聚落，归属「低熵内观流」。'
           }
         ];
 
-        /* =====================================================================
-           2. 工具函数：Toast 提示 & 安全剪贴板复制
-           ===================================================================== */
         let toastTimer = null;
         function showToast(msg) {
           const el = document.getElementById('toast');
@@ -1193,7 +1519,7 @@
           ta.select();
           try {
             document.execCommand('copy');
-            showToast('已复制到剪贴板');
+            showToast('已复制 GeneNode v2.0 Schema 到剪贴板');
           } catch (e) {
             showToast('复制受限，请手动选择复制');
           } finally {
@@ -1201,9 +1527,6 @@
           }
         }
 
-        /* =====================================================================
-           3. 渲染目录导航 + 滚动高亮
-           ===================================================================== */
         function renderToc() {
           const html = TOC_ITEMS.map(item => `
             <a href="#${item.id}" data-toc-link="${item.id}" class="toc-link flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white transition">
@@ -1236,39 +1559,27 @@
           update();
         }
 
-        /* =====================================================================
-           4. 渲染与交互：架构图点击检视
-           ===================================================================== */
         function bindArchitectureDiagram() {
           const svg = document.getElementById('archSvg');
           const titleEl = document.getElementById('archDetailTitle');
           const textEl = document.getElementById('archDetailText');
           if (!svg) return;
-
           svg.addEventListener('click', (e) => {
             const node = e.target.closest('.arch-node');
             if (!node) return;
-            const key = node.dataset.layer;
-            const info = LAYER_DETAILS[key];
+            const info = LAYER_DETAILS[node.dataset.layer];
             if (!info) return;
             titleEl.textContent = info.title;
             textEl.textContent = info.text;
-
             svg.querySelectorAll('.arch-node').forEach(n => {
               n.style.opacity = n === node ? '1' : '0.62';
             });
           });
         }
 
-        /* =====================================================================
-           5. 渲染与交互：六大文明激素双极病理体验器
-           ===================================================================== */
         let activeHormoneIdx = 0;
-
         function renderHormoneSection() {
-          // 完整对照表
-          const tbody = document.getElementById('hormoneTableBody');
-          tbody.innerHTML = HORMONES.map(h => `
+          document.getElementById('hormoneTableBody').innerHTML = HORMONES.map(h => `
             <tr>
               <td class="py-2.5 pr-3 font-semibold whitespace-nowrap">${h.name}<div class="text-[10px] font-normal text-slate-400">${h.meta}</div></td>
               <td class="py-2.5 pr-3 text-slate-700 dark:text-slate-300">${h.healthy}</td>
@@ -1277,7 +1588,6 @@
             </tr>
           `).join('');
 
-          // 交互按钮
           const tabs = document.getElementById('hormoneTabs');
           const drawTabs = () => {
             tabs.innerHTML = HORMONES.map((h, idx) => `
@@ -1295,19 +1605,18 @@
             document.getElementById('hPreviewName').textContent = h.name;
             document.getElementById('hPreviewVal').textContent = `${val} / 100`;
             document.getElementById('hPreviewMeta').textContent = h.meta;
-
             const badge = document.getElementById('hPreviewBadge');
             const desc = document.getElementById('hPreviewDesc');
             if (val < 35) {
-              badge.textContent = '缺乏病理 (<35)';
+              badge.textContent = '低谷态 (<35)';
               badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300';
               desc.textContent = h.low;
             } else if (val > 75) {
-              badge.textContent = '亢进病理 (>75)';
+              badge.textContent = '亢进态 (>75)';
               badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300';
               desc.textContent = h.high;
             } else {
-              badge.textContent = '健康稳态 (35–75)';
+              badge.textContent = '动态均衡 (35–75)';
               badge.className = 'px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300';
               desc.textContent = h.healthy;
             }
@@ -1326,37 +1635,35 @@
           updatePreview();
         }
 
-        /* =====================================================================
-           6. 渲染与交互：15 项基准物质 DNA 矩阵筛选与搜索
-           ===================================================================== */
         let currentGeneFilter = 'all';
-
         function renderGeneTable() {
           const query = (document.getElementById('geneSearch').value || '').trim().toLowerCase();
           const rows = GENE_MATRIX.filter(g => {
-            if (currentGeneFilter !== 'all' && g.type !== currentGeneFilter) return false;
+            if (currentGeneFilter === 'mutation') {
+              if (g.type !== 'mutation') return false;
+            } else if (currentGeneFilter !== 'all') {
+              if (g.type === 'mutation' || g.epoch !== currentGeneFilter) return false;
+            }
             if (!query) return true;
             return Object.values(g).some(v => String(v).toLowerCase().includes(query));
           });
 
           const tbody = document.getElementById('geneTableBody');
           if (!rows.length) {
-            tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-slate-400">未匹配到符合条件的物质 DNA 节点</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-400">未匹配到符合条件的物质 DNA 节点</td></tr>`;
             return;
           }
 
           tbody.innerHTML = rows.map(g => `
-            <tr class="${g.type === 'mutation' ? 'bg-amber-50/40 dark:bg-amber-950/10' : ''}">
+            <tr class="${g.type === 'mutation' ? 'bg-amber-50/40 dark:bg-amber-950/15' : ''}">
               <td class="py-2.5 pr-3 font-semibold whitespace-nowrap ${g.type === 'mutation' ? 'text-amber-800 dark:text-amber-300' : ''}">
                 <span class="font-mono text-slate-400 mr-1">${g.id}.</span>${g.name}
               </td>
               <td class="py-2.5 pr-3 font-mono whitespace-nowrap">${g.epoch}</td>
-              <td class="py-2.5 pr-3 text-slate-600 dark:text-slate-300">${g.req}</td>
+              <td class="py-2.5 pr-3 font-mono text-slate-500 whitespace-nowrap">${g.year}</td>
               <td class="py-2.5 pr-3 font-mono font-semibold">${g.acc}</td>
-              <td class="py-2.5 pr-3 text-slate-700 dark:text-slate-300">${g.supply}</td>
-              <td class="py-2.5 pr-3 text-rose-700 dark:text-rose-400">${g.ceil}</td>
-              <td class="py-2.5 pr-3 text-slate-700 dark:text-slate-300">${g.social}</td>
-              <td class="py-2.5 text-slate-600 dark:text-slate-400">${g.debt}</td>
+              <td class="py-2.5 pr-3 text-rose-700 dark:text-rose-400 whitespace-nowrap">${g.ceil}</td>
+              <td class="py-2.5 text-slate-600 dark:text-slate-300">${g.hint}</td>
             </tr>
           `).join('');
         }
@@ -1370,8 +1677,8 @@
             btnsBox.querySelectorAll('button').forEach(b => {
               const act = b === btn;
               b.className = act
-                ? 'px-3 py-1 rounded-lg text-xs font-semibold bg-slate-900 text-white dark:bg-indigo-600'
-                : 'px-3 py-1 rounded-lg text-xs font-medium bg-stone-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-stone-200';
+                ? 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-900 text-white dark:bg-indigo-600'
+                : 'px-2.5 py-1 rounded-lg text-xs font-medium bg-stone-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-stone-200';
             });
             renderGeneTable();
           });
@@ -1379,23 +1686,18 @@
           renderGeneTable();
         }
 
-        /* =====================================================================
-           7. 渲染与交互：6 组干跑与压力测试标签
-           ===================================================================== */
         let activeCaseId = VALIDATION_CASES[0].id;
-
         function renderValidationCases() {
           const tabs = document.getElementById('caseTabs');
           tabs.innerHTML = VALIDATION_CASES.map(c => `
-            <button type="button" data-case-id="${c.id}" class="px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+            <button type="button" data-case-id="${c.id}" class="px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
               c.id === activeCaseId
                 ? 'bg-slate-900 text-white dark:bg-indigo-600 shadow-xs'
                 : 'bg-stone-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-slate-700'
-            }">${c.title.replace(/^案例 \d：/, '')}</button>
+            }">${c.title.replace(/^案例 \d+：/, '')}</button>
           `).join('');
 
           const display = document.getElementById('caseDisplay');
-          // 为保证打印时全部输出，使用 CSS 控制屏幕仅显示选中项、打印显示全部
           display.innerHTML = VALIDATION_CASES.map(c => `
             <div class="${c.id === activeCaseId ? 'block' : 'hidden print:block'} p-4 sm:p-5 rounded-xl bg-stone-50 dark:bg-slate-800/50 border border-stone-200 dark:border-slate-700 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1404,15 +1706,15 @@
               </div>
               <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                 <div class="p-3 rounded-lg bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-700">
-                  <div class="font-mono font-bold text-indigo-600 dark:text-indigo-400 mb-1">1. 物理代偿与工艺路径</div>
+                  <div class="font-mono font-bold text-indigo-600 dark:text-indigo-400 mb-1">1. 物理代偿与工艺重构</div>
                   <p class="text-slate-600 dark:text-slate-300 leading-relaxed">${c.compensate}</p>
                 </div>
                 <div class="p-3 rounded-lg bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-700">
-                  <div class="font-mono font-bold text-pink-600 dark:text-pink-400 mb-1">2. 激素漂移与表观门控</div>
+                  <div class="font-mono font-bold text-pink-600 dark:text-pink-400 mb-1">2. 激素与文化力场漂移</div>
                   <p class="text-slate-600 dark:text-slate-300 leading-relaxed">${c.hormone}</p>
                 </div>
                 <div class="p-3 rounded-lg bg-white dark:bg-slate-900 border border-stone-200/80 dark:border-slate-700">
-                  <div class="font-mono font-bold text-amber-600 dark:text-amber-400 mb-1">3. 最终文明人格与相变</div>
+                  <div class="font-mono font-bold text-amber-600 dark:text-amber-400 mb-1">3. 3D 孤岛呈现与抗熵归属</div>
                   <p class="text-slate-700 dark:text-slate-200 font-medium leading-relaxed">${c.outcome}</p>
                 </div>
               </div>
@@ -1430,11 +1732,7 @@
           renderValidationCases();
         }
 
-        /* =====================================================================
-           8. 全局交互：移动端抽屉、明暗主题、打印、复制 Schema
-           ===================================================================== */
         function bindGlobalControls() {
-          // 主题切换（遵循系统偏好初始化）
           const root = document.documentElement;
           if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
             root.classList.add('dark');
@@ -1443,28 +1741,19 @@
             root.classList.toggle('dark');
             showToast(root.classList.contains('dark') ? '已切换至深色蓝图模式' : '已切换至浅色纸质模式');
           });
-
-          // 打印
           document.getElementById('printBtn').addEventListener('click', () => window.print());
-
-          // 复制 Schema
           document.getElementById('copySchemaBtn').addEventListener('click', () => {
             copyTextSafe(document.getElementById('schemaCode').textContent);
           });
 
-          // 移动端目录抽屉
           const backdrop = document.getElementById('mobileDrawerBackdrop');
-          const openDrawer = () => backdrop.classList.remove('hidden');
-          const closeDrawer = () => backdrop.classList.add('hidden');
-
-          document.getElementById('mobileMenuBtn').addEventListener('click', openDrawer);
-          document.getElementById('closeMobileDrawer').addEventListener('click', closeDrawer);
+          document.getElementById('mobileMenuBtn').addEventListener('click', () => backdrop.classList.remove('hidden'));
+          document.getElementById('closeMobileDrawer').addEventListener('click', () => backdrop.classList.add('hidden'));
           backdrop.addEventListener('click', (e) => {
-            if (e.target === backdrop || e.target.closest('.toc-link')) closeDrawer();
+            if (e.target === backdrop || e.target.closest('.toc-link')) backdrop.classList.add('hidden');
           });
         }
 
-        // 启动所有模块
         renderToc();
         setupScrollSpy();
         bindArchitectureDiagram();
@@ -1473,7 +1762,7 @@
         bindValidationTabs();
         bindGlobalControls();
       } catch (err) {
-        console.error('CIV-BIO Spec initialization error:', err);
+        console.error('CIV-BIO v2.0 Spec initialization error:', err);
       }
     })();
   </script>

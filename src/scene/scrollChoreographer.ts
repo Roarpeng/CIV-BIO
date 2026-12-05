@@ -321,7 +321,11 @@ function pickEpochArchetype(
   ) {
     return 'predator_citadel';
   }
-  if (pheno === 'cold_hive' || noRubberActive) {
+  if (
+    pheno === 'cold_hive' ||
+    noRubberActive ||
+    (snap.hormones.cor >= 74 && snap.hormones.oxy <= 38)
+  ) {
     return 'cold_hive_rail';
   }
   if (pheno === 'cancer_expansion' || pheno === 'steel_infant') {
@@ -330,7 +334,7 @@ function pickEpochArchetype(
   if (pheno === 'fragile_greenhouse') {
     return 'fragile_garden';
   }
-  if (noGlass) {
+  if (noGlass || (snap.hormones.ser <= 42 && snap.hormones.cor >= 58)) {
     return 'blackbox_oligarch';
   }
   return 'aerobic_sanctuary';

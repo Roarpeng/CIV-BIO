@@ -12,6 +12,11 @@ export type CulturalEthosId =
   | 'bio_tidal'
   | 'ceramic_sail'
   | 'oral_monolith'
+  | 'nomadic_steppe'
+  | 'terraced_canal'
+  | 'aeolian_craft'
+  | 'heliostat_pneumatic'
+  | 'frontier_divergent'
   | 'balanced_humanism';
 
 export type CulturalOverlayKind =
@@ -779,6 +784,236 @@ const CULTURAL_TRACKS: Record<CulturalEthosId, CulturalTrackSpec> = {
     },
   },
 
+  nomadic_steppe: {
+    ethosId: 'nomadic_steppe',
+    ethosName: '逐草而居 · 流动穹帐',
+    ethosTagline: '无定居粮仓锁地，文明以马背、轻帐与季节迁徙保持极低生态负担',
+    materialCatalyst: '缺驯化农耕',
+    displayCivilizationName: '逐草穹帐游牧联邦',
+    displaySubtitle: '流动牧群 · 轻量可迁城邦',
+    artworkOverride: null,
+    overlayKind: 'none',
+    defaultStrategy: 'metabolic_hibernation',
+    reflexiveFeedback: null,
+    accentColor: '#F59E0B',
+    epochs: {
+      1: {
+        eventTitle: '无田逐草·穹帐议会',
+        shortCrest: '穹帐议会',
+        culturalShift: '缺少定居农田与粮仓，族群以可拆装毛毡穹帐随季节迁徙，形成高度平等的草原契约。',
+        heteromorphOrg: '牧群长老会',
+      },
+      2: {
+        eventTitle: '驿站商道与轻装匠作',
+        shortCrest: '轻装匠作',
+        culturalShift: '一切器物追求折叠轻便与抗震耐用，长途商队网络取代了固化城墙帝国。',
+        heteromorphOrg: '草原商旅盟',
+      },
+      3: {
+        eventTitle: '移动工坊与风能牧车',
+        shortCrest: '移动工坊',
+        culturalShift: '工业化未固化为黑烟巨城，而是演化出沿铁轨与草场迁徙的模块化轻工车队。',
+        heteromorphOrg: '行旅工程团',
+      },
+      4: {
+        eventTitle: '卫星牧网与零固化聚落',
+        shortCrest: '零固化聚落',
+        culturalShift: '无线互联与移动能源令全人类保持季节候鸟式居住节律，大地重归广袤草原。',
+        heteromorphOrg: '候鸟星网盟',
+      },
+      5: {
+        eventTitle: '逐草穹帐游牧联邦',
+        shortCrest: '游牧联邦',
+        culturalShift: '一座永不沉重扎根、与行星季风同步呼吸的轻盈游牧高科技联邦。',
+        heteromorphOrg: '行星迁徙议会',
+      },
+    },
+  },
+
+  terraced_canal: {
+    ethosId: 'terraced_canal',
+    ethosName: '无轮登阶 · 水陆索道',
+    ethosTagline: '无车轮平道，遂向山脊凿阶梯、向河谷引运河与高空缆索',
+    materialCatalyst: '缺轮轴车舆',
+    displayCivilizationName: '阶梯石城水运联邦',
+    displaySubtitle: '无轮山城 · 运河与缆索文明',
+    artworkOverride: null,
+    overlayKind: 'none',
+    defaultStrategy: 'symbiotic_compost',
+    reflexiveFeedback: null,
+    accentColor: '#38BDF8',
+    epochs: {
+      1: {
+        eventTitle: '无轮凿阶·水橇通渠',
+        shortCrest: '凿阶通渠',
+        culturalShift: '缺乏轮轴与陆路大车，聚落依山修筑壮丽阶梯石城，重物运输全面仰赖水渠与木橇。',
+        heteromorphOrg: '阶梯营造匠会',
+      },
+      2: {
+        eventTitle: '高架索桥与峡谷缆车',
+        shortCrest: '峡谷缆索',
+        culturalShift: '工匠将绞盘与悬索桥推向极致，城市在立体高差与纵横运河间交错生长。',
+        heteromorphOrg: '悬索水运司',
+      },
+      3: {
+        eventTitle: '气动滑轨与阶梯水都',
+        shortCrest: '阶梯水都',
+        culturalShift: '工业物流跳过公路卡车，直接接入内河蒸汽驳船与空中钢缆货运网。',
+        heteromorphOrg: '运河缆网总局',
+      },
+      4: {
+        eventTitle: '磁浮滑橇与步行立体城',
+        shortCrest: '步行立体城',
+        culturalShift: '无汽车切割街道，城市演化为高密度垂直步行花园与静谧电磁滑轨系统。',
+        heteromorphOrg: '立体城邦院',
+      },
+      5: {
+        eventTitle: '阶梯石城水运联邦',
+        shortCrest: '水运联邦',
+        culturalShift: '一座摆脱轮胎噪音与柏油割裂的垂直石阶水城，在星光运河与缆桥间自由流动。',
+        heteromorphOrg: '立体水城议会',
+      },
+    },
+  },
+
+  aeolian_craft: {
+    ethosId: 'aeolian_craft',
+    ethosName: '风汐慢工 · 自然节律',
+    ethosTagline: '无暴燃锅炉或精密发条催逼，社会随风帆、水轮与四季律动运作',
+    materialCatalyst: '缺蒸汽 / 钟表 / 冷链',
+    displayCivilizationName: '风帆水轮慢工城邦',
+    displaySubtitle: '清洁机械 · 应季慢节律行会',
+    artworkOverride: null,
+    overlayKind: 'none',
+    defaultStrategy: 'metabolic_hibernation',
+    reflexiveFeedback: null,
+    accentColor: '#34D399',
+    epochs: {
+      1: {
+        eventTitle: '日晷水轮·顺季而作',
+        shortCrest: '顺季而作',
+        culturalShift: '作息严守日出潮汐与季节丰歉，乡城间保持温和松散的手艺行会联系。',
+        heteromorphOrg: '风汐工坊盟',
+      },
+      2: {
+        eventTitle: '巨型风帆与水力磨坊阵',
+        shortCrest: '风帆水轮',
+        culturalShift: '没有蒸汽黑烟或严苛钟表工时，巨型风帆塔与潮汐水轮成为城市最优雅的动力心脏。',
+        heteromorphOrg: '风力行会院',
+      },
+      3: {
+        eventTitle: '零黑烟清洁机械纪元',
+        shortCrest: '清洁机械',
+        culturalShift: '城市化拒绝拥挤贫民窟，分散式水风工坊与应季农渔市集维持了清澈天穹与高共情。',
+        heteromorphOrg: '慢城协作会',
+      },
+      4: {
+        eventTitle: '分布式清洁微网城邦',
+        shortCrest: '清洁微网',
+        culturalShift: '直接从风帆水力跃迁至光伏潮汐微网，避开了高碳重工业百年生态债。',
+        heteromorphOrg: '自然节律议会',
+      },
+      5: {
+        eventTitle: '风帆水轮慢工城邦',
+        shortCrest: '慢工城邦',
+        culturalShift: '在低噪声、零雾霾的清澈海岸线上，古老风帆智慧与现代清洁能源和谐共振。',
+        heteromorphOrg: '永续风汐殿',
+      },
+    },
+  },
+
+  heliostat_pneumatic: {
+    ethosId: 'heliostat_pneumatic',
+    ethosName: '定日镜塔 · 黄铜气动',
+    ethosTagline: '无高压电网或无线电翼，以压缩空气管道、定日镜与飞艇织就工业诗篇',
+    materialCatalyst: '缺电力 / 无线电 / 航空',
+    displayCivilizationName: '定日镜气动黄铜邦',
+    displaySubtitle: '黄铜气压管网 · 飞艇与光镜都会',
+    artworkOverride: null,
+    overlayKind: 'none',
+    defaultStrategy: 'symbiotic_compost',
+    reflexiveFeedback: null,
+    accentColor: '#F59E0B',
+    epochs: {
+      1: {
+        eventTitle: '铜镜传光·力学奠基',
+        shortCrest: '铜镜传光',
+        culturalShift: '工匠醉心于光学反射镜与流体力学，为后来宏大的气动光镜城市埋下种子。',
+        heteromorphOrg: '光学力学社',
+      },
+      2: {
+        eventTitle: '地底铜管与巨型浮空飞艇',
+        shortCrest: '浮空飞艇',
+        culturalShift: '洲际往来由优雅缓慢的巨型飞艇与跨海石桥承载，地下密布黄铜气压送信管网。',
+        heteromorphOrg: '飞艇港务局',
+      },
+      3: {
+        eventTitle: '定日镜塔与压缩空气都会',
+        shortCrest: '气动都会',
+        culturalShift: '城市街区没有杂乱电线，取而代之的是闪耀金光的日光定日镜塔与嘶鸣的黄铜气压引擎。',
+        heteromorphOrg: '黄铜气动总局',
+      },
+      4: {
+        eventTitle: '光纤暗渠与低空浮艇网',
+        shortCrest: '暗渠浮艇',
+        culturalShift: '物理光缆与气压机械融合出极高抗电磁干扰能力，形成独树一帜的复古未来城邦。',
+        heteromorphOrg: '光气工程院',
+      },
+      5: {
+        eventTitle: '定日镜气动黄铜邦',
+        shortCrest: '气动黄铜邦',
+        culturalShift: '一座在金色定日镜光束与静谧飞艇影下运转的精密黄铜流体美学文明。',
+        heteromorphOrg: '光气共和议会',
+      },
+    },
+  },
+
+  frontier_divergent: {
+    ethosId: 'frontier_divergent',
+    ethosName: '当代分叉 · 人类尺度',
+    ethosTagline: '在现代科技前沿主动或被动止步于特定奇点，走出截然不同的当代路径',
+    materialCatalyst: '缺当代前沿分支',
+    displayCivilizationName: '经典人文尺度都会',
+    displaySubtitle: '前沿分叉 · 人类尺度稳态文明',
+    artworkOverride: null,
+    overlayKind: 'none',
+    defaultStrategy: 'metabolic_hibernation',
+    reflexiveFeedback: null,
+    accentColor: '#5EEAD4',
+    epochs: {
+      1: {
+        eventTitle: '传统实证·器物齐备',
+        shortCrest: '器物齐备',
+        culturalShift: '早期基石完整演化，文明按古典实证与工匠行会路径稳健奠基。',
+        heteromorphOrg: '古典格物院',
+      },
+      2: {
+        eventTitle: '商港行会与经典科学',
+        shortCrest: '经典科学',
+        culturalShift: '航海、印刷与冶金协同成长，形成开放且重人本的市民社会。',
+        heteromorphOrg: '市民皇家学会',
+      },
+      3: {
+        eventTitle: '电气工业与公共卫生',
+        shortCrest: '公共卫生',
+        culturalShift: '蒸汽、电力与现代医药普及，奠定高福祉的现代都市底座。',
+        heteromorphOrg: '现代工技院',
+      },
+      4: {
+        eventTitle: '当代前沿路径分叉',
+        shortCrest: '前沿分叉',
+        culturalShift: '在核能、航天、互联或生物基因的十字路口转向替代路径，塑造截然不同的现代格局。',
+        heteromorphOrg: '人文尺度议会',
+      },
+      5: {
+        eventTitle: '人类尺度稳态文明',
+        shortCrest: '人文稳态',
+        culturalShift: '未盲目追逐每一项前沿奇点，反而以克制而深厚的人文手艺与清洁替代方案达成长期稳态。',
+        heteromorphOrg: '古典未来学院',
+      },
+    },
+  },
+
   balanced_humanism: {
     ethosId: 'balanced_humanism',
     ethosName: '实证开放 · 五脉共生',
@@ -900,6 +1135,11 @@ const HYBRID_PREFIX: Record<CulturalEthosId, string> = {
   bio_tidal: '冬眠',
   ceramic_sail: '白陶',
   oral_monolith: '声纹',
+  nomadic_steppe: '游牧',
+  terraced_canal: '阶梯',
+  aeolian_craft: '风汐',
+  heliostat_pneumatic: '气动',
+  frontier_divergent: '古典',
   balanced_humanism: '五脉',
 };
 
@@ -914,6 +1154,11 @@ const HYBRID_SUFFIX: Record<CulturalEthosId, string> = {
   bio_tidal: '慢城生态邦',
   ceramic_sail: '张拉圣城',
   oral_monolith: '口述联邦',
+  nomadic_steppe: '穹帐联邦',
+  terraced_canal: '水运山城',
+  aeolian_craft: '慢工城邦',
+  heliostat_pneumatic: '黄铜都会',
+  frontier_divergent: '人文都会',
   balanced_humanism: '共生文明',
 };
 
@@ -942,7 +1187,45 @@ export function buildCulturalEvolution(
   if (isOut('rubber')) matchedTracks.push('rigid_hive');
   if (isOut('fossil') || isOut('nitrogen')) matchedTracks.push('bio_tidal');
   if (isOut('steel')) matchedTracks.push('ceramic_sail');
-  if (isOut('paper')) matchedTracks.push('oral_monolith');
+  if (isOut('paper') || isOut('writing')) matchedTracks.push('oral_monolith');
+  if (isOut('agriculture')) matchedTracks.push('nomadic_steppe');
+  if (isOut('wheel')) matchedTracks.push('terraced_canal');
+  if (isOut('steam') || isOut('clockwork') || isOut('coldchain')) matchedTracks.push('aeolian_craft');
+  if (isOut('electricity') || isOut('radio_telegraph') || isOut('aviation')) {
+    matchedTracks.push('heliostat_pneumatic');
+  }
+  if (
+    isOut('crystal') ||
+    isOut('polymer') ||
+    isOut('nuclear') ||
+    isOut('spaceflight') ||
+    isOut('internet') ||
+    isOut('crispr') ||
+    isOut('ai_neural') ||
+    isOut('quantum') ||
+    isOut('biocompute') ||
+    isOut('fusion')
+  ) {
+    matchedTracks.push('frontier_divergent');
+  }
+
+  const activeSnap = run.epochs[revealedEpoch - 1] ?? run.finalEpoch;
+
+  // Physics-first fallback: even when NO historical gene was knocked out (e.g. unseen custom material),
+  // strong engine hormone/debt regimes naturally crystallize matching cultural ethos tracks!
+  if (matchedTracks.length === 0) {
+    const h = activeSnap.hormones;
+    const d = activeSnap.debts;
+    if (activeSnap.phenotype.id === 'cold_hive' || (h.cor >= 74 && h.oxy <= 40)) {
+      matchedTracks.push('rigid_hive');
+    } else if (h.ser <= 42 && h.cor >= 58) {
+      matchedTracks.push('acoustic_blind');
+    } else if (h.adr <= 44 && h.mel >= 54 && d.vio <= 34) {
+      matchedTracks.push('clockwork_chivalry');
+    } else if (d.eco <= 22 && h.mel >= 54 && activeSnap.body.metabolism <= 62) {
+      matchedTracks.push('bio_tidal');
+    }
+  }
 
   const ethosId: CulturalEthosId = matchedTracks[0] ?? 'balanced_humanism';
   const secondaryEthosId: CulturalEthosId | null = matchedTracks.length >= 2 ? matchedTracks[1] : null;
@@ -959,8 +1242,6 @@ export function buildCulturalEvolution(
           (h.pair[1] === ethosId && h.pair[0] === secondaryEthosId),
       ) ?? null
     : null;
-
-  const activeSnap = run.epochs[revealedEpoch - 1] ?? run.finalEpoch;
 
   // Extreme enzyme lock-in archetypes override artwork & hero name so Case 4/5/6 remain unmistakable!
   const isEnzymeLock =
@@ -1060,9 +1341,60 @@ export function buildCulturalEvolution(
   ) {
     displayCivilizationName = '精密韧带共生巨构';
     displaySubtitle = '缺橡胶齿轨 → 高分子人工韧带';
+  } else if (ethosId === 'oral_monolith' && isOut('writing') && !isOut('paper')) {
+    displayCivilizationName = '巨石声律口述联邦';
+    displaySubtitle = '无文字铭刻 · 环状声律石阵与口传史诗';
+  } else if (ethosId === 'aeolian_craft') {
+    if (isOut('clockwork') && !isOut('steam')) {
+      displayCivilizationName = '日晷潮汐节律城邦';
+      displaySubtitle = '无机械钟表 · 自然天体与手艺节律社会';
+    } else if (isOut('coldchain') && !isOut('steam')) {
+      displayCivilizationName = '应季分散农渔乡城';
+      displaySubtitle = '无人工冷链 · 低密度应季市集聚落';
+    }
+  } else if (ethosId === 'heliostat_pneumatic') {
+    if (isOut('aviation') && !isOut('electricity')) {
+      displayCivilizationName = '浮空飞艇跨海桥邦';
+      displaySubtitle = '无动力航空 · 巨型飞艇浮空港与跨海工程';
+    } else if (isOut('radio_telegraph') && !isOut('electricity')) {
+      displayCivilizationName = '暗渠铜缆有线城邦';
+      displaySubtitle = '无无线广播 · 地下交换机房与物理连线网络';
+    }
+  } else if (ethosId === 'frontier_divergent') {
+    if (isOut('spaceflight')) {
+      displayCivilizationName = '深海潜航内观文明';
+      displaySubtitle = '无运载航天 · 放弃轨道转向海渊潜航探索';
+    } else if (isOut('internet')) {
+      displayCivilizationName = '孤岛局域书院联邦';
+      displaySubtitle = '无全球互联 · 离散高塔局域知识社区';
+    } else if (isOut('ai_neural')) {
+      displayCivilizationName = '人类手艺古典智邦';
+      displaySubtitle = '无深度智能 · 保留人类师徒手艺与纸库学院';
+    } else if (isOut('quantum')) {
+      displayCivilizationName = '经典硅算极简都会';
+      displaySubtitle = '无量子计算 · 止步经典硅算力的人文城邦';
+    } else if (isOut('nuclear')) {
+      displayCivilizationName = '地热潮汐无核城邦';
+      displaySubtitle = '无核裂变 · 广域地热与潮汐清洁能源阵列';
+    } else if (isOut('fusion')) {
+      displayCivilizationName = '恒星未燃节能联邦';
+      displaySubtitle = '无核聚变 · 以精密节能与分布式光伏稳态运行';
+    } else if (isOut('crispr')) {
+      displayCivilizationName = '野生林地原生文明';
+      displaySubtitle = '无基因编辑 · 守望自然演化与传统生态林地';
+    } else if (isOut('biocompute')) {
+      displayCivilizationName = '纯硅无机精密都会';
+      displaySubtitle = '无生物计算 · 纯粹无机微电子工程文明';
+    } else if (isOut('polymer')) {
+      displayCivilizationName = '天然器物原质联邦';
+      displaySubtitle = '无合成树脂 · 坚持陶石木金天然材质循环';
+    } else if (isOut('crystal')) {
+      displayCivilizationName = '无晶微镜实用城邦';
+      displaySubtitle = '无天然水晶 · 靠玻璃工艺与实用光学攀登科学';
+    }
   }
 
-  // Compute Mirror Divergence Score (0..100): how far this alternate timeline diverged from Earth reality
+  // Compute Mirror Divergence Score (0..99) from BOTH real engine physics deviation and genome edits
   const knockedOutBaseCount = Object.entries(overrides).filter(
     ([id, ov]) => ov.mode === 'knocked_out' && id !== 'superconductor' && id !== 'abs_weapon',
   ).length;
@@ -1071,13 +1403,21 @@ export function buildCulturalEvolution(
     (sum, e) => sum + (e.epoch <= revealedEpoch ? e.enzymeEvents.length : 0),
     0,
   );
+  const h = activeSnap.hormones;
+  const hormoneStressDev =
+    Math.abs(h.cor - 50) * 0.35 +
+    Math.abs(h.oxy - 55) * 0.3 +
+    Math.abs(h.ser - 60) * 0.3 +
+    Math.abs(h.adr - 52) * 0.35 +
+    Math.abs(h.mel - 50) * 0.3;
+  const physicsDivergence = Math.max(0, Math.round(hormoneStressDev - 12));
   const rawDivergence =
-    knockedOutBaseCount * 24 +
-    injectedCount * 36 +
+    knockedOutBaseCount * 18 +
+    injectedCount * 30 +
     enzymeCount * 16 +
-    (isHybrid ? 18 : 0) +
-    (ethosId !== 'balanced_humanism' ? 14 : 0) +
-    (revealedEpoch - 1) * (knockedOutBaseCount + injectedCount > 0 ? 4 : 0);
+    physicsDivergence +
+    (isHybrid ? 14 : 0) +
+    (ethosId !== 'balanced_humanism' ? 10 : 0);
   const mirrorDivergenceScore = Math.min(99, Math.max(0, rawDivergence));
 
   // Artwork resolution: if primary track has no bespoke artwork, allow secondary hybrid track artwork to shine!

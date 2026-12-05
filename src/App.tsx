@@ -87,7 +87,7 @@ export default function App() {
   const [isPlayingTimeline, setIsPlayingTimeline] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<EvolutionSpeed>(1);
   const [epochProgress, setEpochProgress] = useState<number>(0);
-  const [stochasticEnabled, setStochasticEnabled] = useState<boolean>(true);
+  const [stochasticEnabled, setStochasticEnabled] = useState<boolean>(false);
   const [worldlineSeed, setWorldlineSeed] = useState<number>(4821);
   const [interventions, setInterventions] = useState<GodIntervention[]>([]);
   const [showBaseline, setShowBaseline] = useState<boolean>(true);
@@ -105,14 +105,16 @@ export default function App() {
   const [pulseKey, setPulseKey] = useState<number>(0);
 
   const pulseSeqRef = useRef<number>(0);
+  const prevArchStyleRef = useRef<string | null>(null);
 
   useEffect(() => {
     document.body.dataset.state = gameState;
   }, [gameState]);
 
   useEffect(() => {
-    soundFx.enabled = soundEnabled;
-  }, [soundEnabled]);
+    soundFx.setEnabled(soundEnabled);
+    soundFx.setAmbientActive(gameState === 'playing' && soundEnabled);
+  }, [soundEnabled, gameState]);
 
   useEffect(() => {
     try {
@@ -238,6 +240,19 @@ export default function App() {
     [simulationRun, overrides, selectedEpoch, treeModel],
   );
 
+  // Sync procedural civilization soundscape profile & play bespoke signature phrase on architecture change
+  useEffect(() => {
+    soundFx.setProfile(mirrorWorld.audioProfile);
+    if (gameState === 'playing') {
+      if (prevArchStyleRef.current && prevArchStyleRef.current !== mirrorWorld.archStyleId) {
+        soundFx.playCivSignature(mirrorWorld.audioProfile);
+      }
+      prevArchStyleRef.current = mirrorWorld.archStyleId;
+    } else {
+      prevArchStyleRef.current = mirrorWorld.archStyleId;
+    }
+  }, [mirrorWorld.audioProfile, mirrorWorld.archStyleId, gameState]);
+
   // Compute newly unlocked discoveries specifically in the current epoch so evolution changes are unmistakable!
   const newlyUnlockedInEpoch = useMemo(() => {
     const curr = simulationRun.epochs.find((e) => e.epoch === selectedEpoch);
@@ -318,7 +333,7 @@ export default function App() {
             return 5;
           }
           const next = (prev + 1) as EpochNumber;
-          soundFx.playEpochAdvance();
+          soundFx.playEpochAdvance(next);
           bumpPulse();
           if (next >= 5) {
             setIsPlayingTimeline(false);
@@ -343,10 +358,11 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-    soundFx.playMutation();
     setGameState('playing');
+    soundFx.setAmbientActive(soundEnabled);
+    soundFx.playCivSignature(mirrorWorld.audioProfile);
     bumpPulse();
-  }, [bumpPulse]);
+  }, [bumpPulse, soundEnabled, mirrorWorld.audioProfile]);
 
   const handleResetWorld = useCallback(() => {
     setActivePresetId('baseline');
@@ -406,7 +422,6 @@ export default function App() {
       setInterventions([]);
       setIsPlayingTimeline(false);
       setSelectedEpoch(5);
-      soundFx.playMutation();
       bumpPulse();
     },
     [bumpPulse],
@@ -468,7 +483,7 @@ export default function App() {
     (ep: EpochNumber) => {
       setIsPlayingTimeline(false);
       setSelectedEpoch(ep);
-      soundFx.playEpochAdvance();
+      soundFx.playEpochAdvance(ep);
       bumpPulse();
     },
     [bumpPulse],
@@ -480,7 +495,7 @@ export default function App() {
       setSelectedEpoch((prev) => {
         const next = Math.max(1, Math.min(5, prev + delta)) as EpochNumber;
         if (next !== prev) {
-          soundFx.playEpochAdvance();
+          soundFx.playEpochAdvance(next);
           bumpPulse();
         }
         return next;
@@ -678,8 +693,8 @@ export default function App() {
               e.currentTarget.blur();
               setSoundEnabled((v) => !v);
             }}
-            aria-label={soundEnabled ? '关闭音效' : '开启音效'}
-            title="静音切换 [M]"
+            aria-label={soundEnabled ? '关闭文明声景' : '开启文明声景'}
+            title={`文明声景：${culture.audioProfileLabel}（${culture.audioInstrumentTag}） [M]`}
             className="hover:text-[#1C1B18] p-1 transition-colors cursor-pointer"
           >
             {soundEnabled ? (
@@ -795,6 +810,12 @@ export default function App() {
               <div>
                 <span className="text-[#7D6C52]">社会形态：</span>
                 <strong className="font-medium text-[#1C1B18]">{culture.socialFeatureLabel}</strong>
+              </div>
+              <div data-testid="audio-profile-readout">
+                <span className="text-[#7D6C52]">文明声景：</span>
+                <span className="text-[#4C483F]">
+                  {culture.audioProfileLabel} · {culture.audioInstrumentTag}
+                </span>
               </div>
               {newlyUnlockedInEpoch.length > 0 && (
                 <div className="text-[#1F6B5F]">

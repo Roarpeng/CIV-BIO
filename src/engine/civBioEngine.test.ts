@@ -6,6 +6,7 @@ import { computeCausalChainVisual } from '../scene/civVisualMetrics';
 import { buildScrollBlueprint } from '../scene/scrollChoreographer';
 import { buildMorphogenesisTree } from '../scene/morphogenesisTreeModel';
 import { applyQwenMirrorEnrichment } from './chaosMirrorEngine';
+import type { GeneNode } from './types';
 
 function runPreset(id: string) {
   const preset = PRESET_EXPERIMENTS.find((p) => p.id === id);
@@ -622,6 +623,261 @@ test('Four Equal Anti-Entropy Tracks, Earth 0 Divergence, Mirror Epitaphs, and B
     assert.equal(updatedEv.effectDsl.plasticityDelta, -15, 'plasticityDelta must clamp to -15 min');
   }
 });
+
+test('First-Principles Invariants: zero gene-ID rules in engine, unified 35-75 health window, soft saturation, and 1-decimal rounding', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const engineSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/engine/civBioEngine.ts'),
+    'utf8',
+  );
+  // Zero hardcoded gene-ID checks allowed in the simulation engine
+  const forbiddenIdPattern =
+    /\.id\s*===\s*['"](glass|rubber|superconductor|abs_weapon|gunpowder|polymer|silicon|antibiotics|coldchain|willow|compass|fossil|nitrogen)['"]/;
+  assert.equal(
+    forbiddenIdPattern.test(engineSrc),
+    false,
+    'civBioEngine.ts must not contain any hardcoded gene-ID special-case rules',
+  );
+
+  // Baseline E1-E5 must have 0 pathologies and stay strictly inside [35, 75] while diagnosed aerobic_symbiosis
+  const base = runBaselineSimulation();
+  for (const ep of base.epochs) {
+    assert.equal(ep.phenotype.id, 'aerobic_symbiosis', `Baseline E${ep.epoch} must be aerobic_symbiosis`);
+    assert.equal(ep.pathologies.length, 0, `Baseline E${ep.epoch} must have 0 pathologies, got ${JSON.stringify(ep.pathologies)}`);
+    for (const [k, v] of Object.entries(ep.hormones)) {
+      assert.ok(v >= 35 && v <= 75, `Baseline E${ep.epoch} hormone ${k}=${v} must stay in [35, 75]`);
+    }
+  }
+
+  // Across ALL presets: diagnostic consistency + no flat 0/100 hormone clamping + clean 1-decimal precision
+  for (const p of PRESET_EXPERIMENTS) {
+    const genes = p.extraGenes ? [...BASE_GENES, ...p.extraGenes] : BASE_GENES;
+    const r = runSimulation({ genes, overrides: p.overrides });
+    for (const ep of r.epochs) {
+      if (ep.pathologies.length > 0) {
+        assert.notEqual(
+          ep.phenotype.id,
+          'aerobic_symbiosis',
+          `Preset ${p.id} E${ep.epoch} has ${ep.pathologies.length} pathologies so cannot be aerobic_symbiosis`,
+        );
+      }
+      for (const [hk, hv] of Object.entries(ep.hormones)) {
+        assert.ok(hv > 0 && hv < 100, `Preset ${p.id} E${ep.epoch} hormone ${hk}=${hv} must stay softly bounded inside (0, 100)`);
+        assert.equal(Number(hv.toFixed(1)), hv, `Hormone ${hk}=${hv} must be cleanly rounded to 1 decimal`);
+      }
+      for (const [dk, dv] of Object.entries(ep.debts)) {
+        assert.ok(dv >= 0 && dv < 100, `Preset ${p.id} E${ep.epoch} debt ${dk}=${dv} must stay softly bounded`);
+        assert.equal(Number(dv.toFixed(1)), dv, `Debt ${dk}=${dv} must be cleanly rounded to 1 decimal`);
+      }
+    }
+  }
+});
+
+test('Cases 7-10 (No Medicine, No Compass, No Gunpowder, Low Consumption) genuinely diverge at the engine physics layer', () => {
+  const base = runBaselineSimulation();
+  const noMed = runPreset('no-medicine');
+  const noComp = runPreset('no-compass');
+  const noGun = runPreset('no-gunpowder');
+  const lowCons = runPreset('low-consumption');
+
+  // Case 7: No Medicine -> lower bioenergy craft, lower metabolism, higher eco/ali debts, lower early oxytocin
+  assert.ok(
+    noMed.finalEpoch.crafts.bioenergy < base.finalEpoch.crafts.bioenergy - 4,
+    `Expected lower bioenergy without medicine (${noMed.finalEpoch.crafts.bioenergy} vs ${base.finalEpoch.crafts.bioenergy})`,
+  );
+  assert.ok(
+    noMed.epochs[0].hormones.oxy < base.epochs[0].hormones.oxy,
+    `Expected lower E1 oxytocin without willow (${noMed.epochs[0].hormones.oxy} vs ${base.epochs[0].hormones.oxy})`,
+  );
+  assert.ok(
+    noMed.finalEpoch.debts.eco > base.finalEpoch.debts.eco,
+    `Expected higher E5 eco debt without clean bio-medicine buffer (${noMed.finalEpoch.debts.eco} vs ${base.finalEpoch.debts.eco})`,
+  );
+
+  // Case 8: No Compass -> measurably lower E1 reach and higher E1 cortisol / lower E5 adrenaline
+  assert.ok(
+    noComp.epochs[0].body.reach < base.epochs[0].body.reach - 4,
+    `Expected lower E1 spatial reach without compass (${noComp.epochs[0].body.reach} vs ${base.epochs[0].body.reach})`,
+  );
+  assert.ok(
+    noComp.epochs[0].hormones.cor > base.epochs[0].hormones.cor + 3,
+    `Expected higher E1 inland cortisol without compass (${noComp.epochs[0].hormones.cor} vs ${base.epochs[0].hormones.cor})`,
+  );
+
+  // Case 9: No Gunpowder -> markedly lower adrenaline, violence debt, and deterrence, higher melatonin
+  assert.ok(
+    noGun.finalEpoch.hormones.adr < base.finalEpoch.hormones.adr - 7,
+    `Expected lower E5 adrenaline without gunpowder (${noGun.finalEpoch.hormones.adr} vs ${base.finalEpoch.hormones.adr})`,
+  );
+  assert.ok(
+    noGun.finalEpoch.debts.vio < base.finalEpoch.debts.vio - 12,
+    `Expected much lower E5 violence debt without gunpowder (${noGun.finalEpoch.debts.vio} vs ${base.finalEpoch.debts.vio})`,
+  );
+  assert.ok(
+    noGun.finalEpoch.hormones.mel > base.finalEpoch.hormones.mel + 3,
+    `Expected higher E5 melatonin without gunpowder (${noGun.finalEpoch.hormones.mel} vs ${base.finalEpoch.hormones.mel})`,
+  );
+
+  // Case 10: Low Consumption (No Fossil + No Nitrogen) -> dramatically lower eco debt and mid-era metabolism
+  assert.ok(
+    lowCons.finalEpoch.debts.eco < base.finalEpoch.debts.eco - 15,
+    `Expected far lower E5 eco debt in low-consumption (${lowCons.finalEpoch.debts.eco} vs ${base.finalEpoch.debts.eco})`,
+  );
+  assert.ok(
+    lowCons.epochs[2].body.metabolism < base.epochs[2].body.metabolism - 5,
+    `Expected lower E3 metabolism in low-consumption (${lowCons.epochs[2].body.metabolism} vs ${base.epochs[2].body.metabolism})`,
+  );
+});
+
+test('Unseen Custom Materials Emergence: brand-new materials with arbitrary IDs automatically emerge Cold Hive, Elastomer Rescue, Greenhouse Reversal, Iron Unifier, and Great Oxidation Toxic Collapse', () => {
+  const baseOverrides = PRESET_EXPERIMENTS[0].overrides;
+  const base = runBaselineSimulation();
+
+  // 1) Unseen rigid inelastic sealant outbids rubber -> drives high cortisol & low oxytocin even with rubber active
+  const adamantClamp: GeneNode = {
+    id: 'x_adamant_clamp',
+    code: 'X1',
+    name: '金刚硬铆',
+    shortName: '硬铆',
+    category: 'custom' as const,
+    origin_epoch: 1 as const,
+    craft_req: {},
+    accessibility: 0.98,
+    supply: { optics: 0, vessel: 40, seal: 100, energy: 20, transmission: 95, info: 0, mobility: 98, deterrence: 45 },
+    hard_ceilings: ['NO_ELASTIC'],
+    craft_feedback: { metallurgy: 0.85, sensing: 0.65 },
+    social_props: { concentration: 0.45, rigidity: 0.96, surplus: 0.1, verifiability: 0.2, offense_ratio: 0.15 },
+    debt_emission: { eco: 0.25, ali: 0.62, cog: 0.05, vio: 0.15 },
+    description: 'Unseen rigid sealant',
+    pixelIcon: 'steel',
+  };
+  const rigidRun = runSimulation({ genes: [...BASE_GENES, adamantClamp], overrides: baseOverrides });
+  assert.ok(
+    rigidRun.finalEpoch.hormones.cor >= 74 && rigidRun.finalEpoch.hormones.cor > base.finalEpoch.hormones.cor + 20,
+    `Unseen rigid sealant must naturally raise cortisol (${rigidRun.finalEpoch.hormones.cor} vs ${base.finalEpoch.hormones.cor})`,
+  );
+  assert.ok(
+    rigidRun.epochs[1].hormones.oxy <= 35,
+    `Unseen rigid sealant must naturally depress E2 oxytocin <= 35, got ${rigidRun.epochs[1].hormones.oxy}`,
+  );
+
+  // 2) Unseen flexible bio-gel rescues a no-rubber world from Cold Hive!
+  const bioGel: GeneNode = {
+    id: 'x_bio_gel',
+    code: 'X2',
+    name: '柔性菌胶',
+    shortName: '菌胶',
+    category: 'custom' as const,
+    origin_epoch: 2 as const,
+    craft_req: {},
+    accessibility: 0.92,
+    supply: { optics: 0, vessel: 35, seal: 96, energy: 20, transmission: 70, info: 10, mobility: 88, deterrence: 15 },
+    hard_ceilings: ['LOW_TEMP'],
+    craft_feedback: { chemistry: 0.4, bioenergy: 0.4 },
+    social_props: { concentration: -0.45, rigidity: -0.85, surplus: 0.5, verifiability: 0.15, offense_ratio: -0.2 },
+    debt_emission: { eco: 0.2, ali: 0.04, cog: 0.04, vio: 0.03 },
+    description: 'Unseen custom elastomer',
+    pixelIcon: 'rubber',
+  };
+  const noRubberOverrides = PRESET_EXPERIMENTS.find((p) => p.id === 'no-rubber')!.overrides;
+  const rescuedRun = runSimulation({ genes: [...BASE_GENES, bioGel], overrides: noRubberOverrides });
+  assert.equal(
+    rescuedRun.epochs.some((e) => e.phenotype.id === 'cold_hive'),
+    false,
+    'Unseen custom flexible elastomer must naturally rescue a no-rubber civilization from cold_hive',
+  );
+
+  // 3) Unseen ultra-surplus peaceful crystal -> fragile_greenhouse + nonlinear enzyme reversal
+  const astralMana: GeneNode = {
+    id: 'x_astral_mana',
+    code: 'X3',
+    name: '星辉灵晶',
+    shortName: '灵晶',
+    category: 'custom' as const,
+    origin_epoch: 2 as const,
+    craft_req: {},
+    accessibility: 0.95,
+    supply: { optics: 85, vessel: 85, seal: 90, energy: 100, transmission: 100, info: 95, mobility: 95, deterrence: 15 },
+    hard_ceilings: [],
+    craft_feedback: { electromagnetics: 0.4, bioenergy: 0.4 },
+    social_props: { concentration: -0.85, rigidity: -0.88, surplus: 0.98, verifiability: 0.35, offense_ratio: -0.78 },
+    debt_emission: { eco: 0.02, ali: 0.05, cog: 0.25, vio: 0.02 },
+    debt_consumer: { eco: 0.7 },
+    description: 'Unseen surplus crystal',
+    pixelIcon: 'star',
+  };
+  const manaRun = runSimulation({ genes: [...BASE_GENES, astralMana], overrides: baseOverrides });
+  assert.equal(manaRun.epochs[1].phenotype.id, 'fragile_greenhouse', 'Unseen surplus crystal must induce E2 fragile_greenhouse');
+  assert.ok(
+    manaRun.epochs.some((e) =>
+      e.enzymeEvents.some((ev) => ev.enzymeId === 'purification_purge' || ev.enzymeId === 'predator_usurper'),
+    ),
+    'Unseen surplus crystal must naturally trigger purification_purge or predator_usurper reversal',
+  );
+
+  // 4) Unseen pocket antimatter orb -> E1 iron_unifier + epigenetic seal of x_doomsday_orb + iron_fossil
+  const doomsdayOrb: GeneNode = {
+    id: 'x_doomsday_orb',
+    code: 'X4',
+    name: '袖珍湮灭球',
+    shortName: '湮灭球',
+    category: 'custom' as const,
+    origin_epoch: 1 as const,
+    craft_req: {},
+    accessibility: 0.85,
+    supply: { optics: 0, vessel: 0, seal: 0, energy: 40, transmission: 10, info: 0, mobility: 10, deterrence: 100 },
+    hard_ceilings: ['EXTINCTION_RISK'],
+    craft_feedback: { chemistry: 0.3 },
+    social_props: { concentration: 0.65, rigidity: 0.5, surplus: -0.5, verifiability: -0.3, offense_ratio: 0.98 },
+    debt_emission: { eco: 0.55, ali: 0.4, cog: 0.2, vio: 0.96 },
+    description: 'Unseen superweapon',
+    pixelIcon: 'weapon',
+  };
+  const orbRun = runSimulation({ genes: [...BASE_GENES, doomsdayOrb], overrides: baseOverrides });
+  assert.ok(
+    orbRun.epochs[0].enzymeEvents.some((ev) => ev.enzymeId === 'iron_unifier'),
+    'Unseen superweapon must naturally trigger E1 iron_unifier',
+  );
+  assert.ok(
+    orbRun.epochs[1].silencedGeneIds.includes('x_doomsday_orb'),
+    'Unseen superweapon must be epigenetically sealed in E2 purely by its high offense_ratio',
+  );
+  assert.equal(orbRun.finalEpoch.phenotype.id, 'iron_fossil');
+
+  // 5) Unseen toxic high-emission low-verifiability fuel -> triggers Great Oxidation Fork C (toxic_collapse)!
+  const smogReactor: GeneNode = {
+    id: 'x_smog_reactor',
+    code: 'X5',
+    name: '黑烟毒炉',
+    shortName: '毒炉',
+    category: 'custom' as const,
+    origin_epoch: 1 as const,
+    craft_req: {},
+    accessibility: 0.98,
+    supply: { optics: 20, vessel: 95, seal: 40, energy: 100, transmission: 90, info: 20, mobility: 98, deterrence: 30 },
+    hard_ceilings: ['POLLUTING', 'OPAQUE'],
+    craft_feedback: { chemistry: 0.2 },
+    social_props: { concentration: 0.2, rigidity: 0.08, surplus: 0.25, verifiability: -0.55, offense_ratio: 0.1 },
+    debt_emission: { eco: 1.0, ali: 0.35, cog: 0.1, vio: 0.08 },
+    description: 'Unseen toxic smog fuel',
+    pixelIcon: 'fossil',
+  };
+  const smogRun = runSimulation({ genes: [...BASE_GENES, smogReactor], overrides: baseOverrides });
+  const collapseEpoch = smogRun.epochs.find((e) =>
+    e.oxidationEvents.some((ev) => ev.fork === 'toxic_collapse'),
+  );
+  assert.ok(
+    collapseEpoch,
+    `Unseen high-emission toxic fuel must reach Great Oxidation Fork C (toxic_collapse); debts=${JSON.stringify(smogRun.epochs.map((e) => e.debts.eco))}`,
+  );
+  const prevEp = smogRun.epochs[collapseEpoch.epoch - 2];
+  assert.ok(
+    collapseEpoch.body.deterrence < prevEp.body.deterrence * 0.85,
+    'toxic_collapse must visibly degrade body hardware',
+  );
+});
+
 
 
 

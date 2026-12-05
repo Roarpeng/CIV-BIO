@@ -7,13 +7,14 @@ import {
   type BuiltLandmark,
 } from './voxelLandmarks';
 import {
-  createBeveledVoxelGeometry,
+  createArchitecturalGeometryKit,
   createDioramaMaterialSet,
   createProceduralTextureSuite,
   resolveMaterialBucket,
   type DioramaMaterialSet,
   type MaterialBucketKey,
   type ProceduralTextureSuite,
+  type VoxelShapeKind,
 } from './voxelMaterials';
 import {
   HALF_GRID,
@@ -163,6 +164,54 @@ const LIGHTING_MOODS: Record<LightingMoodId, LightingMoodSpec> = {
     rimColor: 0xa0bedd,
     rimIntensity: 0.9,
     exposure: 1.0,
+  },
+  obsidian_crimson: {
+    bgHex: 0xc8c0b8,
+    sunColor: 0xffc69e,
+    sunIntensity: 3.05,
+    sunPos: [36, 15, 12],
+    hemiSky: 0xb2b8c7,
+    hemiGround: 0x573b33,
+    hemiIntensity: 0.44,
+    rimColor: 0xe2987e,
+    rimIntensity: 0.92,
+    exposure: 0.99,
+  },
+  celestial_azure: {
+    bgHex: 0xe0ebf0,
+    sunColor: 0xfff8eb,
+    sunIntensity: 3.0,
+    sunPos: [26, 28, 22],
+    hemiSky: 0xc2e6fc,
+    hemiGround: 0x7b8f9c,
+    hemiIntensity: 0.68,
+    rimColor: 0x8ad8f8,
+    rimIntensity: 0.95,
+    exposure: 1.05,
+  },
+  sacred_ivory: {
+    bgHex: 0xefe9da,
+    sunColor: 0xfff2cc,
+    sunIntensity: 3.1,
+    sunPos: [28, 26, 18],
+    hemiSky: 0xf7ebd2,
+    hemiGround: 0x9c8763,
+    hemiIntensity: 0.66,
+    rimColor: 0xf0d592,
+    rimIntensity: 0.85,
+    exposure: 1.04,
+  },
+  jade_astral: {
+    bgHex: 0xdde7e1,
+    sunColor: 0xfff4dd,
+    sunIntensity: 2.8,
+    sunPos: [30, 24, 20],
+    hemiSky: 0xc4e8df,
+    hemiGround: 0x6f8070,
+    hemiIntensity: 0.64,
+    rimColor: 0x8ad4c4,
+    rimIntensity: 0.82,
+    exposure: 1.03,
   },
 };
 
@@ -524,7 +573,7 @@ export function VoxelDioramaCanvas({
     scene.add(pulseRing);
 
     const textures = createProceduralTextureSuite(renderer.capabilities.getMaxAnisotropy());
-    const voxelGeo = createBeveledVoxelGeometry();
+    const archKit = createArchitecturalGeometryKit();
     const agentGeo = new THREE.BoxGeometry(1, 1, 1);
 
     // Soft floating museum shadow disc beneath the geological slab
@@ -707,56 +756,74 @@ export function VoxelDioramaCanvas({
       half.world = world;
       half.seaFogMesh.visible = world.atmosphere.seaFogged;
 
-      const grouped: Record<MaterialBucketKey, VoxelBlock[]> = {
-        matte: [],
-        facade: [],
-        glazed: [],
-        metal: [],
-        gold: [],
-        steel: [],
-        glass: [],
-        water: [],
-        emissive_warm: [],
-        emissive_anomaly: [],
-      };
+      const grouped = new Map<
+        string,
+        { shape: VoxelShapeKind; bucketKey: MaterialBucketKey; list: VoxelBlock[] }
+      >();
       for (const b of world.blocks) {
-        grouped[resolveMaterialBucket(b.material)].push(b);
+        const shape: VoxelShapeKind = b.shape ?? 'box';
+        const bucketKey = resolveMaterialBucket(b.material);
+        const key = `${shape}::${bucketKey}`;
+        let entry = grouped.get(key);
+        if (!entry) {
+          entry = { shape, bucketKey, list: [] };
+          grouped.set(key, entry);
+        }
+        entry.list.push(b);
       }
 
-      for (const bucketKey of BUCKET_ORDER) {
-        const list = grouped[bucketKey];
-        if (list.length === 0) continue;
+      const shapeOrder: VoxelShapeKind[] = [
+        'box',
+        'cylinder',
+        'hex_prism',
+        'gable',
+        'pagoda_roof',
+        'dome',
+        'spire',
+        'arch_ring',
+      ];
+      for (const shape of shapeOrder) {
+        for (const bucketKey of BUCKET_ORDER) {
+          const entry = grouped.get(`${shape}::${bucketKey}`);
+          if (!entry || entry.list.length === 0) continue;
+          const list = entry.list;
 
-        const mesh = new THREE.InstancedMesh(voxelGeo, matSet.buckets[bucketKey], list.length);
-        mesh.castShadow = bucketKey !== 'water' && bucketKey !== 'emissive_anomaly';
-        mesh.receiveShadow = bucketKey !== 'emissive_warm' && bucketKey !== 'emissive_anomaly';
-        mesh.userData.blocks = list;
-        mesh.userData.worldSide = side;
+          const mesh = new THREE.InstancedMesh(
+            archKit.geometries[shape],
+            matSet.buckets[bucketKey],
+            list.length,
+          );
+          mesh.castShadow = bucketKey !== 'water' && bucketKey !== 'emissive_anomaly';
+          mesh.receiveShadow = bucketKey !== 'emissive_warm' && bucketKey !== 'emissive_anomaly';
+          mesh.userData.blocks = list;
+          mesh.userData.worldSide = side;
 
-        const radii = new Float32Array(list.length);
-        for (let i = 0; i < list.length; i++) {
-          const b = list[i];
-          const wx = b.x;
-          const wz = b.z;
-          const sx = b.sx ?? 1;
-          const sz = b.sz ?? 1;
-          const wy = b.y;
-          _pos.set(wx, wy, wz);
-          _scale.set(sx, b.sy, sz);
-          _quat.identity();
-          _mat4.compose(_pos, _quat, _scale);
-          mesh.setMatrixAt(i, _mat4);
-          _color.setHex(b.colorHex);
-          mesh.setColorAt(i, _color);
-          radii[i] = Math.hypot(wx, wz);
+          const radii = new Float32Array(list.length);
+          for (let i = 0; i < list.length; i++) {
+            const b = list[i];
+            const wx = b.x;
+            const wz = b.z;
+            const sx = b.sx ?? 1;
+            const sz = b.sz ?? 1;
+            const wy = b.y;
+            _pos.set(wx, wy, wz);
+            _scale.set(sx, b.sy, sz);
+            if (b.rotY) _quat.setFromAxisAngle(_up, b.rotY);
+            else _quat.identity();
+            _mat4.compose(_pos, _quat, _scale);
+            mesh.setMatrixAt(i, _mat4);
+            _color.setHex(b.colorHex);
+            mesh.setColorAt(i, _color);
+            radii[i] = Math.hypot(wx, wz);
+          }
+          mesh.instanceMatrix.needsUpdate = true;
+          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+          mesh.computeBoundingSphere();
+
+          half.root.add(mesh);
+          half.blockMeshes.push(mesh);
+          half.blockBaseData.push({ mesh, blocks: list, radii });
         }
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-        mesh.computeBoundingSphere();
-
-        half.root.add(mesh);
-        half.blockMeshes.push(mesh);
-        half.blockBaseData.push({ mesh, blocks: list, radii });
       }
 
       for (const spec of world.landmarks) {
@@ -829,13 +896,17 @@ export function VoxelDioramaCanvas({
         }
         if (atmoMesh.instanceColor) atmoMesh.instanceColor.needsUpdate = true;
 
-        if (withGrowth) {
+        if (withGrowth && !isSoftwareGl) {
           growthStartMs = performance.now();
           growthPendingFinalize = true;
           pulseRingMat.color.setHex(chaosLm ? chaosLm.accentHex : 0xe6b653);
           pulseRing.visible = true;
+        } else {
+          growthStartMs = performance.now() - (GROWTH_DURATION + 1) * 1000;
+          growthPendingFinalize = false;
         }
       }
+      renderer.render(scene, camera);
     };
 
     rebuildHalf('earth0', initialPropsRef.current.earth0World, false);
@@ -1139,7 +1210,8 @@ export function VoxelDioramaCanvas({
               _pos.set(b.x, bottomY + sy * 0.5, b.z);
               _scale.set(b.sx ?? 1, sy, b.sz ?? 1);
             }
-            _quat.identity();
+            if (b.rotY) _quat.setFromAxisAngle(_up, b.rotY);
+            else _quat.identity();
             _mat4.compose(_pos, _quat, _scale);
             mesh.setMatrixAt(i, _mat4);
             touched = true;
@@ -1310,7 +1382,7 @@ export function VoxelDioramaCanvas({
       curtain.dispose();
       pulseRingGeo.dispose();
       pulseRingMat.dispose();
-      voxelGeo.dispose();
+      archKit.dispose();
       agentGeo.dispose();
       shadowDiscGeo.dispose();
       shadowDiscMat.dispose();

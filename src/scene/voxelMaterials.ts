@@ -251,6 +251,141 @@ export function createBeveledVoxelGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
+export type VoxelShapeKind =
+  | 'box'
+  | 'gable'
+  | 'pagoda_roof'
+  | 'dome'
+  | 'spire'
+  | 'cylinder'
+  | 'arch_ring'
+  | 'hex_prism';
+
+export interface ArchitecturalGeometryKit {
+  geometries: Record<VoxelShapeKind, THREE.BufferGeometry>;
+  dispose: () => void;
+}
+
+function normalizeUnitGeometry(
+  geo: THREE.BufferGeometry,
+  targetX = 0.985,
+  targetY = 1.0,
+  targetZ = 0.985,
+): THREE.BufferGeometry {
+  geo.computeBoundingBox();
+  if (geo.boundingBox) {
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    geo.boundingBox.getSize(size);
+    geo.boundingBox.getCenter(center);
+    geo.translate(-center.x, -center.y, -center.z);
+    geo.scale(
+      size.x > 1e-4 ? targetX / size.x : 1,
+      size.y > 1e-4 ? targetY / size.y : 1,
+      size.z > 1e-4 ? targetZ / size.z : 1,
+    );
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds an 8-shape instanced architectural geometry kit where every primitive is strictly
+ * centered at (0,0,0) with exact 1.0 unit Y height so bottom-anchored growth and flush ground
+ * placement work identically across all roofs, domes, spires, cylinders, halos, and hex towers.
+ */
+export function createArchitecturalGeometryKit(): ArchitecturalGeometryKit {
+  // 1. Beveled architectural voxel block
+  const box = createBeveledVoxelGeometry();
+
+  // 2. Sculpted pitched gable roof prism (for medieval castles, merchant guilds, brick factories)
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-0.5, 0);
+  gableShape.lineTo(0.5, 0);
+  gableShape.lineTo(0.46, 0.14);
+  gableShape.lineTo(0, 1.0);
+  gableShape.lineTo(-0.46, 0.14);
+  gableShape.closePath();
+  const gable = normalizeUnitGeometry(
+    new THREE.ExtrudeGeometry(gableShape, {
+      depth: 0.94,
+      bevelEnabled: true,
+      bevelThickness: 0.025,
+      bevelSize: 0.02,
+      bevelSegments: 1,
+    }),
+    1.0,
+    1.0,
+    1.0,
+  );
+
+  // 3. Flared concave Oriental swept-eave pagoda roof (4-sided curved pyramid canopy)
+  const pagodaPts = [
+    new THREE.Vector2(0.02, 1.0),
+    new THREE.Vector2(0.16, 0.72),
+    new THREE.Vector2(0.38, 0.36),
+    new THREE.Vector2(0.68, 0.1),
+    new THREE.Vector2(0.74, 0.0),
+    new THREE.Vector2(0.56, 0.0),
+  ];
+  const pagodaRaw = new THREE.LatheGeometry(pagodaPts, 4);
+  pagodaRaw.rotateY(Math.PI / 4);
+  const pagoda_roof = normalizeUnitGeometry(pagodaRaw, 1.0, 1.0, 1.0);
+
+  // 4. Sculpted architectural cupola hemisphere dome (observatories, acoustic bronze halls, bio pods)
+  const domePts = [
+    new THREE.Vector2(0.01, 1.0),
+    new THREE.Vector2(0.18, 0.96),
+    new THREE.Vector2(0.35, 0.82),
+    new THREE.Vector2(0.46, 0.56),
+    new THREE.Vector2(0.5, 0.22),
+    new THREE.Vector2(0.5, 0.0),
+  ];
+  const dome = normalizeUnitGeometry(new THREE.LatheGeometry(domePts, 14), 0.98, 1.0, 0.98);
+
+  // 5. Pointed faceted spire / turret / obelisk crown
+  const spire = normalizeUnitGeometry(new THREE.ConeGeometry(0.48, 1.0, 6), 0.96, 1.0, 0.96);
+
+  // 6. Smooth architectural drum / smokestack / column / kiln / yurt
+  const cylinder = normalizeUnitGeometry(
+    new THREE.CylinderGeometry(0.46, 0.49, 1.0, 14),
+    0.96,
+    1.0,
+    0.96,
+  );
+
+  // 7. Horizontal levitating architectural ring / maglev halo / kintsugi collar
+  const ringRaw = new THREE.TorusGeometry(0.43, 0.085, 8, 22);
+  ringRaw.rotateX(Math.PI / 2);
+  const arch_ring = normalizeUnitGeometry(ringRaw, 1.0, 1.0, 1.0);
+
+  // 8. Sculpted hexagonal prism (cold-steel brutalist hive, photonic crystal, predator spire)
+  const hex_prism = normalizeUnitGeometry(
+    new THREE.CylinderGeometry(0.48, 0.5, 1.0, 6),
+    0.97,
+    1.0,
+    0.97,
+  );
+
+  const geometries: Record<VoxelShapeKind, THREE.BufferGeometry> = {
+    box,
+    gable,
+    pagoda_roof,
+    dome,
+    spire,
+    cylinder,
+    arch_ring,
+    hex_prism,
+  };
+
+  return {
+    geometries,
+    dispose: () => {
+      Object.values(geometries).forEach((g) => g.dispose());
+    },
+  };
+}
+
 /**
  * Maps semantic VoxelMaterialKind to one of 10 physically distinct PBR buckets
  * including window-grid architectural facades and glowing warm/anomaly emissives.

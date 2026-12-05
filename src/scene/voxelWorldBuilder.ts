@@ -7,7 +7,20 @@ import type {
   GeneControlState,
   SimulationRun,
 } from '../engine/types';
+import {
+  resolveCivAudioProfile,
+  type CivAudioProfileSpec,
+} from '../utils/civAudioProfile';
+import {
+  resolveArchProfile,
+  type ArchStyleId,
+  type LightingMoodId,
+  type ResolvedArchProfile,
+} from './archStyleResolver';
 import type { MorphogenesisTreeModel } from './morphogenesisTreeModel';
+import type { VoxelShapeKind } from './voxelMaterials';
+
+export type { ArchStyleId, LightingMoodId };
 
 export const GRID_SIZE = 28;
 export const HALF_GRID = GRID_SIZE / 2;
@@ -47,6 +60,8 @@ export interface VoxelBlock {
   sy: number;
   sx?: number;
   sz?: number;
+  shape?: VoxelShapeKind;
+  rotY?: number;
   material: VoxelMaterialKind;
   colorHex: number;
   /** Semantic tag for raycast hover inspection */
@@ -73,6 +88,8 @@ export type HeroLandmarkKind =
   | 'bio_mycelium_dome'
   | 'supercond_maglev_spire'
   | 'iron_curtain_citadel'
+  | 'theocracy_sun_cathedral'
+  | 'usurper_obsidian_spire'
   | 'chaos_mutant_monument';
 
 export interface HeroLandmarkSpec {
@@ -124,14 +141,6 @@ export interface StrataStatus {
   coalActive: boolean;
 }
 
-export type LightingMoodId =
-  | 'dawn_kiln'
-  | 'bright_maritime'
-  | 'amber_foundry'
-  | 'twilight_cyber'
-  | 'gallery_quantum'
-  | 'chiaroscuro_bronze';
-
 export interface AtmosphereProfile {
   smokeIntensity: number; // 0..1 industrial exhaust particles
   sporeIntensity: number; // 0..1 clean negentropy glowing motes
@@ -143,8 +152,11 @@ export interface AtmosphereProfile {
 }
 
 export interface CultureVisualSummary {
+  archStyleId: ArchStyleId;
   archStyleLabel: string;
   socialFeatureLabel: string;
+  audioProfileLabel: string;
+  audioInstrumentTag: string;
   chaosHeadline: string | null;
   chaosMechanism: string | null;
   chaosPos: { x: number; y: number; z: number } | null;
@@ -155,6 +167,8 @@ export interface VoxelWorldModel {
   isEarthZero: boolean;
   epoch: EpochNumber;
   civilizationName: string;
+  archStyleId: ArchStyleId;
+  audioProfile: CivAudioProfileSpec;
   blocks: VoxelBlock[];
   landmarks: HeroLandmarkSpec[];
   agents: VoxelAgentTrack[];
@@ -263,7 +277,8 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
   const snap = run.epochs[epoch - 1] ?? run.finalEpoch;
 
   const isOut = (id: string) => overrides[id]?.mode === 'knocked_out';
-  const isInj = (id: string) => overrides[id]?.mode === 'injected';
+  const isInj = (id: string) =>
+    overrides[id]?.mode === 'injected' && (overrides[id]?.epoch ?? 1) <= epoch;
   const activeSet = new Set(snap.activeGeneIds);
   const hasGene = (id: string) => !isOut(id) && (activeSet.has(id) || isInj(id));
 
@@ -274,7 +289,7 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
   const noWriting = isOut('writing');
   const noCopper = isOut('copper');
   const noGlass = isOut('glass');
-  const noWillow = isOut('willow') || isOut('antibiotics');
+  const noWillow = isOut('willow') || (isOut('antibiotics') && epoch >= 3);
   const noSteel = isOut('steel');
   const noCompass = isOut('compass');
   const noGunpowder = isOut('gunpowder');
@@ -284,9 +299,11 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
   const noRubber = isOut('rubber');
   const noElectricity = isOut('electricity');
   const noNitrogen = isOut('nitrogen');
+  const noNuclear = isOut('nuclear');
   const noSilicon = isOut('silicon');
   const noSpaceflight = isOut('spaceflight');
   const noInternet = isOut('internet');
+  const noCrispr = isOut('crispr');
   const noQuantum = isOut('quantum');
   const noAi = isOut('ai_neural');
 
@@ -296,12 +313,15 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
   const hasQuantumCore = epoch >= 5 && !noQuantum && !noSilicon && hasGene('quantum');
   const hasFusionCore = epoch >= 5 && hasGene('fusion');
   const hasSpaceport = epoch >= 4 && !noSpaceflight && hasGene('spaceflight');
-  const hasNuclear = epoch >= 4 && hasGene('nuclear');
+  const hasNuclear = epoch >= 4 && !noNuclear && hasGene('nuclear');
   const hasBioCompute = epoch >= 5 && hasGene('biocompute');
 
   const hasCanalNetwork = noCompass || noWheel;
   const hasOrthogonalRails = noRubber && epoch >= 2;
   const lowBurnAscetic = noFossil || noNitrogen || noWillow;
+
+  const archProfile = resolveArchProfile({ run, overrides, epoch, isEarthZero });
+  const audioProfile = resolveCivAudioProfile(archProfile.id, epoch);
 
   const strata: StrataStatus = {
     clayActive: !noCeramic,
@@ -442,19 +462,6 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
   // =========================================================================
   // 2. SURFACE TERRAIN, HYDROLOGY, ROADS / CANALS / RAILS, BUILDINGS & TREES
   // =========================================================================
-  const urbanPalette = (() => {
-    if (hasAbsWeapon) return { wall: 'obsidian' as VoxelMaterialKind, hex: 0x363b45, roof: 0x7c2d12 };
-    if (noCeramic) return { wall: 'lacquer' as VoxelMaterialKind, hex: 0x993326, roof: 0xd4a34f };
-    if (noGlass) return { wall: 'bronze' as VoxelMaterialKind, hex: 0x454038, roof: 0xc2984b };
-    if (noWillow) return { wall: 'sandstone' as VoxelMaterialKind, hex: 0xd2bd98, roof: 0xc9963b };
-    if (noRubber) return { wall: 'obsidian' as VoxelMaterialKind, hex: 0x56616e, roof: 0x8ea0b2 };
-    if (noCopper || noSilicon) return { wall: 'crystal' as VoxelMaterialKind, hex: 0x9bc7dd, roof: 0x2674a0 };
-    if (hasBioCompute) return { wall: 'porcelain' as VoxelMaterialKind, hex: 0xc9ddd0, roof: 0x287851 };
-    if (epoch >= 4) return { wall: 'porcelain' as VoxelMaterialKind, hex: 0x8aa8b5, roof: 0x3b5668 };
-    if (epoch >= 3) return { wall: 'sandstone' as VoxelMaterialKind, hex: 0xcfbda2, roof: 0x9d533d };
-    if (epoch >= 2) return { wall: 'terracotta' as VoxelMaterialKind, hex: 0xd0a178, roof: 0xb35b3a };
-    return { wall: 'terracotta' as VoxelMaterialKind, hex: 0xd4ae86, roof: 0xb8623d };
-  })();
 
   // Industrial smog slightly desaturates grass in high-burn E3/E4 fossil worlds
   const highSmog = epoch >= 3 && !noFossil && !hasFusionCore && !hasSupercond && snap.debts.eco >= 36;
@@ -478,6 +485,35 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
           label: noCompass ? '迷雾封锁外海（缺指南针）' : '远洋贸易海域',
           layer: 'water',
         });
+        // Deep-sea bathysphere domes emerge on the coastal shelf when Spaceflight is knocked out in E4+!
+        if (!isEarthZero && noSpaceflight && epoch >= 4 && ((gx === 23 && gz === 18) || (gx === 19 && gz === 23) || (gx === 11 && gz === 23))) {
+          blocks.push({
+            x: wx,
+            y: 0.72,
+            z: wz,
+            sy: 0.44,
+            sx: 0.86,
+            sz: 0.86,
+            shape: 'cylinder',
+            material: 'brass',
+            colorHex: 0xb88b44,
+            label: '深海潜航耐压平台基座（缺航天代偿）',
+            layer: 'building',
+          });
+          blocks.push({
+            x: wx,
+            y: 1.1,
+            z: wz,
+            sy: 0.56,
+            sx: 0.8,
+            sz: 0.8,
+            shape: 'dome',
+            material: 'glass',
+            colorHex: 0x54b8cc,
+            label: '深海潜航观测圆穹（转向探索海渊）',
+            layer: 'building',
+          });
+        }
         continue;
       }
 
@@ -619,18 +655,6 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
 
       if (occupiedLandmarks.has(`${gx},${gz}`) || isStandardRoad) continue;
 
-      // Resolve social morphology & architectural style from real simulation hormones, genes & epoch
-      const isAsceticPagoda = noWillow || noCeramic || lowBurnAscetic;
-      const isOligarchicWalled =
-        !isAsceticPagoda &&
-        (hasAbsWeapon || noGlass || isOut('paper') || snap.hormones.cor >= 82);
-      const isClockworkCastle = noGunpowder && epoch >= 2;
-      const isSteamFoundry =
-        epoch >= 2 && epoch <= 3 && !noSteam && !noFossil && !isAsceticPagoda && !isClockworkCastle;
-      const isBrutalistHive = hasOrthogonalRails;
-      const isModernSkyline = epoch >= 4 && !noGlass && !noRubber && !isAsceticPagoda && !hasAbsWeapon;
-      const isOpenCivicAgora = !isOligarchicWalled && !isBrutalistHive && epoch <= 3;
-
       // Clear scenic SE sightline corridor in front of the central Hero Monument so it commands the diorama
       const inCameraSightline =
         gx >= centerPad.gx + 1 &&
@@ -640,9 +664,9 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
 
       const distToCenter = Math.hypot(gx - centerPad.gx, gz - centerPad.gz);
 
-      // SOCIAL MORPHOLOGY A: Oligarchic Fortified Inner Ring Wall + Corner Watchtowers!
+      // SOCIAL MORPHOLOGY A: Fortified Inner Perimeter Ring Wall + Corner Bastions (style-matched!)
       const isFortressRing =
-        isOligarchicWalled &&
+        archProfile.hasOligarchicWalls &&
         epoch >= 2 &&
         distToCenter >= 4.2 &&
         distToCenter <= 5.05 &&
@@ -652,411 +676,151 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
 
       if (isFortressRing) {
         const isBastion = (gx + gz) % 4 === 0;
-        const wallH = isBastion ? 1.85 : 1.15;
+        const wallH = isBastion ? 1.9 : 1.15;
+        const isTheocracyWall = archProfile.id === 'moral_theocracy_sanctum';
+        const isUsurperWall = archProfile.id === 'predator_usurper_hive';
         blocks.push({
           x: wx,
           y: h + wallH * 0.5,
           z: wz,
           sy: wallH,
-          sx: isBastion ? 0.92 : 0.88,
-          sz: isBastion ? 0.92 : 0.88,
-          material: hasAbsWeapon ? 'obsidian' : noGlass ? 'bronze' : 'sandstone',
-          colorHex: hasAbsWeapon ? 0x2d323b : noGlass ? 0x4b4235 : 0x8f8370,
-          label: isBastion ? '高墙寡头瞭望箭塔（社会阶层隔离）' : '密室寡头内城围墙（高垄断社会结构）',
+          sx: isBastion ? 0.92 : 0.86,
+          sz: isBastion ? 0.92 : 0.86,
+          shape: isTheocracyWall && isBastion ? 'cylinder' : isUsurperWall && isBastion ? 'hex_prism' : 'box',
+          material: isTheocracyWall
+            ? 'porcelain'
+            : hasAbsWeapon || isUsurperWall
+              ? 'obsidian'
+              : noGlass
+                ? 'bronze'
+                : 'sandstone',
+          colorHex: isTheocracyWall
+            ? 0xede6d6
+            : hasAbsWeapon || isUsurperWall
+              ? 0x2d323b
+              : noGlass
+                ? 0x4b4235
+                : 0x8f8370,
+          label: isTheocracyWall
+            ? '纯洁神权白玉柱廊围墙'
+            : isBastion
+              ? '高墙寡头瞭望箭塔（社会阶层隔离）'
+              : '密室寡头内城围墙（高垄断社会结构）',
           layer: 'building',
         });
         if (isBastion) {
           blocks.push({
             x: wx,
-            y: h + wallH + 0.16,
+            y: h + wallH + 0.28,
             z: wz,
-            sy: 0.24,
-            sx: 0.44,
-            sz: 0.44,
-            material: 'emissive_warm',
-            colorHex: hasAbsWeapon ? 0xe05536 : 0xf4b952,
-            label: '城墙警戒烽火灯',
-            layer: 'building',
-          });
-        }
-        continue;
-      }
-
-      // SOCIAL MORPHOLOGY B: Open Civic Market Awnings & Sunlit Agora Plazas near avenues!
-      const nearAvenue = Math.abs(gx - 13) === 1 || Math.abs(gz - 13) === 1;
-      if (isOpenCivicAgora && nearAvenue && distToCenter > 3.6 && distToCenter < 8.5 && n > 0.55) {
-        const awningColor = (gx + gz) % 2 === 0 ? 0xc8553d : 0x2c857d;
-        blocks.push({
-          x: wx,
-          y: h + 0.35,
-          z: wz,
-          sy: 0.52,
-          sx: 0.62,
-          sz: 0.62,
-          material: 'sandstone',
-          colorHex: 0xe3d7c2,
-          label: '平权开放集市廊柱',
-          layer: 'building',
-        });
-        blocks.push({
-          x: wx,
-          y: h + 0.72,
-          z: wz,
-          sy: 0.18,
-          sx: 0.88,
-          sz: 0.88,
-          material: 'terracotta',
-          colorHex: awningColor,
-          label: '市民集市彩篷（平权开放社会）',
-          layer: 'building',
-        });
-        continue;
-      }
-
-      // Urban settlement clustering grows outward from center across E1 -> E5 with rich architectural silhouettes
-      const urbanRadius = lowBurnAscetic
-        ? 4.6 + epoch * 1.15
-        : 5.0 + epoch * 1.55;
-
-      if (distToCenter < urbanRadius && !isFarmZone && !inCameraSightline && n > 0.36) {
-        const frontDampen = gx + gz > 27 ? 0.74 : 1.0;
-        const heightBase =
-          epoch === 1
-            ? 0.72 + n * 0.5
-            : epoch === 2
-              ? 0.95 + n * 0.8
-              : epoch === 3
-                ? 1.15 + n * 1.15
-                : epoch === 4
-                  ? 1.45 + n * 1.65
-                  : 1.65 + n * 2.0;
-        const bHeight = (lowBurnAscetic ? Math.min(2.0, heightBase * 0.75) : heightBase) * frontDampen;
-        const distLabel = buildDistrictLabel(
-          epoch,
-          noGlass,
-          noWillow,
-          noRubber,
-          noCeramic,
-          noGunpowder,
-          noAgri,
-        );
-
-        if (isAsceticPagoda) {
-          // STYLE 1: Stepped Multi-Eave Pagoda / Lacquer & Sandstone Courtyard Pavilion
-          const tier1H = bHeight * 0.58;
-          blocks.push({
-            x: wx,
-            y: h + tier1H * 0.5,
-            z: wz,
-            sy: tier1H,
-            sx: 0.76,
-            sz: 0.76,
-            material: noCeramic ? 'lacquer' : 'sandstone',
-            colorHex: noCeramic ? 0x993022 : 0xd6c3a1,
-            label: distLabel,
-            layer: 'building',
-          });
-          // Wide overhanging pagoda eave collar
-          blocks.push({
-            x: wx,
-            y: h + tier1H + 0.1,
-            z: wz,
-            sy: 0.16,
-            sx: 0.96,
-            sz: 0.96,
-            material: noCeramic ? 'quantum_gold' : 'terracotta',
-            colorHex: noCeramic ? 0xd9a441 : 0x5c4b3c,
-            label: '多层飞檐挑角（东方窑火/禅林形制）',
-            layer: 'building',
-          });
-          // Recessed upper wooden lantern pavilion
-          const tier2H = Math.max(0.4, bHeight * 0.44);
-          blocks.push({
-            x: wx,
-            y: h + tier1H + 0.18 + tier2H * 0.5,
-            z: wz,
-            sy: tier2H,
-            sx: 0.52,
-            sz: 0.52,
-            material: n > 0.64 ? 'emissive_warm' : 'sandstone',
-            colorHex: n > 0.64 ? 0xf6c468 : 0xe5d8c0,
-            label: '修持楼阁暖灯窗格',
-            layer: 'building',
-          });
-          // Top narrow roof crown
-          blocks.push({
-            x: wx,
-            y: h + tier1H + 0.18 + tier2H + 0.12,
-            z: wz,
-            sy: 0.2,
-            sx: 0.7,
-            sz: 0.7,
-            material: noWillow ? 'brass' : 'terracotta',
-            colorHex: noWillow ? 0xc8963c : 0x9c452d,
-            label: '攒尖顶冠',
-            layer: 'building',
-          });
-        } else if (isClockworkCastle) {
-          // STYLE 2: Steep Pitched Medieval Slate Turrets & Brass Guild Clock Houses (No Gunpowder)
-          blocks.push({
-            x: wx,
-            y: h + bHeight * 0.5,
-            z: wz,
-            sy: bHeight,
-            sx: 0.78,
-            sz: 0.78,
-            material: 'facade_tower',
-            colorHex: 0xc2b69f,
-            label: distLabel,
-            layer: 'building',
-          });
-          // Stepped pitched slate roof (2 narrowing tiers)
-          blocks.push({
-            x: wx,
-            y: h + bHeight + 0.18,
-            z: wz,
-            sy: 0.3,
-            sx: 0.84,
-            sz: 0.84,
-            material: 'obsidian',
-            colorHex: 0x3b4d5e,
-            label: '哥特陡坡青石板屋脊',
-            layer: 'building',
-          });
-          blocks.push({
-            x: wx,
-            y: h + bHeight + 0.48,
-            z: wz,
-            sy: 0.34,
-            sx: 0.46,
-            sz: 0.46,
-            material: n > 0.65 ? 'brass' : 'obsidian',
-            colorHex: n > 0.65 ? 0xd4a246 : 0x2d3c4a,
-            label: n > 0.65 ? '黄铜发条钟楼尖顶' : '城堡瞭望尖塔',
-            layer: 'building',
-          });
-        } else if (isSteamFoundry) {
-          // STYLE 3: Red-Brick Steam Foundries, Glowing Furnace Grates & Iron Smokestacks
-          blocks.push({
-            x: wx,
-            y: h + bHeight * 0.5,
-            z: wz,
-            sy: bHeight,
-            sx: 0.82,
-            sz: 0.82,
-            material: 'facade_tower',
-            colorHex: n > 0.55 ? 0xb45c43 : 0xc49573,
-            label: '红砖蒸汽工坊与冶金厂房',
-            layer: 'building',
-          });
-          // Sawtooth dark slate factory roof
-          blocks.push({
-            x: wx,
-            y: h + bHeight + 0.14,
-            z: wz,
-            sy: 0.24,
-            sx: 0.86,
-            sz: 0.64,
-            material: 'obsidian',
-            colorHex: 0x404752,
-            label: '锯齿形天窗厂房屋顶',
-            layer: 'building',
-          });
-          // Tall iron smokestack + glowing ember firebox on larger mills
-          if (n > 0.58) {
-            blocks.push({
-              x: wx + 0.22,
-              y: h + bHeight + 0.72,
-              z: wz - 0.18,
-              sy: 1.15,
-              sx: 0.22,
-              sz: 0.22,
-              material: 'obsidian',
-              colorHex: 0x2c3038,
-              label: '高燃工业铸铁烟囱',
-              layer: 'building',
-            });
-            blocks.push({
-              x: wx - 0.16,
-              y: h + 0.32,
-              z: wz + 0.34,
-              sy: 0.28,
-              sx: 0.3,
-              sz: 0.18,
-              material: 'emissive_warm',
-              colorHex: 0xff9436,
-              label: '炽热蒸汽锅炉火口',
-              layer: 'building',
-            });
-          }
-        } else if (isBrutalistHive) {
-          // STYLE 4: Brutalist Stepped Cold-Steel Monoliths + Horizontal Rail Ribs
-          blocks.push({
-            x: wx,
-            y: h + bHeight * 0.5,
-            z: wz,
-            sy: bHeight,
-            sx: 0.82,
-            sz: 0.82,
-            material: 'facade_tower',
-            colorHex: 0x525d69,
-            label: distLabel,
-            layer: 'building',
-          });
-          // Protruding rigid steel rib collar mid-height
-          blocks.push({
-            x: wx,
-            y: h + bHeight * 0.62,
-            z: wz,
-            sy: 0.16,
-            sx: 0.94,
-            sz: 0.94,
-            material: 'obsidian',
-            colorHex: 0x2f3842,
-            label: '刚性标准化钢结构肋梁',
-            layer: 'building',
-          });
-          blocks.push({
-            x: wx,
-            y: h + bHeight + 0.14,
-            z: wz,
-            sy: 0.22,
-            sx: 0.64,
-            sz: 0.64,
-            material: 'brass',
-            colorHex: 0x8ea0b2,
-            label: '高秩序信号顶舱',
-            layer: 'building',
-          });
-        } else if (isModernSkyline) {
-          // STYLE 5: Tiered Setback Glass-Travertine Skyscrapers + Lit Window Bands + Sky-Gardens
-          const podiumH = bHeight * 0.55;
-          const upperH = bHeight * 0.52;
-          // Travertine architectural podium with crisp facade grid
-          blocks.push({
-            x: wx,
-            y: h + podiumH * 0.5,
-            z: wz,
-            sy: podiumH,
-            sx: 0.84,
-            sz: 0.84,
-            material: 'facade_tower',
-            colorHex: n > 0.6 ? 0x7b99a8 : 0xbdb5a4,
-            label: distLabel,
-            layer: 'building',
-          });
-          // Recessed glazed upper tower shaft
-          blocks.push({
-            x: wx,
-            y: h + podiumH + upperH * 0.5,
-            z: wz,
-            sy: upperH,
+            sy: 0.45,
             sx: 0.62,
             sz: 0.62,
-            material: 'facade_tower',
-            colorHex: hasBioCompute ? 0x79ab96 : 0x67889c,
-            label: '现代玻璃与复合材质高层塔楼',
+            shape: isTheocracyWall ? 'dome' : 'spire',
+            material: isTheocracyWall ? 'quantum_gold' : 'emissive_warm',
+            colorHex: isTheocracyWall
+              ? 0xf2c24e
+              : hasAbsWeapon || isUsurperWall
+                ? 0xe05536
+                : 0xf4b952,
+            label: isTheocracyWall ? '圣殿金穹火炬顶' : '城墙警戒尖顶烽火',
             layer: 'building',
           });
-          // Luminous warm/cyan architectural light band or rooftop sky-garden!
-          if (n > 0.62 && !noElectricity) {
-            blocks.push({
-              x: wx,
-              y: h + podiumH + upperH + 0.1,
-              z: wz,
-              sy: 0.16,
-              sx: 0.66,
-              sz: 0.66,
-              material: epoch >= 5 && !noQuantum ? 'emissive_anomaly' : 'emissive_warm',
-              colorHex: epoch >= 5 && !noQuantum ? 0x60d2e8 : 0xf7ca6a,
-              label: epoch >= 5 ? '量子互联光冠天台' : '电气都会霓虹灯冠',
-              layer: 'building',
-            });
-          } else {
-            blocks.push({
-              x: wx,
-              y: h + podiumH + upperH + 0.12,
-              z: wz,
-              sy: 0.2,
-              sx: 0.54,
-              sz: 0.54,
-              material: 'forest',
-              colorHex: 0x4b9468,
-              label: '屋顶生态空中花园',
-              layer: 'building',
-            });
-          }
-          // Spire antenna on tallest E5 towers
-          if (epoch >= 5 && n > 0.78) {
-            blocks.push({
-              x: wx,
-              y: h + podiumH + upperH + 0.58,
-              z: wz,
-              sy: 0.75,
-              sx: 0.1,
-              sz: 0.1,
-              material: 'brass',
-              colorHex: 0xd9b05c,
-              label: '通讯与量子中继尖塔',
-              layer: 'building',
-            });
-          }
-        } else {
-          // STYLE 6: Classical Terracotta / Dark Bronze Acoustic / Obsidian Monolith with Stepped Crown
-          blocks.push({
-            x: wx,
-            y: h + bHeight * 0.5,
-            z: wz,
-            sy: bHeight,
-            sx: 0.8,
-            sz: 0.8,
-            material: noGlass || hasAbsWeapon ? urbanPalette.wall : 'facade_tower',
-            colorHex: urbanPalette.hex,
-            label: distLabel,
-            layer: 'building',
-          });
-          // Stepped architectural roof or kintsugi gold repair crown
-          const capMat: VoxelMaterialKind = hasPolymerKintsugi
-            ? 'emissive_warm'
-            : noGlass
-              ? 'brass'
-              : 'terracotta';
-          blocks.push({
-            x: wx,
-            y: h + bHeight + 0.14,
-            z: wz,
-            sy: 0.24,
-            sx: 0.88,
-            sz: 0.88,
-            material: capMat,
-            colorHex: hasPolymerKintsugi ? 0xf2c252 : urbanPalette.roof,
-            label: hasPolymerKintsugi ? '金缮树脂发光修复顶冠' : '红陶坡顶屋檐',
-            layer: 'building',
-          });
-          if (n > 0.6) {
-            blocks.push({
-              x: wx,
-              y: h + bHeight + 0.34,
-              z: wz,
-              sy: 0.2,
-              sx: 0.48,
-              sz: 0.48,
-              material: noGlass ? 'emissive_warm' : 'terracotta',
-              colorHex: noGlass ? 0xf0b84c : urbanPalette.roof,
-              label: noGlass ? '声波共振铜铃灯顶' : '屋脊气窗',
-              layer: 'building',
-            });
-          }
         }
-      } else if (noAgri && h === 1 && n > 0.78 && distToCenter > 4) {
-        // Nomadic felt yurts with warm hearth glow when agriculture is knocked out
+        continue;
+      }
+
+      // SOCIAL MORPHOLOGY B: Open Civic Market Awnings / Canal Arches / Levitating Plazas near avenues!
+      const nearAvenue = Math.abs(gx - 13) === 1 || Math.abs(gz - 13) === 1;
+      if (archProfile.hasCivicAgora && nearAvenue && distToCenter > 3.6 && distToCenter < 8.5 && n > 0.55) {
+        const isLevitation = archProfile.id === 'supercond_levitation_utopia';
+        const isCanal = archProfile.id === 'canal_astral_dome';
+        const isEco = archProfile.id === 'eco_mycelium_haven';
+        const awningColor = isLevitation
+          ? 0x38bdf8
+          : isCanal
+            ? 0x2d8f82
+            : isEco
+              ? 0x3a9468
+              : (gx + gz) % 2 === 0
+                ? 0xc8553d
+                : 0x2c857d;
         blocks.push({
           x: wx,
-          y: h + 0.32,
+          y: h + 0.34,
           z: wz,
-          sy: 0.56,
-          sx: 0.74,
-          sz: 0.74,
+          sy: 0.54,
+          sx: 0.58,
+          sz: 0.58,
+          shape: isLevitation || isCanal ? 'cylinder' : 'box',
+          material: isLevitation ? 'porcelain' : 'sandstone',
+          colorHex: isLevitation ? 0xeaf4fa : 0xe3d7c2,
+          label: isLevitation ? '磁浮空中廊桥柱座' : '平权开放集市廊柱',
+          layer: 'building',
+        });
+        blocks.push({
+          x: wx,
+          y: h + (isLevitation ? 0.88 : 0.72),
+          z: wz,
+          sy: isLevitation ? 0.16 : 0.24,
+          sx: 0.9,
+          sz: 0.9,
+          shape: isLevitation ? 'arch_ring' : isCanal || isEco ? 'dome' : 'gable',
+          rotY: (gx + gz) % 2 === 0 ? 0 : Math.PI / 2,
+          material: isLevitation ? 'emissive_anomaly' : isEco ? 'bio' : 'terracotta',
+          colorHex: awningColor,
+          label: isLevitation ? '超导悬浮光环凉亭' : '市民集市彩篷（平权开放社会）',
+          layer: 'building',
+        });
+        continue;
+      }
+
+      // Urban settlement clustering grows outward from center across E1 -> E5 with 17 bespoke multi-shape architectural grammars!
+      const urbanRadius = lowBurnAscetic
+        ? 4.7 + epoch * 1.15
+        : 5.1 + epoch * 1.55;
+
+      if (distToCenter < urbanRadius && !isFarmZone && !inCameraSightline && n > 0.36) {
+        const frontDampen = gx + gz > 27 ? 0.76 : 1.0;
+        const heightBase =
+          epoch === 1
+            ? 0.72 + n * 0.52
+            : epoch === 2
+              ? 0.98 + n * 0.82
+              : epoch === 3
+                ? 1.18 + n * 1.18
+                : epoch === 4
+                  ? 1.48 + n * 1.65
+                  : 1.68 + n * 2.02;
+        const bHeight = (lowBurnAscetic ? Math.min(2.05, heightBase * 0.78) : heightBase) * frontDampen;
+
+        appendStyledBuilding({
+          blocks,
+          archProfile,
+          wx,
+          wz,
+          groundY: h,
+          bHeight,
+          gx,
+          gz,
+          n,
+          epoch,
+          hasPolymerKintsugi,
+          noElectricity,
+          noQuantum,
+          noSteam,
+          hasBioCompute,
+        });
+      } else if (noAgri && h === 1 && n > 0.78 && distToCenter > 4) {
+        // Nomadic cylindrical felt yurts with conical dome roof when agriculture is knocked out
+        blocks.push({
+          x: wx,
+          y: h + 0.28,
+          z: wz,
+          sy: 0.54,
+          sx: 0.78,
+          sz: 0.78,
+          shape: 'cylinder',
           material: 'porcelain',
           colorHex: 0xece3d0,
           label: '游牧迁徙穹帐（缺农耕）',
@@ -1066,9 +830,10 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
           x: wx,
           y: h + 0.68,
           z: wz,
-          sy: 0.2,
-          sx: 0.42,
-          sz: 0.42,
+          sy: 0.32,
+          sx: 0.82,
+          sz: 0.82,
+          shape: 'dome',
           material: 'terracotta',
           colorHex: 0xb85838,
           label: '游牧穹顶织毯',
@@ -1121,7 +886,7 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
 
   // (A) CENTRAL CAPITAL MONUMENT — defines the era & primary civilization identity!
   const centerY = terrainHeightGrid[centerPad.gx][centerPad.gz] || 2;
-  if (hasAbsWeapon) {
+  if (archProfile.id === 'iron_obsidian_fortress') {
     landmarks.push({
       id: 'hero-center',
       kind: 'iron_curtain_citadel',
@@ -1135,7 +900,35 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
       secondaryHex: 0xc2410c,
       rotationSpeed: 0.15,
     });
-  } else if (hasSupercond) {
+  } else if (archProfile.id === 'moral_theocracy_sanctum') {
+    landmarks.push({
+      id: 'hero-center',
+      kind: 'theocracy_sun_cathedral',
+      name: '白玉烈日纯化大圣殿',
+      subtitle: '绝对纯洁神权与黄金穹顶规训中枢',
+      gridX: centerPad.gx,
+      gridZ: centerPad.gz,
+      baseY: centerY,
+      scale: 1.18,
+      accentHex: 0xebe3d2,
+      secondaryHex: 0xe2ad3b,
+      rotationSpeed: 0.55,
+    });
+  } else if (archProfile.id === 'predator_usurper_hive') {
+    landmarks.push({
+      id: 'hero-center',
+      kind: 'usurper_obsidian_spire',
+      name: '黑金夺舍寄生尖塔',
+      subtitle: '铁腕捕食酶接管：黑曜尖峰刺穿温室旧穹',
+      gridX: centerPad.gx,
+      gridZ: centerPad.gz,
+      baseY: centerY,
+      scale: 1.18,
+      accentHex: 0x2c343d,
+      secondaryHex: 0xe08a2e,
+      rotationSpeed: 0.85,
+    });
+  } else if (archProfile.id === 'supercond_levitation_utopia' || hasSupercond) {
     landmarks.push({
       id: 'hero-center',
       kind: 'supercond_maglev_spire',
@@ -1395,23 +1188,9 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
     });
   }
 
-  // (C) SW VALLEY LANDMARK (Bio / Nuclear / Windmill / Kiln)
+  // (C) SW VALLEY LANDMARK (Bio / Nuclear / Geothermal / Windmill / Kiln)
   const swY = terrainHeightGrid[swPad.gx][swPad.gz] || 1;
-  if (hasBioCompute || (epoch >= 4 && hasGene('crispr'))) {
-    landmarks.push({
-      id: 'hero-sw',
-      kind: 'bio_mycelium_dome',
-      name: hasBioCompute ? '活体生物计算菌丝穹顶' : '基因编织双螺旋温室',
-      subtitle: '低热耗生命分子工程与负熵生态循环',
-      gridX: swPad.gx,
-      gridZ: swPad.gz,
-      baseY: swY,
-      scale: 0.9,
-      accentHex: 0x338a67,
-      secondaryHex: 0x9ae6b4,
-      rotationSpeed: 0.4,
-    });
-  } else if (hasNuclear && !noFossil) {
+  if (!noNuclear && hasNuclear && !noFossil && (noCrispr || epoch === 4)) {
     landmarks.push({
       id: 'hero-sw',
       kind: 'nuclear_cooling_complex',
@@ -1424,6 +1203,34 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
       accentHex: 0xd4cfc5,
       secondaryHex: 0x2b7cb3,
       rotationSpeed: 0.3,
+    });
+  } else if (noNuclear && epoch >= 4) {
+    landmarks.push({
+      id: 'hero-sw',
+      kind: 'wind_water_array',
+      name: '广域地热潮汐清洁能源阵',
+      subtitle: '敲除核能代偿：无辐射地热蒸汽与潮汐轮机矩阵',
+      gridX: swPad.gx,
+      gridZ: swPad.gz,
+      baseY: swY,
+      scale: 0.92,
+      accentHex: 0x5ca88c,
+      secondaryHex: 0xd9a84e,
+      rotationSpeed: 0.85,
+    });
+  } else if (hasBioCompute || (epoch >= 4 && !noCrispr && hasGene('crispr'))) {
+    landmarks.push({
+      id: 'hero-sw',
+      kind: 'bio_mycelium_dome',
+      name: hasBioCompute ? '活体生物计算菌丝穹顶' : '基因编织双螺旋温室',
+      subtitle: '低热耗生命分子工程与负熵生态循环',
+      gridX: swPad.gx,
+      gridZ: swPad.gz,
+      baseY: swY,
+      scale: 0.9,
+      accentHex: 0x338a67,
+      secondaryHex: 0x9ae6b4,
+      rotationSpeed: 0.4,
     });
   } else if (noSteam || noFossil || noElectricity) {
     landmarks.push({
@@ -1635,8 +1442,8 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
         size: [0.95, 0.32, 0.32],
       });
     });
-  } else {
-    // Organic caravans / vehicles / optical data pulses along central avenues
+  } else if (!noWheel) {
+    // Organic caravans / vehicles / optical data pulses along central avenues (absent when wheel is knocked out -> canal barges carry transport!)
     for (let i = 0; i < 6; i++) {
       const isData = epoch >= 4 && !noInternet && i >= 3;
       const horiz = i % 2 === 0;
@@ -1708,33 +1515,25 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
   // 5. ATMOSPHERE, LIGHTING MOOD, CULTURE SUMMARY & METADATA
   // =========================================================================
   const latestChaosRegime = chaosMirror?.epochs[epoch - 1]?.regime;
-  const lightingMood: LightingMoodId =
-    noGlass || hasAbsWeapon
-      ? 'chiaroscuro_bronze'
-      : epoch === 1
-        ? 'dawn_kiln'
-        : epoch === 2
-          ? 'bright_maritime'
-          : epoch === 3
-            ? 'amber_foundry'
-            : epoch === 4
-              ? 'twilight_cyber'
-              : 'gallery_quantum';
+  const lightingMood: LightingMoodId = archProfile.lightingMood;
 
   const accentGlowHex = chaosEv
-    ? parseInt(chaosEv.accentColor.replace('#', ''), 16) || 0xe09f3e
-    : hasAbsWeapon
-      ? 0xd94832
-      : noGlass
-        ? 0xe8b548
-        : epoch >= 5 && hasQuantumCore
-          ? 0x4cc9e8
-          : 0xf4b952;
+    ? parseInt(chaosEv.accentColor.replace('#', ''), 16) || archProfile.accentGlowHex
+    : archProfile.accentGlowHex;
 
   const atmosphere: AtmosphereProfile = {
-    smokeIntensity: highSmog || (epoch >= 2 && epoch <= 3 && !noSteam && !noFossil) ? Math.max(0.45, Math.min(1, snap.debts.eco / 65)) : 0,
+    smokeIntensity:
+      highSmog || (epoch >= 2 && epoch <= 3 && !noSteam && !noFossil && archProfile.id === 'earth_e3_steam_foundry')
+        ? Math.max(0.45, Math.min(1, snap.debts.eco / 65))
+        : 0,
     sporeIntensity:
-      hasBioCompute || hasFusionCore || noWillow || hasSupercond
+      hasBioCompute ||
+      hasFusionCore ||
+      noWillow ||
+      hasSupercond ||
+      archProfile.id === 'eco_mycelium_haven' ||
+      archProfile.id === 'supercond_levitation_utopia' ||
+      archProfile.id === 'moral_theocracy_sanctum'
         ? 0.85
         : epoch >= 5 && !noQuantum
           ? 0.6
@@ -1751,48 +1550,12 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
     accentGlowHex,
   };
 
-  const isOligarchic =
-    !(noWillow || noCeramic || lowBurnAscetic) &&
-    (hasAbsWeapon || noGlass || isOut('paper') || snap.hormones.cor >= 82);
-  const archStyleLabel = hasAbsWeapon
-    ? '黑曜铁幕堡垒与高压隔离壁'
-    : noCeramic
-      ? '朱漆多檐活漆阁楼'
-      : noGlass
-        ? hasPolymerKintsugi
-          ? '黑铜暗室与金缮发光修复冠'
-          : '哑光黑铜声学暗室群'
-        : noWillow || lowBurnAscetic
-          ? '砂岩飞檐禅院与阶梯修持台'
-          : noRubber
-            ? '90°正交冷钢轨与粗野主义巨构'
-            : noGunpowder && epoch >= 2
-              ? '哥特陡坡青石城堡与发条钟楼'
-              : epoch === 1
-                ? '红陶坡顶与新石器龙窑聚落'
-                : epoch === 2
-                  ? '石砌行会街坊与开放彩篷集市'
-                  : epoch === 3
-                    ? '红砖锯齿蒸汽工坊与铸铁烟囱'
-                    : epoch === 4
-                      ? '阶梯玻璃幕墙与光纤互联都会'
-                      : '退台空中花园与量子光冠都会';
-
-  const socialFeatureLabel = isOligarchic
-    ? '内城高墙与箭塔围合 · 密室阶层隔离'
-    : noWillow || lowBurnAscetic
-      ? '低耗内观修持 · 去工业化稳态社区'
-      : noRubber
-        ? '绝对正交轨序 · 零容错精密协作'
-        : noCompass
-          ? '外海迷雾封锁 · 内陆运河与星象定疆'
-          : epoch <= 3
-            ? '沿街开放彩篷集市 · 平权公开实证'
-            : '高通量算力互联 · 生态天台共生';
-
   const cultureSummary: CultureVisualSummary = {
-    archStyleLabel,
-    socialFeatureLabel,
+    archStyleId: archProfile.id,
+    archStyleLabel: archProfile.styleLabel,
+    socialFeatureLabel: archProfile.socialLabel,
+    audioProfileLabel: audioProfile.label,
+    audioInstrumentTag: audioProfile.instrumentTag,
     chaosHeadline: chaosEv ? `【${chaosEv.operatorLabel}】${chaosEv.name}` : null,
     chaosMechanism: chaosEv ? chaosEv.mechanism : null,
     chaosPos: chaosEv
@@ -1809,10 +1572,14 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
   ).length;
 
   return {
-    id: isEarthZero ? `earth0-e${epoch}` : `mirror-e${epoch}-${knockedOutCount}-${chaosEv?.id ?? 'calm'}`,
+    id: isEarthZero
+      ? `earth0-e${epoch}`
+      : `mirror-e${epoch}-${archProfile.id}-${knockedOutCount}-${chaosEv?.id ?? 'calm'}`,
     isEarthZero,
     epoch,
     civilizationName,
+    archStyleId: archProfile.id,
+    audioProfile,
     blocks,
     landmarks,
     agents,
@@ -1831,24 +1598,1235 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
   };
 }
 
-function buildDistrictLabel(
-  epoch: EpochNumber,
-  noGlass: boolean,
-  noWillow: boolean,
-  noRubber: boolean,
-  noCeramic: boolean,
-  noGunpowder: boolean,
-  noAgri: boolean,
-): string {
-  if (noGlass) return '青铜暗室与听诊工坊（缺玻璃）';
-  if (noWillow) return '砂岩武道吐纳居舍（无医药）';
-  if (noRubber && epoch >= 2) return '刚性轨旁标准化住宅（缺橡胶）';
-  if (noCeramic) return '朱漆木构有机宅院（缺陶器）';
-  if (noGunpowder && epoch >= 2) return '发条契约石砌城坊（缺火药）';
-  if (noAgri) return '迁徙营地集市（缺农耕）';
-  if (epoch >= 5) return '量子互联低熵生态楼群';
-  if (epoch === 4) return '硅基玻璃现代楼宇';
-  if (epoch === 3) return '电气砖石都市街区';
-  if (epoch === 2) return '印刷与手工行会街坊';
-  return '红陶土坯早期聚落';
+interface StyledBuildingParams {
+  blocks: VoxelBlock[];
+  archProfile: ResolvedArchProfile;
+  wx: number;
+  wz: number;
+  groundY: number;
+  bHeight: number;
+  gx: number;
+  gz: number;
+  n: number;
+  epoch: EpochNumber;
+  hasPolymerKintsugi: boolean;
+  noElectricity: boolean;
+  noQuantum: boolean;
+  noSteam: boolean;
+  hasBioCompute: boolean;
+}
+
+/**
+ * Generates multi-part architectural silhouettes tailored to each of the 17 civilization
+ * architectural styles using our 8 sculpted instanced shapes (box, gable, pagoda_roof,
+ * dome, spire, cylinder, arch_ring, hex_prism).
+ */
+function appendStyledBuilding(p: StyledBuildingParams): void {
+  const { blocks, archProfile, wx, wz, groundY: h, bHeight, gx, gz, n, epoch } = p;
+  const rotGable = (gx + gz) % 2 === 0 ? 0 : Math.PI / 2;
+  const label = archProfile.districtLabel;
+
+  switch (archProfile.id) {
+    case 'iron_obsidian_fortress': {
+      // Heavy stepped trapezoidal dark-obsidian bunker + crimson embrasure slit + sharp obsidian needle spire
+      const baseH = bHeight * 0.58;
+      blocks.push({
+        x: wx,
+        y: h + baseH * 0.5,
+        z: wz,
+        sy: baseH,
+        sx: 0.9,
+        sz: 0.9,
+        shape: 'box',
+        material: 'obsidian',
+        colorHex: 0x2c313a,
+        label,
+        layer: 'building',
+      });
+      // Crimson glowing fortress slit band
+      blocks.push({
+        x: wx,
+        y: h + baseH + 0.08,
+        z: wz,
+        sy: 0.14,
+        sx: 0.74,
+        sz: 0.74,
+        shape: 'box',
+        material: 'emissive_warm',
+        colorHex: 0xd94832,
+        label: '铁幕警戒绯红射孔带',
+        layer: 'building',
+      });
+      // Stepped upper bastion + sharp fortress pyramid spire
+      const topH = bHeight * 0.44;
+      blocks.push({
+        x: wx,
+        y: h + baseH + 0.15 + topH * 0.5,
+        z: wz,
+        sy: topH,
+        sx: 0.66,
+        sz: 0.66,
+        shape: 'box',
+        material: 'obsidian',
+        colorHex: 0x3b424d,
+        label: '黑曜装甲碉堡上层',
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + baseH + 0.15 + topH + (n > 0.6 ? 0.55 : 0.28),
+        z: wz,
+        sy: n > 0.6 ? 1.05 : 0.52,
+        sx: n > 0.6 ? 0.44 : 0.68,
+        sz: n > 0.6 ? 0.44 : 0.68,
+        shape: 'spire',
+        material: n > 0.6 ? 'obsidian' : 'bronze',
+        colorHex: n > 0.6 ? 0x1f242c : 0x8a301e,
+        label: '黑曜铁幕警戒尖塔',
+        layer: 'building',
+      });
+      return;
+    }
+
+    case 'moral_theocracy_sanctum': {
+      // Symmetrical ivory-alabaster cathedral halls crowned with gleaming golden cupolas & floating sun-ring halos
+      const drumH = bHeight * 0.74;
+      blocks.push({
+        x: wx,
+        y: h + drumH * 0.5,
+        z: wz,
+        sy: drumH,
+        sx: 0.78,
+        sz: 0.78,
+        shape: (gx + gz) % 3 === 0 ? 'cylinder' : 'box',
+        material: 'porcelain',
+        colorHex: 0xf0e9da,
+        label,
+        layer: 'building',
+      });
+      // Golden cornice collar
+      blocks.push({
+        x: wx,
+        y: h + drumH + 0.08,
+        z: wz,
+        sy: 0.14,
+        sx: 0.88,
+        sz: 0.88,
+        shape: 'box',
+        material: 'quantum_gold',
+        colorHex: 0xe3b142,
+        label: '圣堂黄金檐口',
+        layer: 'building',
+      });
+      // Gleaming golden dome cupola
+      blocks.push({
+        x: wx,
+        y: h + drumH + 0.44,
+        z: wz,
+        sy: 0.62,
+        sx: 0.76,
+        sz: 0.76,
+        shape: 'dome',
+        material: 'quantum_gold',
+        colorHex: 0xebb846,
+        label: '烈日金穹圣顶',
+        layer: 'building',
+      });
+      if (n > 0.62) {
+        blocks.push({
+          x: wx,
+          y: h + drumH + 0.96,
+          z: wz,
+          sy: 0.14,
+          sx: 0.82,
+          sz: 0.82,
+          shape: 'arch_ring',
+          material: 'emissive_warm',
+          colorHex: 0xf7cd62,
+          label: '纯洁神权悬浮日轮光环',
+          layer: 'building',
+        });
+      }
+      return;
+    }
+
+    case 'predator_usurper_hive': {
+      // Jagged dark-slate hexagonal parasitic spires + tilted gold barbed spikes piercing broken white domes
+      if (n < 0.52) {
+        // Shattered ivory dome base pierced by obsidian spike
+        blocks.push({
+          x: wx,
+          y: h + 0.36,
+          z: wz,
+          sy: 0.68,
+          sx: 0.88,
+          sz: 0.88,
+          shape: 'dome',
+          material: 'porcelain',
+          colorHex: 0xd6d1c6,
+          label: '被刺穿的旧温室残穹',
+          layer: 'building',
+        });
+      }
+      const shaftH = bHeight * 0.9;
+      blocks.push({
+        x: wx,
+        y: h + shaftH * 0.5,
+        z: wz,
+        sy: shaftH,
+        sx: 0.68,
+        sz: 0.68,
+        shape: 'hex_prism',
+        material: 'obsidian',
+        colorHex: 0x2c3640,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + shaftH + 0.46,
+        z: wz,
+        sy: 0.92,
+        sx: 0.54,
+        sz: 0.54,
+        shape: 'spire',
+        material: n > 0.66 ? 'emissive_warm' : 'brass',
+        colorHex: n > 0.66 ? 0xe87c2a : 0xc48b3b,
+        label: '黑金掠夺者尖峰',
+        layer: 'building',
+      });
+      return;
+    }
+
+    case 'supercond_levitation_utopia': {
+      // White porcelain plinth + glowing cyan maglev beam + actually floating sapphire spire & golden halo ring!
+      const plinthH = Math.max(0.38, bHeight * 0.34);
+      blocks.push({
+        x: wx,
+        y: h + plinthH * 0.5,
+        z: wz,
+        sy: plinthH,
+        sx: 0.78,
+        sz: 0.78,
+        shape: 'cylinder',
+        material: 'porcelain',
+        colorHex: 0xebf4f8,
+        label,
+        layer: 'building',
+      });
+      // Glowing cyan Meissner levitation core
+      blocks.push({
+        x: wx,
+        y: h + plinthH + 0.2,
+        z: wz,
+        sy: 0.24,
+        sx: 0.32,
+        sz: 0.32,
+        shape: 'cylinder',
+        material: 'emissive_anomaly',
+        colorHex: 0x4ad2f5,
+        label: '迈斯纳零阻磁浮光柱',
+        layer: 'building',
+      });
+      // Levitating golden superconducting ring hovering in mid-air!
+      blocks.push({
+        x: wx,
+        y: h + plinthH + 0.44,
+        z: wz,
+        sy: 0.16,
+        sx: 0.92,
+        sz: 0.92,
+        shape: 'arch_ring',
+        material: 'quantum_gold',
+        colorHex: 0xeec254,
+        label: '超导悬浮黄金磁环',
+        layer: 'building',
+      });
+      // Hovering crystalline upper pavilion / spire above the gap!
+      const floatH = Math.max(0.62, bHeight * 0.64);
+      blocks.push({
+        x: wx,
+        y: h + plinthH + 0.56 + floatH * 0.5,
+        z: wz,
+        sy: floatH,
+        sx: 0.58,
+        sz: 0.58,
+        shape: n > 0.6 ? 'spire' : 'hex_prism',
+        material: n > 0.55 ? 'glass' : 'porcelain',
+        colorHex: n > 0.55 ? 0x62c8eb : 0xe4f1f8,
+        label: '悬空蓝晶磁浮阁楼',
+        layer: 'building',
+      });
+      return;
+    }
+
+    case 'bronze_acoustic_labyrinth': {
+      // Windowless matte dark-bronze cylindrical resonance halls + hammered copper acoustic domes + kintsugi gold rings
+      const cylH = bHeight * 0.76;
+      blocks.push({
+        x: wx,
+        y: h + cylH * 0.5,
+        z: wz,
+        sy: cylH,
+        sx: 0.82,
+        sz: 0.82,
+        shape: (gx + gz) % 3 === 0 ? 'hex_prism' : 'cylinder',
+        material: 'bronze',
+        colorHex: n > 0.58 ? 0x4a4033 : 0x3b342b,
+        label,
+        layer: 'building',
+      });
+      // Acoustic bronze dome roof
+      blocks.push({
+        x: wx,
+        y: h + cylH + 0.34,
+        z: wz,
+        sy: 0.64,
+        sx: 0.86,
+        sz: 0.86,
+        shape: 'dome',
+        material: p.hasPolymerKintsugi ? 'quantum_gold' : 'brass',
+        colorHex: p.hasPolymerKintsugi ? 0xf2c24e : 0xb5863d,
+        label: p.hasPolymerKintsugi ? '金缮树脂修复声学圆穹' : '青铜声波反射穹顶',
+        layer: 'building',
+      });
+      // Mid-height acoustic tuning ring / glowing kintsugi seam!
+      blocks.push({
+        x: wx,
+        y: h + cylH * 0.72,
+        z: wz,
+        sy: 0.14,
+        sx: 0.94,
+        sz: 0.94,
+        shape: 'arch_ring',
+        material: p.hasPolymerKintsugi || n > 0.65 ? 'emissive_warm' : 'brass',
+        colorHex: p.hasPolymerKintsugi ? 0xf7cf5c : 0xd4a046,
+        label: p.hasPolymerKintsugi ? '金缮发光愈合光带' : '声学共振青铜律环',
+        layer: 'building',
+      });
+      return;
+    }
+
+    case 'cold_steel_honeycomb': {
+      // Interlocking gunmetal hexagonal brutalist hive blocks + protruding rigid steel collars + signal masts
+      blocks.push({
+        x: wx,
+        y: h + bHeight * 0.5,
+        z: wz,
+        sy: bHeight,
+        sx: 0.84,
+        sz: 0.84,
+        shape: 'hex_prism',
+        material: 'obsidian',
+        colorHex: n > 0.55 ? 0x4c5866 : 0x5c6978,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + bHeight * 0.64,
+        z: wz,
+        sy: 0.16,
+        sx: 0.96,
+        sz: 0.96,
+        shape: 'hex_prism',
+        material: 'rail',
+        colorHex: 0x313a45,
+        label: '刚性标准化钢骨肋环',
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + bHeight + 0.16,
+        z: wz,
+        sy: 0.28,
+        sx: 0.54,
+        sz: 0.54,
+        shape: 'box',
+        material: n > 0.7 ? 'emissive_anomaly' : 'brass',
+        colorHex: n > 0.7 ? 0x7cb5d2 : 0x8ea0b2,
+        label: '冷血蚁巢同步信号舱',
+        layer: 'building',
+      });
+      return;
+    }
+
+    case 'martial_zen_pagoda': {
+      // Authentic 2-tier Oriental sandstone monastery with sweeping concave flared pagoda_roof eaves + glowing lantern!
+      const tier1H = bHeight * 0.52;
+      blocks.push({
+        x: wx,
+        y: h + tier1H * 0.5,
+        z: wz,
+        sy: tier1H,
+        sx: 0.72,
+        sz: 0.72,
+        shape: 'box',
+        material: 'sandstone',
+        colorHex: 0xd9c6a3,
+        label,
+        layer: 'building',
+      });
+      // Lower sweeping flared pagoda roof eave
+      blocks.push({
+        x: wx,
+        y: h + tier1H + 0.18,
+        z: wz,
+        sy: 0.34,
+        sx: 1.04,
+        sz: 1.04,
+        shape: 'pagoda_roof',
+        material: 'terracotta',
+        colorHex: 0x6b4532,
+        label: '东方重檐挑角飞檐',
+        layer: 'building',
+      });
+      // Recessed glowing wooden lantern chamber
+      const tier2H = Math.max(0.42, bHeight * 0.42);
+      blocks.push({
+        x: wx,
+        y: h + tier1H + 0.32 + tier2H * 0.5,
+        z: wz,
+        sy: tier2H,
+        sx: 0.48,
+        sz: 0.48,
+        shape: 'box',
+        material: n > 0.56 ? 'emissive_warm' : 'sandstone',
+        colorHex: n > 0.56 ? 0xf6c468 : 0xe8dbc3,
+        label: '禅院暖灯吐纳楼阁',
+        layer: 'building',
+      });
+      // Upper swept pagoda roof + brass finial spire
+      blocks.push({
+        x: wx,
+        y: h + tier1H + 0.32 + tier2H + 0.22,
+        z: wz,
+        sy: 0.42,
+        sx: 0.84,
+        sz: 0.84,
+        shape: 'pagoda_roof',
+        material: 'brass',
+        colorHex: 0xc8953b,
+        label: '攒尖金瓦飞檐顶',
+        layer: 'building',
+      });
+      return;
+    }
+
+    case 'lacquer_organic_sanctuary': {
+      // Rich vermilion-cinnabar lacquer pavilions with gilded swept pagoda_roof canopies
+      const bodyH = bHeight * 0.68;
+      blocks.push({
+        x: wx,
+        y: h + bodyH * 0.5,
+        z: wz,
+        sy: bodyH,
+        sx: 0.74,
+        sz: 0.74,
+        shape: (gx + gz) % 2 === 0 ? 'cylinder' : 'box',
+        material: 'lacquer',
+        colorHex: 0x9c2e20,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + bodyH + 0.24,
+        z: wz,
+        sy: 0.46,
+        sx: 1.02,
+        sz: 1.02,
+        shape: 'pagoda_roof',
+        material: 'quantum_gold',
+        colorHex: 0xdca441,
+        label: '朱漆描金曲檐亭顶',
+        layer: 'building',
+      });
+      return;
+    }
+
+    case 'canal_astral_dome': {
+      // Whitewashed limestone inland star-gazing houses crowned with verdigris-copper observatory domes & brass finials
+      const baseH = bHeight * 0.72;
+      blocks.push({
+        x: wx,
+        y: h + baseH * 0.5,
+        z: wz,
+        sy: baseH,
+        sx: 0.78,
+        sz: 0.78,
+        shape: n > 0.64 ? 'cylinder' : 'box',
+        material: 'sandstone',
+        colorHex: 0xe3dccd,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + baseH + 0.34,
+        z: wz,
+        sy: 0.64,
+        sx: 0.8,
+        sz: 0.8,
+        shape: 'dome',
+        material: 'porcelain',
+        colorHex: n > 0.5 ? 0x3b8f82 : 0x4aa396,
+        label: '铜绿星象观天圆穹',
+        layer: 'building',
+      });
+      if (n > 0.6) {
+        blocks.push({
+          x: wx,
+          y: h + baseH + 0.82,
+          z: wz,
+          sy: 0.42,
+          sx: 0.16,
+          sz: 0.16,
+          shape: 'spire',
+          material: 'brass',
+          colorHex: 0xdca94b,
+          label: '黄铜星轨指北针',
+          layer: 'building',
+        });
+      }
+      return;
+    }
+
+    case 'clockwork_gothic_castle': {
+      // Fortified stone guild keeps with steeply pitched slate gable roofs OR cylindrical corner turrets with pointed spires!
+      const isTurret = (gx + gz) % 3 === 0 || n > 0.72;
+      if (isTurret) {
+        const turH = bHeight * 0.92;
+        blocks.push({
+          x: wx,
+          y: h + turH * 0.5,
+          z: wz,
+          sy: turH,
+          sx: 0.66,
+          sz: 0.66,
+          shape: 'cylinder',
+          material: 'sandstone',
+          colorHex: 0xc7bba6,
+          label: '哥特城堡圆柱哨塔',
+          layer: 'building',
+        });
+        blocks.push({
+          x: wx,
+          y: h + turH + 0.45,
+          z: wz,
+          sy: 0.88,
+          sx: 0.78,
+          sz: 0.78,
+          shape: 'spire',
+          material: n > 0.74 ? 'brass' : 'obsidian',
+          colorHex: n > 0.74 ? 0xd4a042 : 0x344657,
+          label: n > 0.74 ? '黄铜发条钟楼尖顶' : '哥特青石锥形塔顶',
+          layer: 'building',
+        });
+      } else {
+        const keepH = bHeight * 0.76;
+        blocks.push({
+          x: wx,
+          y: h + keepH * 0.5,
+          z: wz,
+          sy: keepH,
+          sx: 0.82,
+          sz: 0.82,
+          shape: 'box',
+          material: 'facade_tower',
+          colorHex: 0xc7bba4,
+          label,
+          layer: 'building',
+        });
+        blocks.push({
+          x: wx,
+          y: h + keepH + 0.34,
+          z: wz,
+          sy: 0.66,
+          sx: 0.92,
+          sz: 0.88,
+          shape: 'gable',
+          rotY: rotGable,
+          material: 'obsidian',
+          colorHex: 0x384b5c,
+          label: '哥特陡坡青石人字屋脊',
+          layer: 'building',
+        });
+      }
+      return;
+    }
+
+    case 'eco_mycelium_haven': {
+      // Translucent jade-emerald botanical mycelium domes & timber cylinders nestled in forest canopies
+      const podH = Math.max(0.45, bHeight * 0.52);
+      blocks.push({
+        x: wx,
+        y: h + podH * 0.5,
+        z: wz,
+        sy: podH,
+        sx: 0.78,
+        sz: 0.78,
+        shape: 'cylinder',
+        material: 'porcelain',
+        colorHex: 0xd6e3d8,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + podH + 0.38,
+        z: wz,
+        sy: 0.74,
+        sx: 0.92,
+        sz: 0.92,
+        shape: 'dome',
+        material: n > 0.55 ? 'glass' : 'bio',
+        colorHex: n > 0.55 ? 0x4db584 : 0x2f875e,
+        label: '活体翡翠菌丝生态穹顶',
+        layer: 'building',
+      });
+      return;
+    }
+
+    case 'photonic_crystal_citadel': {
+      // Translucent ice-blue faceted hexagonal crystal towers crowned with refracting prism spires & gold light rings
+      blocks.push({
+        x: wx,
+        y: h + bHeight * 0.5,
+        z: wz,
+        sy: bHeight,
+        sx: 0.72,
+        sz: 0.72,
+        shape: 'hex_prism',
+        material: 'glass',
+        colorHex: n > 0.58 ? 0x76cceb : 0xa6d8eb,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + bHeight + 0.42,
+        z: wz,
+        sy: 0.82,
+        sx: 0.62,
+        sz: 0.62,
+        shape: 'spire',
+        material: 'glass',
+        colorHex: 0x52bce3,
+        label: '全光折射棱镜尖晶',
+        layer: 'building',
+      });
+      if (n > 0.64) {
+        blocks.push({
+          x: wx,
+          y: h + bHeight * 0.78,
+          z: wz,
+          sy: 0.14,
+          sx: 0.92,
+          sz: 0.92,
+          shape: 'arch_ring',
+          material: 'quantum_gold',
+          colorHex: 0xecc45c,
+          label: '光子波导黄金折射环',
+          layer: 'building',
+        });
+      }
+      return;
+    }
+
+    case 'white_ceramic_tensile': {
+      // No Steel: sculpted ivory-porcelain honeycomb towers + translucent crystalline tensile sails & gold crowns
+      const coreH = bHeight * 0.82;
+      blocks.push({
+        x: wx,
+        y: h + coreH * 0.5,
+        z: wz,
+        sy: coreH,
+        sx: 0.78,
+        sz: 0.78,
+        shape: (gx + gz) % 2 === 0 ? 'hex_prism' : 'cylinder',
+        material: 'porcelain',
+        colorHex: n > 0.56 ? 0xf4efe6 : 0xeae2d3,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + coreH + 0.34,
+        z: wz,
+        sy: 0.62,
+        sx: 0.94,
+        sz: 0.88,
+        shape: n > 0.52 ? 'gable' : 'dome',
+        rotY: rotGable,
+        material: n > 0.52 ? 'glass' : 'porcelain',
+        colorHex: n > 0.52 ? 0xa3d4e3 : 0xf5f0e6,
+        label: n > 0.52 ? '晶纤张拉帆幕屋顶' : '烧结白陶轻骨圆穹',
+        layer: 'building',
+      });
+      if (n > 0.68) {
+        blocks.push({
+          x: wx,
+          y: h + coreH * 0.66,
+          z: wz,
+          sy: 0.12,
+          sx: 0.92,
+          sz: 0.92,
+          shape: 'arch_ring',
+          material: 'quantum_gold',
+          colorHex: 0xe8be5a,
+          label: '白陶张拉金环拉索',
+          layer: 'building',
+        });
+      }
+      return;
+    }
+
+    case 'oral_megalith_amphitheater': {
+      // No Writing / No Paper: stepped circular stone sonic drums + bronze mnemonic rings & standing stelae
+      const drumH = Math.max(0.55, bHeight * 0.62);
+      blocks.push({
+        x: wx,
+        y: h + drumH * 0.5,
+        z: wz,
+        sy: drumH,
+        sx: 0.86,
+        sz: 0.86,
+        shape: 'cylinder',
+        material: 'sandstone',
+        colorHex: n > 0.55 ? 0xd4c3a6 : 0xc2b090,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + drumH + 0.14,
+        z: wz,
+        sy: 0.16,
+        sx: 0.92,
+        sz: 0.92,
+        shape: 'arch_ring',
+        material: 'bronze',
+        colorHex: 0xb5863d,
+        label: '声律咏唱青铜回声环',
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + drumH + 0.44,
+        z: wz,
+        sy: 0.68,
+        sx: 0.34,
+        sz: 0.34,
+        shape: 'spire',
+        material: n > 0.65 ? 'emissive_warm' : 'sandstone',
+        colorHex: n > 0.65 ? 0xf0b94f : 0xa39278,
+        label: '铭碑口述声纹石柱',
+        layer: 'building',
+      });
+      return;
+    }
+
+    case 'nomadic_steppe_yurts': {
+      // No Agriculture: portable white felt-dome yurts ringed with crimson patterned bands & warm campfire hearths
+      const yurtH = Math.max(0.46, Math.min(0.86, bHeight * 0.44));
+      blocks.push({
+        x: wx,
+        y: h + yurtH * 0.5,
+        z: wz,
+        sy: yurtH,
+        sx: 0.84,
+        sz: 0.84,
+        shape: 'cylinder',
+        material: 'porcelain',
+        colorHex: n > 0.55 ? 0xf0e7d6 : 0xe3d7c0,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + yurtH + 0.28,
+        z: wz,
+        sy: 0.48,
+        sx: 0.88,
+        sz: 0.88,
+        shape: 'dome',
+        material: 'terracotta',
+        colorHex: (gx + gz) % 2 === 0 ? 0xbd5434 : 0x3a7a70,
+        label: '游牧彩毡可迁穹帐顶',
+        layer: 'building',
+      });
+      if (n > 0.66) {
+        blocks.push({
+          x: wx,
+          y: h + yurtH + 0.58,
+          z: wz,
+          sy: 0.16,
+          sx: 0.28,
+          sz: 0.28,
+          shape: 'cylinder',
+          material: 'emissive_warm',
+          colorHex: 0xf6a947,
+          label: '穹帐天窗篝火微光',
+          layer: 'building',
+        });
+      }
+      return;
+    }
+
+    case 'terraced_step_ziggurat': {
+      // No Wheel: 3-tier stepped stone mountain ziggurat with brass cableway pulley towers
+      const step1 = bHeight * 0.44;
+      const step2 = bHeight * 0.34;
+      const step3 = Math.max(0.32, bHeight * 0.26);
+      blocks.push({
+        x: wx,
+        y: h + step1 * 0.5,
+        z: wz,
+        sy: step1,
+        sx: 0.92,
+        sz: 0.92,
+        shape: 'box',
+        material: 'sandstone',
+        colorHex: 0xcbb898,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + step1 + step2 * 0.5,
+        z: wz,
+        sy: step2,
+        sx: 0.68,
+        sz: 0.68,
+        shape: 'box',
+        material: 'sandstone',
+        colorHex: 0xd8c8ac,
+        label: '阶梯石城退台山阁',
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + step1 + step2 + step3 * 0.5,
+        z: wz,
+        sy: step3,
+        sx: 0.44,
+        sz: 0.44,
+        shape: n > 0.62 ? 'spire' : 'box',
+        material: n > 0.62 ? 'brass' : 'terracotta',
+        colorHex: n > 0.62 ? 0xdca546 : 0xa86442,
+        label: n > 0.62 ? '高架山城索道铜塔' : '阶梯神庙石冠',
+        layer: 'building',
+      });
+      return;
+    }
+
+    case 'aeolian_hydro_timber': {
+      // No Steam / No Clockwork / No Coldchain: timber & limestone windmill towers + clean pitched guild workshops
+      const bodyH = bHeight * 0.72;
+      const isMill = (gx + gz) % 3 === 0 || n > 0.66;
+      blocks.push({
+        x: wx,
+        y: h + bodyH * 0.5,
+        z: wz,
+        sy: bodyH,
+        sx: isMill ? 0.68 : 0.82,
+        sz: isMill ? 0.68 : 0.82,
+        shape: isMill ? 'cylinder' : 'box',
+        material: 'sandstone',
+        colorHex: 0xdccdb3,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + bodyH + 0.34,
+        z: wz,
+        sy: 0.6,
+        sx: isMill ? 0.78 : 0.92,
+        sz: isMill ? 0.78 : 0.88,
+        shape: isMill ? 'spire' : 'gable',
+        rotY: rotGable,
+        material: 'terracotta',
+        colorHex: isMill ? 0x8f5b3a : 0xb56742,
+        label: isMill ? '风帆木构磨坊尖顶' : '清洁水力木构坡顶工坊',
+        layer: 'building',
+      });
+      if (isMill) {
+        blocks.push({
+          x: wx,
+          y: h + bodyH + 0.12,
+          z: wz,
+          sy: 0.14,
+          sx: 0.96,
+          sz: 0.96,
+          shape: 'arch_ring',
+          material: 'brass',
+          colorHex: 0xd9a84c,
+          label: '风帆水轮旋转翼环',
+          layer: 'building',
+        });
+      }
+      return;
+    }
+
+    case 'heliostat_brass_pneumatic': {
+      // No Electricity / No Radio / No Aviation: warm brick-brass pneumatic tube towers + gilded solar mirror spires
+      const baseH = bHeight * 0.76;
+      blocks.push({
+        x: wx,
+        y: h + baseH * 0.5,
+        z: wz,
+        sy: baseH,
+        sx: 0.78,
+        sz: 0.78,
+        shape: (gx + gz) % 2 === 0 ? 'cylinder' : 'box',
+        material: 'facade_tower',
+        colorHex: 0xba7454,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + baseH + 0.14,
+        z: wz,
+        sy: 0.16,
+        sx: 0.88,
+        sz: 0.88,
+        shape: 'arch_ring',
+        material: 'brass',
+        colorHex: 0xd49d3e,
+        label: '黄铜气压管道环廊',
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + baseH + 0.52,
+        z: wz,
+        sy: 0.76,
+        sx: 0.54,
+        sz: 0.54,
+        shape: n > 0.55 ? 'spire' : 'dome',
+        material: n > 0.65 ? 'emissive_warm' : 'quantum_gold',
+        colorHex: n > 0.65 ? 0xf6c453 : 0xdcb14d,
+        label: '日光定日镜与飞艇系泊顶',
+        layer: 'building',
+      });
+      return;
+    }
+
+    case 'classical_humanist_atelier': {
+      // Late-era frontier knocked out: human-scale travertine & terracotta libraries, craft ateliers & warm lanterns (zero cyan quantum halos)
+      const podH = bHeight * 0.62;
+      const topH = bHeight * 0.34;
+      blocks.push({
+        x: wx,
+        y: h + podH * 0.5,
+        z: wz,
+        sy: podH,
+        sx: 0.84,
+        sz: 0.84,
+        shape: 'box',
+        material: 'facade_tower',
+        colorHex: n > 0.52 ? 0xd2c4af : 0xc0a58a,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + podH + topH * 0.5,
+        z: wz,
+        sy: topH,
+        sx: 0.68,
+        sz: 0.68,
+        shape: n > 0.68 ? 'cylinder' : 'box',
+        material: 'sandstone',
+        colorHex: 0xded2be,
+        label: '古典人文工坊与纸库学院',
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + podH + topH + 0.28,
+        z: wz,
+        sy: 0.52,
+        sx: 0.78,
+        sz: 0.78,
+        shape: n > 0.62 ? 'dome' : 'gable',
+        rotY: rotGable,
+        material: 'terracotta',
+        colorHex: n > 0.62 ? 0x4b8f7a : 0xa3553a,
+        label: n > 0.62 ? '地热生态铜绿圆穹' : '红陶坡顶人文学院屋',
+        layer: 'building',
+      });
+      return;
+    }
+
+    case 'earth_e1_kiln_settlement': {
+      // E1 Dawn of Pottery: cylindrical mudbrick & terracotta beehive kiln huts with domes & conical thatch spires!
+      const hutH = Math.max(0.55, bHeight * 0.72);
+      const isRound = n > 0.48;
+      blocks.push({
+        x: wx,
+        y: h + hutH * 0.5,
+        z: wz,
+        sy: hutH,
+        sx: isRound ? 0.78 : 0.82,
+        sz: isRound ? 0.78 : 0.82,
+        shape: isRound ? 'cylinder' : 'box',
+        material: 'terracotta',
+        colorHex: n > 0.65 ? 0xd4a47b : 0xc98b60,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + hutH + (isRound ? 0.34 : 0.24),
+        z: wz,
+        sy: isRound ? 0.62 : 0.46,
+        sx: 0.88,
+        sz: 0.88,
+        shape: n > 0.72 ? 'dome' : 'spire',
+        material: 'terracotta',
+        colorHex: n > 0.72 ? 0xb55d3a : 0xc49558,
+        label: n > 0.72 ? '陶土圆顶龙窑屋' : '新石器茅草锥顶圆屋',
+        layer: 'building',
+      });
+      return;
+    }
+
+    case 'earth_e2_maritime_guild': {
+      // E2 Maritime & Guilds: warm limestone guild halls with crisp terracotta pitched gable roofs & clay domes
+      const wallH = bHeight * 0.76;
+      blocks.push({
+        x: wx,
+        y: h + wallH * 0.5,
+        z: wz,
+        sy: wallH,
+        sx: 0.82,
+        sz: 0.82,
+        shape: 'box',
+        material: 'facade_tower',
+        colorHex: n > 0.6 ? 0xd9c8ab : 0xcfb997,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + wallH + 0.28,
+        z: wz,
+        sy: 0.52,
+        sx: 0.92,
+        sz: 0.88,
+        shape: n > 0.82 ? 'dome' : 'gable',
+        rotY: rotGable,
+        material: 'terracotta',
+        colorHex: n > 0.82 ? 0xc26c42 : 0xb35436,
+        label: n > 0.82 ? '文艺复兴红陶穹顶议事厅' : '红瓦人字坡顶海贸行会屋',
+        layer: 'building',
+      });
+      return;
+    }
+
+    case 'earth_e3_steam_foundry': {
+      // E3 Steam & Industrial: red-brick pitched gable factory halls + tall cylindrical cast-iron smokestacks + firebox!
+      const hallH = bHeight * 0.82;
+      blocks.push({
+        x: wx,
+        y: h + hallH * 0.5,
+        z: wz,
+        sy: hallH,
+        sx: 0.84,
+        sz: 0.84,
+        shape: 'box',
+        material: 'facade_tower',
+        colorHex: n > 0.52 ? 0xb55a42 : 0xc48f6c,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + hallH + 0.24,
+        z: wz,
+        sy: 0.44,
+        sx: 0.9,
+        sz: 0.86,
+        shape: 'gable',
+        rotY: rotGable,
+        material: 'obsidian',
+        colorHex: 0x3f4752,
+        label: '锯齿天窗蒸汽厂房坡顶',
+        layer: 'building',
+      });
+      if (!p.noSteam && n > 0.55) {
+        blocks.push({
+          x: wx + 0.24,
+          y: h + hallH + 0.78,
+          z: wz - 0.18,
+          sy: 1.25,
+          sx: 0.24,
+          sz: 0.24,
+          shape: 'cylinder',
+          material: 'obsidian',
+          colorHex: 0x2a2f38,
+          label: '高耸铸铁圆柱工业烟囱',
+          layer: 'building',
+        });
+        blocks.push({
+          x: wx - 0.16,
+          y: h + 0.3,
+          z: wz + 0.36,
+          sy: 0.26,
+          sx: 0.32,
+          sz: 0.18,
+          shape: 'box',
+          material: 'emissive_warm',
+          colorHex: 0xff9436,
+          label: '炽热蒸汽锅炉火口',
+          layer: 'building',
+        });
+      }
+      return;
+    }
+
+    case 'earth_e4_glass_metropolis': {
+      // E4 Silicon & Global: stepped travertine-glass Art Deco skyscrapers + rooftop telecom domes + golden bands
+      const podH = bHeight * 0.56;
+      const topH = bHeight * 0.5;
+      blocks.push({
+        x: wx,
+        y: h + podH * 0.5,
+        z: wz,
+        sy: podH,
+        sx: 0.86,
+        sz: 0.86,
+        shape: 'box',
+        material: 'facade_tower',
+        colorHex: n > 0.58 ? 0x7d98a8 : 0xc4bca9,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + podH + topH * 0.5,
+        z: wz,
+        sy: topH,
+        sx: 0.62,
+        sz: 0.62,
+        shape: 'box',
+        material: 'facade_tower',
+        colorHex: 0x67889c,
+        label: '硅基玻璃幕墙高层塔楼',
+        layer: 'building',
+      });
+      if (!p.noElectricity && n > 0.62) {
+        blocks.push({
+          x: wx,
+          y: h + podH + topH + 0.1,
+          z: wz,
+          sy: 0.16,
+          sx: 0.66,
+          sz: 0.66,
+          shape: 'box',
+          material: 'emissive_warm',
+          colorHex: 0xf7ca6a,
+          label: '电气都会暖光天际冠',
+          layer: 'building',
+        });
+      } else {
+        blocks.push({
+          x: wx,
+          y: h + podH + topH + 0.22,
+          z: wz,
+          sy: 0.4,
+          sx: 0.54,
+          sz: 0.54,
+          shape: 'dome',
+          material: 'glass',
+          colorHex: 0x90c6db,
+          label: '卫星雷达通信圆穹',
+          layer: 'building',
+        });
+      }
+      return;
+    }
+
+    case 'earth_e5_quantum_garden':
+    default: {
+      // E5 Quantum & Sky-Garden Metropolis: sleek stepped glass towers + botanical sky domes + glowing cyan quantum rings + brass spires!
+      const podH = bHeight * 0.52;
+      const topH = bHeight * 0.52;
+      blocks.push({
+        x: wx,
+        y: h + podH * 0.5,
+        z: wz,
+        sy: podH,
+        sx: 0.84,
+        sz: 0.84,
+        shape: 'box',
+        material: 'facade_tower',
+        colorHex: n > 0.58 ? 0x86a6b5 : 0xc6bfb0,
+        label,
+        layer: 'building',
+      });
+      blocks.push({
+        x: wx,
+        y: h + podH + topH * 0.5,
+        z: wz,
+        sy: topH,
+        sx: 0.6,
+        sz: 0.6,
+        shape: n > 0.72 ? 'hex_prism' : 'box',
+        material: 'facade_tower',
+        colorHex: p.hasBioCompute ? 0x76ad96 : 0x6e93a8,
+        label: '量子互联高层主塔',
+        layer: 'building',
+      });
+      if (!p.noQuantum && !p.noElectricity && n > 0.64) {
+        blocks.push({
+          x: wx,
+          y: h + podH + topH + 0.16,
+          z: wz,
+          sy: 0.14,
+          sx: 0.78,
+          sz: 0.78,
+          shape: 'arch_ring',
+          material: 'emissive_anomaly',
+          colorHex: 0x5cd4ed,
+          label: '量子相干天台光环',
+          layer: 'building',
+        });
+      } else {
+        blocks.push({
+          x: wx,
+          y: h + podH + topH + 0.24,
+          z: wz,
+          sy: 0.44,
+          sx: 0.56,
+          sz: 0.56,
+          shape: 'dome',
+          material: 'bio',
+          colorHex: 0x4b996d,
+          label: '屋顶生态空中花园穹顶',
+          layer: 'building',
+        });
+      }
+      if (epoch >= 5 && n > 0.78) {
+        blocks.push({
+          x: wx,
+          y: h + podH + topH + 0.64,
+          z: wz,
+          sy: 0.82,
+          sx: 0.16,
+          sz: 0.16,
+          shape: 'spire',
+          material: 'brass',
+          colorHex: 0xdcb25a,
+          label: '量子中继黄金尖塔',
+          layer: 'building',
+        });
+      }
+      return;
+    }
+  }
 }
