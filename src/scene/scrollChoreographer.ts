@@ -467,6 +467,7 @@ export function buildScrollBlueprint(
         predator_usurper: ['铁腕捕食', 'crimson'],
         purification_purge: ['纯化清洗', 'violet'],
         enlightenment_breaker: ['破壁启蒙', 'emerald'],
+        symbiotic_accord: ['顺势共生', 'emerald'],
       };
       [quietTag, quietTagTone] = mapShort[primaryEnzyme.enzymeId];
     } else if (oxEvent) {

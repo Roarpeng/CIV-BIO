@@ -18,6 +18,7 @@ export interface ProceduralTextureSuite {
   metalBump: THREE.CanvasTexture;
   waterBump: THREE.CanvasTexture;
   facadeMap: THREE.CanvasTexture;
+  facadeEmissiveMap: THREE.CanvasTexture;
   facadeBump: THREE.CanvasTexture;
   contactShadowMap: THREE.CanvasTexture;
   dispose: () => void;
@@ -109,51 +110,76 @@ export function createProceduralTextureSuite(maxAnisotropy: number): ProceduralT
     }
   });
 
-  // 4. Crisp architectural facade diffuse map (masonry bands + miniature windows + warm lit panes)
-  // Designed to multiply cleanly with per-instance colorHex!
+  // 4. Crisp dusk-calibrated architectural facade diffuse map (rich masonry + deeply shaded mullions)
+  // Designed to multiply cleanly with per-instance colorHex without blowing out highlights!
   const facadeMap = makeCanvasTex(256, true, (ctx, s) => {
-    // Neutral light stone base so instanceColor controls exact cultural tint
-    ctx.fillStyle = '#ECEAE4';
+    // Grounded mid-stone base so twilight lighting sculpts deep architectural detail
+    ctx.fillStyle = '#BEB6A9';
     ctx.fillRect(0, 0, s, s);
 
-    // Subtle vertical masonry & cornice shading
     for (let row = 0; row < 8; row++) {
       const y = row * 32;
-      // Floor cornice shadow band
-      ctx.fillStyle = 'rgba(30, 28, 24, 0.14)';
-      ctx.fillRect(0, y, s, 4);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-      ctx.fillRect(0, y + 4, s, 2);
+      // Pronounced cornice shadow band & subtle bevel catch-light
+      ctx.fillStyle = 'rgba(18, 16, 14, 0.34)';
+      ctx.fillRect(0, y, s, 5);
+      ctx.fillStyle = 'rgba(255, 244, 224, 0.14)';
+      ctx.fillRect(0, y + 5, s, 2);
 
-      // 4 crisp architectural window bays per story
+      // Vertical stone pilasters separating bays
       for (let col = 0; col < 4; col++) {
+        ctx.fillStyle = 'rgba(20, 18, 16, 0.16)';
+        ctx.fillRect(col * 64, y, 4, 32);
+
         const x = col * 64 + 12;
         const w = 40;
         const h = 18;
         const wy = y + 9;
         const hash = ((row * 17 + col * 31) * 2654435761) >>> 24;
-        const isWarmLit = hash > 188;
+        const isWarmLit = hash > 152;
 
-        // Window mullion recess
-        ctx.fillStyle = 'rgba(24, 28, 34, 0.48)';
-        ctx.fillRect(x - 2, wy - 2, w + 4, h + 4);
+        // Deep window recess frame
+        ctx.fillStyle = 'rgba(14, 18, 24, 0.72)';
+        ctx.fillRect(x - 3, wy - 2, w + 6, h + 4);
 
         if (isWarmLit) {
-          // Warm glowing interior lamp window
-          ctx.fillStyle = '#FFF0C2';
+          ctx.fillStyle = '#FFE4A8';
           ctx.fillRect(x, wy, w, h);
         } else {
-          // Shaded cool slate architectural window pane
-          ctx.fillStyle = '#6E7A84';
+          ctx.fillStyle = '#2F3946';
           ctx.fillRect(x, wy, w, h);
-          // Subtle glass diagonal reflection highlight
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-          ctx.fillRect(x + 3, wy + 2, 10, h - 4);
+          ctx.fillStyle = 'rgba(160, 195, 225, 0.18)';
+          ctx.fillRect(x + 3, wy + 2, 9, h - 4);
         }
 
-        // Center vertical mullion bar
-        ctx.fillStyle = 'rgba(220, 215, 205, 0.72)';
+        // Crisp center mullion bar
+        ctx.fillStyle = 'rgba(65, 58, 50, 0.85)';
         ctx.fillRect(x + w / 2 - 1.5, wy, 3, h);
+      }
+    }
+  });
+
+  // 4b. Dedicated Twilight Glowing Windows Emissive Map (pure black masonry + glowing miniature panes!)
+  const facadeEmissiveMap = makeCanvasTex(256, true, (ctx, s) => {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, s, s);
+
+    for (let row = 0; row < 8; row++) {
+      const y = row * 32;
+      for (let col = 0; col < 4; col++) {
+        const hash = ((row * 17 + col * 31) * 2654435761) >>> 24;
+        if (hash <= 152) continue;
+        const x = col * 64 + 12;
+        const w = 40;
+        const h = 18;
+        const wy = y + 9;
+        // Soft warm hearth/lamp glow variation across windows
+        const bright = hash > 210 ? '#FFFFFF' : hash > 180 ? '#D9C29C' : '#9E8560';
+        ctx.fillStyle = bright;
+        ctx.fillRect(x + 1, wy + 1, w - 2, h - 2);
+        // Dark mullion cross inside lit window for crisp miniature scale
+        ctx.fillStyle = '#18120B';
+        ctx.fillRect(x + w / 2 - 1.5, wy, 3, h);
+        ctx.fillRect(x, wy + h / 2 - 1, w, 2);
       }
     }
   });
@@ -164,26 +190,26 @@ export function createProceduralTextureSuite(maxAnisotropy: number): ProceduralT
     ctx.fillRect(0, 0, s, s);
     for (let row = 0; row < 8; row++) {
       const y = row * 32;
-      ctx.fillStyle = '#DCDCDC';
+      ctx.fillStyle = '#E4E4E4';
       ctx.fillRect(0, y, s, 5);
       for (let col = 0; col < 4; col++) {
         const x = col * 64 + 12;
-        ctx.fillStyle = '#404040';
+        ctx.fillStyle = '#282828';
         ctx.fillRect(x, y + 9, 40, 18);
       }
     }
   });
 
-  // 6. Soft museum table contact shadow under the floating geological diorama slab
+  // 6. Soft deep twilight contact shadow under the floating geological diorama slab
   const shadowCanvas = document.createElement('canvas');
   shadowCanvas.width = 256;
   shadowCanvas.height = 256;
   const sCtx = shadowCanvas.getContext('2d');
   if (sCtx) {
     const grad = sCtx.createRadialGradient(128, 128, 22, 128, 128, 124);
-    grad.addColorStop(0, 'rgba(34, 30, 24, 0.48)');
-    grad.addColorStop(0.55, 'rgba(34, 30, 24, 0.24)');
-    grad.addColorStop(1, 'rgba(34, 30, 24, 0.0)');
+    grad.addColorStop(0, 'rgba(6, 9, 16, 0.72)');
+    grad.addColorStop(0.55, 'rgba(8, 12, 22, 0.36)');
+    grad.addColorStop(1, 'rgba(8, 12, 22, 0.0)');
     sCtx.fillStyle = grad;
     sCtx.fillRect(0, 0, 256, 256);
   }
@@ -196,6 +222,7 @@ export function createProceduralTextureSuite(maxAnisotropy: number): ProceduralT
     metalBump,
     waterBump,
     facadeMap,
+    facadeEmissiveMap,
     facadeBump,
     contactShadowMap,
     dispose: () => {
@@ -203,6 +230,7 @@ export function createProceduralTextureSuite(maxAnisotropy: number): ProceduralT
       metalBump.dispose();
       waterBump.dispose();
       facadeMap.dispose();
+      facadeEmissiveMap.dispose();
       facadeBump.dispose();
       contactShadowMap.dispose();
     },
@@ -248,7 +276,33 @@ export function createBeveledVoxelGeometry(): THREE.BufferGeometry {
     geo.scale(0.985 / size.x, 1.0 / size.y, 0.985 / size.z);
   }
   geo.computeVertexNormals();
+  bakeVerticalAoColors(geo);
   return geo;
+}
+
+/**
+ * Bakes subtle bottom-to-top Contact Ambient Occlusion & normal-facing relief into vertex colors.
+ * Multiplies cleanly with InstancedMesh per-instance colors at zero per-fragment runtime cost,
+ * carving crisp shadow crevices between stacked blocks and roof eaves on both GPU and Software WebGL.
+ */
+function bakeVerticalAoColors(geo: THREE.BufferGeometry): void {
+  const posAttr = geo.getAttribute('position');
+  const normAttr = geo.getAttribute('normal');
+  if (!posAttr) return;
+  const colors = new Float32Array(posAttr.count * 3);
+  for (let i = 0; i < posAttr.count; i++) {
+    const y = posAttr.getY(i); // in [-0.5, +0.5]
+    const ny = normAttr ? normAttr.getY(i) : 0;
+    const t = Math.max(0, Math.min(1, y + 0.5));
+    // Grounded contact shadow near base (0.68), subtle side shading (0.88), crisp lit top (1.0)
+    const verticalAo = 0.68 + 0.32 * Math.pow(t, 0.72);
+    const faceShade = ny > 0.65 ? 1.0 : ny < -0.5 ? 0.65 : 0.9;
+    const shade = Math.min(1.0, verticalAo * faceShade);
+    colors[i * 3 + 0] = shade;
+    colors[i * 3 + 1] = shade;
+    colors[i * 3 + 2] = shade;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 }
 
 export type VoxelShapeKind =
@@ -286,6 +340,7 @@ function normalizeUnitGeometry(
     );
   }
   geo.computeVertexNormals();
+  bakeVerticalAoColors(geo);
   return geo;
 }
 
@@ -436,78 +491,95 @@ export function createDioramaMaterialSet(
 
   const matte = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.86,
+    vertexColors: true,
+    roughness: 0.9,
     metalness: 0.04,
+    envMapIntensity: 0.16,
     bumpMap: textures.stoneBump,
-    bumpScale: 0.032,
+    bumpScale: 0.045,
     clippingPlanes,
     clipShadows: true,
   });
 
   const facade = new THREE.MeshStandardMaterial({
     color: 0xffffff,
+    vertexColors: true,
     map: textures.facadeMap,
+    emissive: new THREE.Color(0xffb84d),
+    emissiveMap: textures.facadeEmissiveMap,
+    emissiveIntensity: 1.55,
     bumpMap: textures.facadeBump,
-    bumpScale: 0.045,
-    roughness: 0.62,
-    metalness: 0.14,
+    bumpScale: 0.055,
+    roughness: 0.72,
+    metalness: 0.12,
+    envMapIntensity: 0.2,
     clippingPlanes,
     clipShadows: true,
   });
 
   const glazed = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
-    roughness: 0.24,
+    vertexColors: true,
+    roughness: 0.28,
     metalness: 0.08,
-    clearcoat: 0.78,
-    clearcoatRoughness: 0.16,
+    clearcoat: 0.72,
+    clearcoatRoughness: 0.18,
+    envMapIntensity: 0.28,
     bumpMap: textures.stoneBump,
-    bumpScale: 0.014,
+    bumpScale: 0.02,
     clippingPlanes,
     clipShadows: true,
   });
 
   const metal = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.3,
+    vertexColors: true,
+    roughness: 0.34,
     metalness: 0.82,
+    envMapIntensity: 0.58,
     bumpMap: textures.metalBump,
-    bumpScale: 0.022,
+    bumpScale: 0.028,
     clippingPlanes,
     clipShadows: true,
   });
 
   const gold = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
-    roughness: 0.2,
+    vertexColors: true,
+    roughness: 0.22,
     metalness: 0.92,
     clearcoat: 0.45,
-    emissive: new THREE.Color(0x52390e),
-    emissiveIntensity: 0.32,
-    bumpMap: textures.metalBump,
-    bumpScale: 0.015,
-    clippingPlanes,
-    clipShadows: true,
-  });
-
-  const steel = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.38,
-    metalness: 0.68,
+    envMapIntensity: 0.78,
+    emissive: new THREE.Color(0x6b4610),
+    emissiveIntensity: 0.42,
     bumpMap: textures.metalBump,
     bumpScale: 0.018,
     clippingPlanes,
     clipShadows: true,
   });
 
+  const steel = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.42,
+    metalness: 0.68,
+    envMapIntensity: 0.48,
+    bumpMap: textures.metalBump,
+    bumpScale: 0.024,
+    clippingPlanes,
+    clipShadows: true,
+  });
+
   const glass = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
-    roughness: 0.12,
+    vertexColors: true,
+    roughness: 0.14,
     metalness: 0.08,
     clearcoat: 1.0,
     clearcoatRoughness: 0.08,
+    envMapIntensity: 0.65,
     transparent: true,
-    opacity: isSoftwareGl ? 0.8 : 0.82,
+    opacity: isSoftwareGl ? 0.76 : 0.78,
     clippingPlanes,
     clipShadows: true,
   });
@@ -515,13 +587,14 @@ export function createDioramaMaterialSet(
   const water = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     roughness: 0.14,
-    metalness: 0.05,
+    metalness: 0.08,
     clearcoat: 0.95,
     clearcoatRoughness: 0.1,
+    envMapIntensity: 0.38,
     bumpMap: textures.waterBump,
-    bumpScale: 0.045,
+    bumpScale: 0.06,
     transparent: true,
-    opacity: 0.86,
+    opacity: 0.9,
     clippingPlanes,
   });
 
@@ -529,9 +602,10 @@ export function createDioramaMaterialSet(
   const emissive_warm = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: new THREE.Color(0xffb444),
-    emissiveIntensity: 0.72,
+    emissiveIntensity: 1.35,
     roughness: 0.28,
-    metalness: 0.15,
+    metalness: 0.12,
+    envMapIntensity: 0.25,
     clippingPlanes,
     clipShadows: true,
   });
@@ -540,9 +614,10 @@ export function createDioramaMaterialSet(
   const emissive_anomaly = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: new THREE.Color(0x64d2eb),
-    emissiveIntensity: 0.82,
+    emissiveIntensity: 1.45,
     roughness: 0.2,
-    metalness: 0.25,
+    metalness: 0.2,
+    envMapIntensity: 0.25,
     clippingPlanes,
     clipShadows: true,
   });

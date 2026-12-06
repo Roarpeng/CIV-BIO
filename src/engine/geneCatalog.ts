@@ -260,6 +260,13 @@ export const ENZYME_META: Record<
     triggerHint: 'H_dop ≥ 68 且 最大需求缺口 ≥ 55',
     effectHint: '高实证好奇心定点撞破物理瓶颈，主导短板底层工艺瞬间 +25、平权 +15、认知债 +15',
   },
+  symbiotic_accord: {
+    name: '顺势共生契约',
+    polarity: '去锤化 → 慢自组织',
+    archetype: '都江堰顺水势 / 社区自治公地',
+    triggerHint: '造物主放下强控之锤，选择协商降速与在地互助',
+    effectHint: '不靠强权碾压：生态债 -22、异化债 -24、共情与平权抬升；诚实代价为工业吞吐 -10%、战略威慑 -16%',
+  },
 };
 
 export const PHENOTYPE_META: Record<

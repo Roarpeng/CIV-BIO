@@ -18,9 +18,15 @@ import {
   type ResolvedArchProfile,
 } from './archStyleResolver';
 import type { MorphogenesisTreeModel } from './morphogenesisTreeModel';
+import {
+  resolvePhenomenonProfile,
+  resolveTerrainTopology,
+  type PhenomenonProfile,
+  type TerrainTopologyId,
+} from './terrainTopology';
 import type { VoxelShapeKind } from './voxelMaterials';
 
-export type { ArchStyleId, LightingMoodId };
+export type { ArchStyleId, LightingMoodId, PhenomenonProfile, TerrainTopologyId };
 
 export const GRID_SIZE = 28;
 export const HALF_GRID = GRID_SIZE / 2;
@@ -168,6 +174,16 @@ export interface VoxelWorldModel {
   epoch: EpochNumber;
   civilizationName: string;
   archStyleId: ArchStyleId;
+  topology: {
+    id: TerrainTopologyId;
+    label: string;
+    shortTag: string;
+    description: string;
+    windowGlowHex: number;
+    centerPad: { gx: number; gz: number };
+    nePad: { gx: number; gz: number };
+  };
+  phenomena: PhenomenonProfile;
   audioProfile: CivAudioProfileSpec;
   blocks: VoxelBlock[];
   landmarks: HeroLandmarkSpec[];
@@ -321,6 +337,14 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
   const lowBurnAscetic = noFossil || noNitrogen || noWillow;
 
   const archProfile = resolveArchProfile({ run, overrides, epoch, isEarthZero });
+  const topology = resolveTerrainTopology(archProfile.id, isEarthZero);
+  const phenomena = resolvePhenomenonProfile({
+    run,
+    overrides,
+    epoch,
+    archStyleId: archProfile.id,
+    isEarthZero,
+  });
   const audioProfile = resolveCivAudioProfile(archProfile.id, epoch);
 
   const strata: StrataStatus = {
@@ -344,11 +368,11 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
     }
   };
 
-  // Reserve Hero Landmark pads first so city filler blocks never collide with or occlude composite monuments
-  const centerPad = { gx: 13, gz: 13 }; // Capital / Era Apex Monument
-  const nwPad = { gx: 7, gz: 7 }; // Mountain Sanctuary / Observatory / Martial Monastery
-  const nePad = { gx: 20, gz: 7 }; // Industry / Clockwork / Spaceport / Chaos Mutant
-  const swPad = { gx: 7, gz: 18 }; // Ceramic Kiln / Windmill / Bio Dome / Nuclear
+  // Dynamic Hero Landmark pads driven by each civilization's Terrain Topology!
+  const centerPad = topology.centerPad;
+  const nwPad = topology.nwPad;
+  const nePad = topology.nePad;
+  const swPad = topology.swPad;
   markLandmarkFootprint(centerPad.gx, centerPad.gz, 3);
   markLandmarkFootprint(nwPad.gx, nwPad.gz, 2);
   markLandmarkFootprint(nePad.gx, nePad.gz, 2);
@@ -357,6 +381,8 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
   // =========================================================================
   // 1. FLOATING GEOLOGICAL STRATA CROSS-SECTION (Perimeter + Tapered Bedrock)
   // =========================================================================
+  // Fractured Archipelago breaks the continuous square crust into hovering sky-islets!
+  const isFractured = topology.id === 'fractured_archipelago';
   for (let gx = 0; gx < GRID_SIZE; gx++) {
     for (let gz = 0; gz < GRID_SIZE; gz++) {
       const wx = gx - HALF_GRID + 0.5;
@@ -364,6 +390,7 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
       const isEdge = gx === 0 || gx === GRID_SIZE - 1 || gz === 0 || gz === GRID_SIZE - 1;
       const isSecondRim = gx === 1 || gx === GRID_SIZE - 2 || gz === 1 || gz === GRID_SIZE - 2;
       const n = tileNoise(gx, gz, 31);
+      if (isFractured && (gx + gz) % 3 === 1 && isEdge) continue;
 
       if (isEdge) {
         // Layer -1: Clay / Limestone stratum
@@ -470,23 +497,59 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
     for (let gz = 0; gz < GRID_SIZE; gz++) {
       const wx = gx - HALF_GRID + 0.5;
       const wz = gz - HALF_GRID + 0.5;
-      const { isOcean, isRiver, elevation } = sampleBaseIslandElevation(gx, gz);
+      const cell = topology.sampleCell(gx, gz);
       const n = tileNoise(gx, gz, 97);
 
-      if (isOcean) {
+      // 2A. Open Chasm / Magnetic Sky-Bridge (Fractured Archipelago!)
+      if (cell.kind === 'chasm') {
+        terrainHeightGrid[gx][gz] = cell.isBridge ? cell.elevation : 0.25;
+        // Deep abyssal twilight sea far below the floating sky-islets
+        blocks.push({
+          x: wx,
+          y: 0.14,
+          z: wz,
+          sy: 0.28,
+          material: 'water',
+          colorHex: 0x0e2538,
+          label: '磁浮裂谷深海（浮空云岛下方裂隙）',
+          layer: 'water',
+        });
+        if (cell.isBridge) {
+          blocks.push({
+            x: wx,
+            y: cell.elevation,
+            z: wz,
+            sy: 0.18,
+            sx: 0.88,
+            sz: 0.88,
+            material: 'emissive_anomaly',
+            colorHex: topology.windowGlowHex,
+            label: '凌空磁浮光桥（连接悬浮群岛）',
+            layer: 'infra',
+          });
+        }
+        continue;
+      }
+
+      if (cell.kind === 'ocean') {
         terrainHeightGrid[gx][gz] = 0.5;
         blocks.push({
           x: wx,
-          y: 0.25,
+          y: 0.22,
           z: wz,
-          sy: 0.5,
+          sy: 0.44,
           material: 'water',
-          colorHex: noCompass ? 0x5c7c85 : 0x3b8ea0,
-          label: noCompass ? '迷雾封锁外海（缺指南针）' : '远洋贸易海域',
+          colorHex: noCompass ? 0x2d4450 : topology.waterBaseHex,
+          label: noCompass ? '迷雾封锁外海（缺指南针）' : '深蓝暮色远洋海域',
           layer: 'water',
         });
         // Deep-sea bathysphere domes emerge on the coastal shelf when Spaceflight is knocked out in E4+!
-        if (!isEarthZero && noSpaceflight && epoch >= 4 && ((gx === 23 && gz === 18) || (gx === 19 && gz === 23) || (gx === 11 && gz === 23))) {
+        if (
+          !isEarthZero &&
+          noSpaceflight &&
+          epoch >= 4 &&
+          ((gx === 23 && gz === 18) || (gx === 19 && gz === 23) || (gx === 11 && gz === 23))
+        ) {
           blocks.push({
             x: wx,
             y: 0.72,
@@ -496,7 +559,7 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
             sz: 0.86,
             shape: 'cylinder',
             material: 'brass',
-            colorHex: 0xb88b44,
+            colorHex: 0x9c7233,
             label: '深海潜航耐压平台基座（缺航天代偿）',
             layer: 'building',
           });
@@ -509,7 +572,7 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
             sz: 0.8,
             shape: 'dome',
             material: 'glass',
-            colorHex: 0x54b8cc,
+            colorHex: 0x3b96ad,
             label: '深海潜航观测圆穹（转向探索海渊）',
             layer: 'building',
           });
@@ -517,143 +580,310 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
         continue;
       }
 
-      // Inland Grand Canal carved straight across when compass or wheel is knocked out!
-      const isCarvedCanal =
+      // 2B. Rivers, Grand Canals & Arched Bridges
+      const isLegacyCanal =
+        topology.id === 'continental_river' &&
         hasCanalNetwork &&
         ((gz === 13 && gx >= 5 && gx <= 22) || (gx === 13 && gz >= 6 && gz <= 20)) &&
         !occupiedLandmarks.has(`${gx},${gz}`);
 
-      if (isRiver || isCarvedCanal) {
-        terrainHeightGrid[gx][gz] = 0.65;
+      if (cell.kind === 'river' || cell.kind === 'canal' || isLegacyCanal) {
+        const waterY = Math.max(0.32, cell.elevation);
+        terrainHeightGrid[gx][gz] = waterY + 0.2;
         blocks.push({
           x: wx,
-          y: 0.32,
+          y: waterY * 0.5,
           z: wz,
-          sy: 0.64,
-          material: isCarvedCanal ? 'canal' : 'water',
-          colorHex: isCarvedCanal ? 0x2d9c92 : 0x4ba3b3,
-          label: isCarvedCanal ? '内陆青绿大运河（代偿水运）' : '岛屿淡水河道',
+          sy: waterY,
+          material: cell.kind === 'canal' || isLegacyCanal ? 'canal' : 'water',
+          colorHex: cell.kind === 'canal' || isLegacyCanal ? 0x1e6b6b : 0x225a6e,
+          label:
+            topology.id === 'concentric_citadel_rings'
+              ? '同心城防护城河'
+              : cell.kind === 'canal' || isLegacyCanal
+                ? '深嵌石砌大运河（水城水道）'
+                : '穿城山谷溪河',
           layer: 'water',
         });
+
+        // Sculpt arched stone/timber bridge & glowing bridge lanterns across waterways!
+        if (cell.isBridge) {
+          blocks.push({
+            x: wx,
+            y: waterY + 0.56,
+            z: wz,
+            sy: 0.24,
+            sx: 0.96,
+            sz: 0.96,
+            material: 'sandstone',
+            colorHex: 0x8c7b65,
+            label: '跨河石拱渡桥',
+            layer: 'infra',
+          });
+          blocks.push({
+            x: wx + 0.34,
+            y: waterY + 0.94,
+            z: wz + 0.34,
+            sy: 0.26,
+            sx: 0.16,
+            sz: 0.16,
+            material: 'emissive_warm',
+            colorHex: 0xffc864,
+            label: '运河拱桥暖金灯柱',
+            layer: 'infra',
+          });
+        }
         continue;
       }
 
-      const h = elevation;
-      terrainHeightGrid[gx][gz] = h;
-
-      // Determine surface road / orthogonal steel rail / farmland / meadow
-      const isOrthoGrid =
-        hasOrthogonalRails &&
-        (gx % 5 === 3 || gz % 5 === 3) &&
-        h <= 2 &&
-        !occupiedLandmarks.has(`${gx},${gz}`);
-
-      const isStandardRoad =
-        !hasOrthogonalRails &&
-        !isCarvedCanal &&
-        (Math.abs(gx - 13) === 0 || Math.abs(gz - 13) === 0 || (epoch >= 3 && Math.abs(gx - gz) <= 0)) &&
-        gx >= 4 &&
-        gx <= 23 &&
-        gz >= 4 &&
-        gz <= 21 &&
-        !occupiedLandmarks.has(`${gx},${gz}`);
-
-      const isFarmZone =
-        !noAgri &&
-        gx >= 3 &&
-        gx <= 11 &&
-        gz >= 11 &&
-        gz <= 20 &&
-        h === 1 &&
-        !isOrthoGrid &&
-        !isStandardRoad &&
-        !occupiedLandmarks.has(`${gx},${gz}`);
-
-      let surfMat: VoxelMaterialKind = 'meadow';
-      let surfColor = highSmog ? 0x8e9376 : 0x7fa36b;
-      let surfLabel = '生态草甸丘陵';
-
-      if (h >= 3) {
-        surfMat = 'sandstone';
-        surfColor = noWillow ? 0xcab896 : 0x9b9589;
-        surfLabel = noWillow ? '雪峰禅修高台' : '高地矿岩山脊';
-      } else if (isOrthoGrid) {
-        surfMat = 'rail';
-        surfColor = 0x5c6773;
-        surfLabel = '90° 正交冷钢轨道（缺橡胶代偿）';
-      } else if (isStandardRoad) {
-        surfMat = noWheel ? 'sandstone' : 'road';
-        surfColor =
-          epoch >= 4 && !noInternet
-            ? 0x62707c
-            : noWheel
-              ? 0xc4b299
-              : 0xb0a38e;
-        surfLabel =
-          epoch >= 4 && !noInternet
-            ? '光纤互联干道'
-            : noWheel
-              ? '阶梯石板步径（缺轮轴）'
-              : '商贸大道';
-      } else if (isFarmZone) {
-        surfMat = 'farm';
-        surfColor = noNitrogen && epoch >= 3 ? 0x90a96b : n > 0.5 ? 0xd8b45c : 0xc7a04a;
-        surfLabel = noNitrogen && epoch >= 3 ? '低耗菌群生态农田' : '驯化梯田农耕区';
-      } else if (noAgri && h === 1 && n > 0.45) {
-        surfMat = 'sandstone';
-        surfColor = 0xc5b28c;
-        surfLabel = '游牧迁徙草原（缺农耕）';
-      } else if (h === 2) {
-        surfMat = 'sandstone';
-        surfColor = 0xd2c8b6;
-        surfLabel = '城邦石灰岩台地';
-      }
-
-      blocks.push({
-        x: wx,
-        y: h * 0.5,
-        z: wz,
-        sy: h,
-        material: surfMat,
-        colorHex: surfColor,
-        label: surfLabel,
-        layer: 'terrain',
-      });
-
-      // Glowing gold fiber-optic vein inlaid on roads in E4+ when Internet is active
-      if (isStandardRoad && epoch >= 4 && !noInternet && (gx + gz) % 2 === 0) {
+      // 2C. Deep Sunken Orthogonal Steel Rail Trenches (Cold Steel Hive / Industrial Foundry)
+      if (cell.kind === 'trench') {
+        const th = cell.elevation;
+        terrainHeightGrid[gx][gz] = th;
         blocks.push({
           x: wx,
-          y: h + 0.06,
+          y: th * 0.5,
           z: wz,
-          sy: 0.1,
-          sx: 0.28,
-          sz: 0.28,
-          material: 'quantum_gold',
-          colorHex: 0xe6b85c,
-          label: '光纤神经脉络',
-          layer: 'infra',
+          sy: th,
+          material: 'obsidian',
+          colorHex: 0x2b323b,
+          label: '深挖冷钢正交轨沟',
+          layer: 'terrain',
         });
-      }
-
-      // Raised steel rail sleepers when rubber is knocked out
-      if (isOrthoGrid) {
         blocks.push({
           x: wx,
-          y: h + 0.14,
+          y: th + 0.18,
           z: wz,
           sy: 0.22,
-          sx: 0.72,
-          sz: 0.72,
-          material: 'obsidian',
-          colorHex: 0x3b444f,
-          label: '刚性高架轨枕',
+          sx: 0.78,
+          sz: 0.78,
+          material: 'rail',
+          colorHex: 0x4b5563,
+          label: '刚性高架冷钢轨枕',
           layer: 'infra',
         });
+        if ((gx + gz) % 4 === 0) {
+          blocks.push({
+            x: wx,
+            y: th + 0.62,
+            z: wz,
+            sy: 0.22,
+            sx: 0.2,
+            sz: 0.2,
+            material: 'emissive_warm',
+            colorHex: 0xf97316,
+            label: '轨沟调度琥珀信号灯',
+            layer: 'infra',
+          });
+        }
         continue;
       }
 
-      if (occupiedLandmarks.has(`${gx},${gz}`) || isStandardRoad) continue;
+      const h = cell.elevation;
+      terrainHeightGrid[gx][gz] = h;
+
+      // Sculpted floating islet underside for Fractured Archipelago!
+      if (isFractured && h >= 1.4) {
+        const undersideH = Math.min(1.6, h * 0.65);
+        blocks.push({
+          x: wx,
+          y: h - undersideH * 0.5,
+          z: wz,
+          sy: undersideH,
+          material: archProfile.id === 'moral_theocracy_sanctum' ? 'porcelain' : 'sandstone',
+          colorHex: archProfile.id === 'moral_theocracy_sanctum' ? 0xb5aa96 : 0x6d7f8e,
+          label: '浮空云岛岩磐底座',
+          layer: 'terrain',
+        });
+        if (n > 0.78) {
+          blocks.push({
+            x: wx,
+            y: h - undersideH - 0.28,
+            z: wz,
+            sy: 0.36,
+            sx: 0.42,
+            sz: 0.42,
+            shape: 'spire',
+            material: 'emissive_anomaly',
+            colorHex: topology.windowGlowHex,
+            label: '磁浮稳态晶锥',
+            layer: 'infra',
+          });
+        }
+      } else {
+        // Determine surface road / orthogonal steel rail / farmland / meadow with dusk-calibrated albedos
+        const isOrthoGrid =
+          hasOrthogonalRails &&
+          topology.id !== 'orthogonal_rail_trench' &&
+          (gx % 5 === 3 || gz % 5 === 3) &&
+          h <= 2 &&
+          !occupiedLandmarks.has(`${gx},${gz}`);
+
+        const isStandardRoad =
+          !isOrthoGrid &&
+          cell.isCauseway &&
+          !occupiedLandmarks.has(`${gx},${gz}`);
+
+        const isFarmZone =
+          !noAgri &&
+          cell.districtRole === 'garden' &&
+          gx >= 3 &&
+          gx <= 12 &&
+          gz >= 12 &&
+          gz <= 21 &&
+          h <= 1.8 &&
+          !isOrthoGrid &&
+          !isStandardRoad &&
+          !occupiedLandmarks.has(`${gx},${gz}`);
+
+        let surfMat: VoxelMaterialKind = 'meadow';
+        let surfColor = highSmog ? 0x626751 : 0x4f6d46;
+        let surfLabel = '暮色生态草甸';
+
+        if (h >= 3.2) {
+          surfMat = 'sandstone';
+          surfColor = noWillow ? 0x91836d : 0x706c64;
+          surfLabel = noWillow ? '雪峰禅修崖台' : '绝壁高地岩脊';
+        } else if (cell.isWallRing) {
+          surfMat = 'obsidian';
+          surfColor = archProfile.id === 'moral_theocracy_sanctum' ? 0xbab09b : 0x474540;
+          surfLabel = '同心环城高台石基';
+        } else if (isOrthoGrid) {
+          surfMat = 'rail';
+          surfColor = 0x454e59;
+          surfLabel = '90° 正交冷钢轨道（缺橡胶代偿）';
+        } else if (isStandardRoad) {
+          surfMat = noWheel ? 'sandstone' : 'road';
+          surfColor =
+            epoch >= 4 && !noInternet
+              ? 0x485460
+              : noWheel
+                ? 0x8f806b
+                : 0x7c7161;
+          surfLabel =
+            topology.id === 'alpine_cliff_terraces'
+              ? '悬崖千级石阶步道'
+              : epoch >= 4 && !noInternet
+                ? '光纤互联夜光干道'
+                : noWheel
+                  ? '阶梯石板步径（缺轮轴）'
+                  : '暮色商贸大道';
+        } else if (isFarmZone) {
+          surfMat = 'farm';
+          surfColor = noNitrogen && epoch >= 3 ? 0x667c4b : n > 0.5 ? 0xa3823d : 0x8f6f31;
+          surfLabel = noNitrogen && epoch >= 3 ? '低耗菌群生态农田' : '金色梯田农耕区';
+        } else if (noAgri && h <= 1.6 && n > 0.45) {
+          surfMat = 'sandstone';
+          surfColor = 0x8e7d60;
+          surfLabel = '游牧迁徙高原草场（缺农耕）';
+        } else if (h >= 1.8) {
+          surfMat = 'sandstone';
+          surfColor = topology.landBaseTintHex;
+          surfLabel = '石砌城邦台地';
+        }
+
+        blocks.push({
+          x: wx,
+          y: h * 0.5,
+          z: wz,
+          sy: h,
+          material: surfMat,
+          colorHex: surfColor,
+          label: surfLabel,
+          layer: 'terrain',
+        });
+
+        // Glowing gold fiber-optic vein or warm dusk street lamps along main causeways!
+        if (isStandardRoad && (gx + gz) % 3 === 0) {
+          blocks.push({
+            x: wx,
+            y: h + (epoch >= 4 && !noInternet ? 0.08 : 0.36),
+            z: wz,
+            sy: epoch >= 4 && !noInternet ? 0.12 : 0.32,
+            sx: epoch >= 4 && !noInternet ? 0.28 : 0.16,
+            sz: epoch >= 4 && !noInternet ? 0.28 : 0.16,
+            material: epoch >= 4 && !noInternet ? 'emissive_anomaly' : 'emissive_warm',
+            colorHex: epoch >= 4 && !noInternet ? topology.windowGlowHex : 0xffbe55,
+            label: epoch >= 4 && !noInternet ? '光纤夜光神经脉络' : '黄昏街巷暖金街灯',
+            layer: 'infra',
+          });
+        }
+
+        if (isOrthoGrid) {
+          blocks.push({
+            x: wx,
+            y: h + 0.14,
+            z: wz,
+            sy: 0.22,
+            sx: 0.72,
+            sz: 0.72,
+            material: 'obsidian',
+            colorHex: 0x323a44,
+            label: '刚性高架轨枕',
+            layer: 'infra',
+          });
+          continue;
+        }
+
+        if (isStandardRoad) continue;
+      }
+
+      if (occupiedLandmarks.has(`${gx},${gz}`)) continue;
+
+      const isFarmZone =
+        !isFractured &&
+        !noAgri &&
+        cell.districtRole === 'garden' &&
+        gx >= 3 &&
+        gx <= 12 &&
+        gz >= 12 &&
+        gz <= 21 &&
+        h <= 1.8;
+
+      // Dedicated topological Citadel Ring Walls on Concentric Citadel topology!
+      if (cell.isWallRing && (gx + gz) % 2 === 0) {
+        const isTower = (gx * 3 + gz) % 5 === 0;
+        const wallH = isTower ? 2.15 : 1.2;
+        blocks.push({
+          x: wx,
+          y: h + wallH * 0.5,
+          z: wz,
+          sy: wallH,
+          sx: isTower ? 0.92 : 0.88,
+          sz: isTower ? 0.92 : 0.88,
+          shape: isTower ? 'cylinder' : 'box',
+          material:
+            archProfile.id === 'iron_obsidian_fortress'
+              ? 'obsidian'
+              : archProfile.id === 'bronze_acoustic_labyrinth'
+                ? 'bronze'
+                : 'sandstone',
+          colorHex:
+            archProfile.id === 'iron_obsidian_fortress'
+              ? 0x262b33
+              : archProfile.id === 'bronze_acoustic_labyrinth'
+                ? 0x473d30
+                : 0x6f675b,
+          label: isTower ? '同心环城烽火瞭望塔' : '同心环城高垒石壁',
+          layer: 'building',
+        });
+        if (isTower) {
+          blocks.push({
+            x: wx,
+            y: h + wallH + 0.24,
+            z: wz,
+            sy: 0.34,
+            sx: 0.44,
+            sz: 0.44,
+            shape: 'spire',
+            material: 'emissive_warm',
+            colorHex: archProfile.id === 'iron_obsidian_fortress' ? 0xef5336 : 0xffbe55,
+            label: '环城守望烽火灯',
+            layer: 'building',
+          });
+        }
+        continue;
+      }
 
       // Clear scenic SE sightline corridor in front of the central Hero Monument so it commands the diorama
       const inCameraSightline =
@@ -775,24 +1005,34 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
         continue;
       }
 
-      // Urban settlement clustering grows outward from center across E1 -> E5 with 17 bespoke multi-shape architectural grammars!
+      // Urban settlement clustering grows outward from center across E1 -> E5 with breathing plazas & skyline rhythm
       const urbanRadius = lowBurnAscetic
         ? 4.7 + epoch * 1.15
         : 5.1 + epoch * 1.55;
 
-      if (distToCenter < urbanRadius && !isFarmZone && !inCameraSightline && n > 0.36) {
-        const frontDampen = gx + gz > 27 ? 0.76 : 1.0;
+      // Carve intentional breathing civic courtyards so districts read as distinct quarters instead of uniform blocks
+      const isCivicPlaza =
+        distToCenter > 4.2 &&
+        Math.abs(gx - 13) > 0 &&
+        Math.abs(gz - 13) > 0 &&
+        ((gx % 4 === 0 && gz % 4 === 0) || (n > 0.36 && n < 0.435));
+
+      if (distToCenter < urbanRadius && !isFarmZone && !inCameraSightline && !isCivicPlaza && n > 0.36) {
+        const frontDampen = gx + gz > 27 ? 0.72 : 1.0;
+        // Expressive skyline contrast: low courtyard wings vs tall focal needles
+        const spireAccent = n > 0.84 ? 1.42 : n < 0.52 ? 0.76 : 1.0;
         const heightBase =
           epoch === 1
-            ? 0.72 + n * 0.52
+            ? 0.68 + n * 0.56
             : epoch === 2
-              ? 0.98 + n * 0.82
+              ? 0.92 + n * 0.92
               : epoch === 3
-                ? 1.18 + n * 1.18
+                ? 1.12 + n * 1.32
                 : epoch === 4
-                  ? 1.48 + n * 1.65
-                  : 1.68 + n * 2.02;
-        const bHeight = (lowBurnAscetic ? Math.min(2.05, heightBase * 0.78) : heightBase) * frontDampen;
+                  ? 1.38 + n * 1.78
+                  : 1.54 + n * 2.18;
+        const bHeight =
+          (lowBurnAscetic ? Math.min(2.1, heightBase * 0.78) : heightBase * spireAccent) * frontDampen;
 
         appendStyledBuilding({
           blocks,
@@ -1112,6 +1352,12 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
       secondaryHex: 0xe2b75c,
       rotationSpeed: 0.45,
     });
+  }
+
+  // Boost central hero landmark presence so it commands the diorama skyline
+  const centerHero = landmarks.find((l) => l.id === 'hero-center');
+  if (centerHero) {
+    centerHero.scale = Number((centerHero.scale * 1.24).toFixed(2));
   }
 
   // (B) NW MOUNTAIN RIDGE LANDMARK
@@ -1512,6 +1758,138 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
   }
 
   // =========================================================================
+  // 4.5 DRAMATIC TOPOLOGICAL DISTORTIONS (Sky-Terraces, Scorched Entropy Sea, Acoustic Ribs)
+  // =========================================================================
+  if (
+    archProfile.id === 'supercond_levitation_utopia' ||
+    archProfile.id === 'moral_theocracy_sanctum'
+  ) {
+    const isTheocracy = archProfile.id === 'moral_theocracy_sanctum';
+    const skyOffsets: Array<[number, number, number]> = [
+      [-9.8, 6.4, -7.8],
+      [9.8, 7.0, -6.8],
+      [-9.0, 5.9, 8.2],
+      [9.0, 6.6, 7.6],
+    ];
+    for (const [sx, sy, sz] of skyOffsets) {
+      // Hovering marble/crystal terrace deck floating over the outer sea
+      blocks.push({
+        x: sx,
+        y: sy,
+        z: sz,
+        sy: 0.42,
+        sx: 2.35,
+        sz: 2.35,
+        shape: 'hex_prism',
+        material: isTheocracy ? 'porcelain' : 'crystal',
+        colorHex: isTheocracy ? 0xf5ecd6 : 0xe0f2fe,
+        label: isTheocracy ? '纯化悬浮洁净祭台' : '超导迈斯纳浮空露台',
+        layer: 'building',
+      });
+      // Luminous magnetic levitation ring underneath
+      blocks.push({
+        x: sx,
+        y: sy - 0.42,
+        z: sz,
+        sy: 0.22,
+        sx: 2.05,
+        sz: 2.05,
+        shape: 'arch_ring',
+        material: 'emissive_anomaly',
+        colorHex: isTheocracy ? 0xf5c851 : 0x38bdf8,
+        label: isTheocracy ? '神权纯化悬浮光环' : '无损耗迈斯纳磁浮环',
+        layer: 'infra',
+      });
+      // Subtle translucent magnetic anchor crystal below ring
+      blocks.push({
+        x: sx,
+        y: sy - 1.15,
+        z: sz,
+        sy: 0.7,
+        sx: 0.34,
+        sz: 0.34,
+        shape: 'spire',
+        material: 'emissive_anomaly',
+        colorHex: isTheocracy ? 0xfde68a : 0x7dd3fc,
+        label: '磁通量子悬浮锚核',
+        layer: 'infra',
+      });
+      // Crown spire on terrace
+      blocks.push({
+        x: sx,
+        y: sy + 0.85,
+        z: sz,
+        sy: 1.25,
+        sx: 0.72,
+        sz: 0.72,
+        shape: isTheocracy ? 'dome' : 'spire',
+        material: isTheocracy ? 'quantum_gold' : 'glass',
+        colorHex: isTheocracy ? 0xe5b747 : 0x38bdf8,
+        label: isTheocracy ? '净世金顶' : '量子悬浮晶塔',
+        layer: 'building',
+      });
+    }
+  }
+
+  if (archProfile.id === 'predator_usurper_hive' || snap.debts.eco >= 72) {
+    // Recolor outer ocean tiles into a scorched crimson-obsidian entropy sea
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (b.layer === 'water') {
+        const edgeDist = Math.hypot(b.x, b.z);
+        b.colorHex = edgeDist > 10.5 ? 0x3a1919 : 0x62241c;
+        b.label = '生态熵债灼海（高热赤潮与酸雾海域）';
+      }
+    }
+    // Erupt glowing crimson-amber entropy fissures along the perimeter
+    const fissureCoords: Array<[number, number]> = [
+      [-9.5, 8.5],
+      [9.5, 8.5],
+      [-9.5, -8.5],
+      [8.5, -9.0],
+      [0.5, 10.2],
+    ];
+    for (const [fx, fz] of fissureCoords) {
+      blocks.push({
+        x: fx,
+        y: 1.15,
+        z: fz,
+        sy: 1.35,
+        sx: 0.42,
+        sz: 0.42,
+        shape: 'spire',
+        material: 'emissive_anomaly',
+        colorHex: 0xef5336,
+        label: '生态熵债喷涌裂隙',
+        layer: 'infra',
+      });
+    }
+  }
+
+  if (archProfile.id === 'bronze_acoustic_labyrinth') {
+    // Concentric bronze acoustic waveguide ribs encircling the capital sound hall
+    for (let k = 0; k < 8; k++) {
+      const ang = (k / 8) * Math.PI * 2 + Math.PI / 8;
+      const rx = centerPad.gx - HALF_GRID + 0.5 + Math.cos(ang) * 3.85;
+      const rz = centerPad.gz - HALF_GRID + 0.5 + Math.sin(ang) * 3.85;
+      blocks.push({
+        x: rx,
+        y: centerY + 0.45,
+        z: rz,
+        sy: 0.88,
+        sx: 0.36,
+        sz: 1.12,
+        rotY: -ang,
+        shape: 'box',
+        material: 'bronze',
+        colorHex: k % 2 === 0 ? 0x5d4c37 : 0xb88940,
+        label: '青铜声波共振导流肋墙（盲听帝国声学回廊）',
+        layer: 'infra',
+      });
+    }
+  }
+
+  // =========================================================================
   // 5. ATMOSPHERE, LIGHTING MOOD, CULTURE SUMMARY & METADATA
   // =========================================================================
   const latestChaosRegime = chaosMirror?.epochs[epoch - 1]?.regime;
@@ -1574,11 +1952,21 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
   return {
     id: isEarthZero
       ? `earth0-e${epoch}`
-      : `mirror-e${epoch}-${archProfile.id}-${knockedOutCount}-${chaosEv?.id ?? 'calm'}`,
+      : `mirror-e${epoch}-${archProfile.id}-${topology.id}-${knockedOutCount}-${chaosEv?.id ?? 'calm'}`,
     isEarthZero,
     epoch,
     civilizationName,
     archStyleId: archProfile.id,
+    topology: {
+      id: topology.id,
+      label: topology.label,
+      shortTag: topology.shortTag,
+      description: topology.description,
+      windowGlowHex: topology.windowGlowHex,
+      centerPad: topology.centerPad,
+      nePad: topology.nePad,
+    },
+    phenomena,
     audioProfile,
     blocks,
     landmarks,
@@ -1586,7 +1974,7 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
     strata,
     atmosphere,
     cultureSummary,
-    waterfallPos: { x: 13.5, y: 0.3, z: 6.5 },
+    waterfallPos: topology.waterfallPos,
     summaryBadges: {
       activeInventionsCount: snap.activeGeneIds.length,
       knockedOutCount,

@@ -9,12 +9,18 @@ import { CIV_AUDIO_PROFILES, type CivAudioProfileSpec } from './civAudioProfile'
 class CivilizationSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
+  private reverbNode: ConvolverNode | null = null;
+  private reverbSend: GainNode | null = null;
   private ambientGain: GainNode | null = null;
   private ambientFilter: BiquadFilterNode | null = null;
   private droneOsc1: OscillatorNode | null = null;
   private droneOsc2: OscillatorNode | null = null;
   private droneLfo: OscillatorNode | null = null;
   private droneLfoGain: GainNode | null = null;
+  private ecoSource: AudioBufferSourceNode | null = null;
+  private ecoFilter: BiquadFilterNode | null = null;
+  private ecoGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
   private pulseTimer: number | null = null;
@@ -22,6 +28,7 @@ class CivilizationSoundEngine {
   private userUnlocked = false;
   private lastSignatureAt = 0;
   private accentStep = 0;
+  private tensionLevel = 0;
 
   private _enabled = true;
   private _ambientActive = false;
@@ -74,9 +81,26 @@ class CivilizationSoundEngine {
       if (!AudioCtx) return null;
       try {
         this.ctx = new AudioCtx();
+        this.compressor = this.ctx.createDynamicsCompressor();
+        this.compressor.threshold.setValueAtTime(-16, this.ctx.currentTime);
+        this.compressor.knee.setValueAtTime(18, this.ctx.currentTime);
+        this.compressor.ratio.setValueAtTime(4, this.ctx.currentTime);
+        this.compressor.attack.setValueAtTime(0.008, this.ctx.currentTime);
+        this.compressor.release.setValueAtTime(0.22, this.ctx.currentTime);
+
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.value = 0.85;
-        this.masterGain.connect(this.ctx.destination);
+        this.masterGain.gain.value = 0.88;
+        this.masterGain.connect(this.compressor);
+        this.compressor.connect(this.ctx.destination);
+
+        // Algorithmic Stereo Spatial Reverb Bus (warm cathedral / gallery decay)
+        this.reverbNode = this.ctx.createConvolver();
+        this.reverbNode.buffer = this.createReverbImpulse(this.ctx, 2.1, 2.6);
+        this.reverbSend = this.ctx.createGain();
+        this.reverbSend.gain.value = 0.28;
+        this.reverbSend.connect(this.reverbNode);
+        this.reverbNode.connect(this.masterGain);
+
         this.noiseBuffer = this.createNoiseBuffer(this.ctx);
       } catch {
         return null;
@@ -89,13 +113,71 @@ class CivilizationSoundEngine {
   }
 
   private createNoiseBuffer(ctx: AudioContext): AudioBuffer {
-    const length = Math.floor(ctx.sampleRate * 1.2);
+    const length = Math.floor(ctx.sampleRate * 2.4);
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buffer.getChannelData(0);
+    // Gentle pink-tinted noise so ecological wind/sea/steam beds sound warm and organic
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
     for (let i = 0; i < length; i++) {
-      data[i] = Math.random() * 2 - 1;
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99765 * b0 + white * 0.099046;
+      b1 = 0.963 * b1 + white * 0.2965164;
+      b2 = 0.57 * b2 + white * 1.0526913;
+      data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.1848) * 0.22));
     }
     return buffer;
+  }
+
+  private createReverbImpulse(ctx: AudioContext, seconds: number, decay: number): AudioBuffer {
+    const len = Math.floor(ctx.sampleRate * seconds);
+    const impulse = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = impulse.getChannelData(ch);
+      for (let i = 0; i < len; i++) {
+        const env = Math.pow(1 - i / len, decay);
+        data[i] = (Math.random() * 2 - 1) * env * 0.55;
+      }
+    }
+    return impulse;
+  }
+
+  private getEcoBedSpec(profileId: CivAudioProfileSpec['id']): { freq: number; q: number; gain: number } {
+    switch (profileId) {
+      case 'maritime_guild':
+      case 'canal_astral':
+        return { freq: 380, q: 0.75, gain: 0.018 }; // gentle tide / river breeze
+      case 'steam_foundry':
+      case 'cold_steel_hive':
+      case 'iron_curtain':
+        return { freq: 920, q: 1.4, gain: 0.014 }; // industrial furnace & distant steam air
+      case 'supercond_utopia':
+      case 'quantum_cyber':
+        return { freq: 1450, q: 2.2, gain: 0.009 }; // crisp magnetic resonance shimmer
+      case 'moral_theocracy':
+      case 'bronze_acoustic':
+      case 'megalith_chant':
+        return { freq: 520, q: 1.2, gain: 0.013 }; // cathedral stone chamber air
+      case 'neolithic_kiln':
+      case 'steppe_nomad':
+      case 'eco_mycelium':
+      case 'zen_pagoda':
+      default:
+        return { freq: 640, q: 0.95, gain: 0.015 }; // highland wind & hearth air
+    }
+  }
+
+  /** Dynamically shifts ambient harmonic tension as civilization entropy / divergence rises (0..1) */
+  public setTensionLevel(level: number) {
+    this.tensionLevel = Math.max(0, Math.min(1, level));
+    if (!this.ctx || !this.droneOsc2 || !this.ambientFilter) return;
+    const now = this.ctx.currentTime;
+    // Slight unsettling detune & filter tightening as crisis approaches
+    this.droneOsc2.detune.setTargetAtTime(4 + this.tensionLevel * 22, now, 0.45);
+    const baseCut = Math.min(920, this.profile.filterHz * 0.62);
+    const targetCut = Math.max(240, baseCut * (1 - this.tensionLevel * 0.32));
+    this.ambientFilter.frequency.setTargetAtTime(targetCut, now, 0.45);
   }
 
   public setEnabled(enabled: boolean) {
@@ -149,6 +231,14 @@ class CivilizationSoundEngine {
         now,
         0.35,
       );
+
+      // Smoothly retune continuous ecological ambient texture bed
+      if (this.ecoFilter && this.ecoGain) {
+        const ecoSpec = this.getEcoBedSpec(nextProfile.id);
+        this.ecoFilter.frequency.setTargetAtTime(ecoSpec.freq, now, 0.4);
+        this.ecoFilter.Q.setTargetAtTime(ecoSpec.q, now, 0.4);
+        this.ecoGain.gain.setTargetAtTime(ecoSpec.gain, now, 0.4);
+      }
 
       // Gentle crossfade dip to keep profile transitions velvet-smooth
       this.ambientGain.gain.cancelScheduledValues(now);
@@ -212,6 +302,32 @@ class CivilizationSoundEngine {
       this.droneOsc2 = osc2;
       this.droneLfo = lfo;
       this.droneLfoGain = lfoGain;
+
+      // Continuous Ecological Ambient Layer (wind / tide / hearth / foundry / chamber air)
+      if (this.noiseBuffer) {
+        const ecoSrc = ctx.createBufferSource();
+        ecoSrc.buffer = this.noiseBuffer;
+        ecoSrc.loop = true;
+        const ecoFlt = ctx.createBiquadFilter();
+        const ecoSpec = this.getEcoBedSpec(this.profile.id);
+        ecoFlt.type = 'bandpass';
+        ecoFlt.frequency.setValueAtTime(ecoSpec.freq, now);
+        ecoFlt.Q.setValueAtTime(ecoSpec.q, now);
+
+        const ecoG = ctx.createGain();
+        ecoG.gain.setValueAtTime(0.0001, now);
+        ecoG.gain.linearRampToValueAtTime(ecoSpec.gain, now + 1.8);
+
+        ecoSrc.connect(ecoFlt);
+        ecoFlt.connect(ecoG);
+        ecoG.connect(this.masterGain);
+        if (this.reverbSend) ecoG.connect(this.reverbSend);
+        ecoSrc.start(now);
+
+        this.ecoSource = ecoSrc;
+        this.ecoFilter = ecoFlt;
+        this.ecoGain = ecoG;
+      }
     }
 
     this.rescheduleAmbientPulse();
@@ -227,6 +343,10 @@ class CivilizationSoundEngine {
       try {
         this.ambientGain.gain.cancelScheduledValues(now);
         this.ambientGain.gain.setTargetAtTime(0.0001, now, 0.08);
+        if (this.ecoGain) {
+          this.ecoGain.gain.cancelScheduledValues(now);
+          this.ecoGain.gain.setTargetAtTime(0.0001, now, 0.08);
+        }
       } catch {
         // Ignore already-closed context
       }
@@ -234,21 +354,27 @@ class CivilizationSoundEngine {
     const osc1 = this.droneOsc1;
     const osc2 = this.droneOsc2;
     const lfo = this.droneLfo;
+    const ecoSrc = this.ecoSource;
     this.droneOsc1 = null;
     this.droneOsc2 = null;
     this.droneLfo = null;
     this.droneLfoGain = null;
     this.ambientFilter = null;
     this.ambientGain = null;
-    if (osc1 || osc2 || lfo) {
+    this.ecoSource = null;
+    this.ecoFilter = null;
+    this.ecoGain = null;
+    if (osc1 || osc2 || lfo || ecoSrc) {
       window.setTimeout(() => {
         try {
           osc1?.stop();
           osc2?.stop();
           lfo?.stop();
+          ecoSrc?.stop();
           osc1?.disconnect();
           osc2?.disconnect();
           lfo?.disconnect();
+          ecoSrc?.disconnect();
         } catch {
           // Ignore double-stop
         }
@@ -314,7 +440,17 @@ class CivilizationSoundEngine {
 
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(this.masterGain);
+
+    if (typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime((Math.random() - 0.5) * 0.52, now);
+      gain.connect(panner);
+      panner.connect(this.masterGain);
+      if (this.reverbSend) panner.connect(this.reverbSend);
+    } else {
+      gain.connect(this.masterGain);
+      if (this.reverbSend) gain.connect(this.reverbSend);
+    }
 
     osc.start(now);
     osc.stop(now + opts.duration + 0.04);
@@ -401,7 +537,16 @@ class CivilizationSoundEngine {
     mod.connect(modGain);
     modGain.connect(carrier.frequency);
     carrier.connect(outGain);
-    outGain.connect(this.masterGain);
+    if (typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime((Math.random() - 0.5) * 0.65, now);
+      outGain.connect(panner);
+      panner.connect(this.masterGain);
+      if (this.reverbSend) panner.connect(this.reverbSend);
+    } else {
+      outGain.connect(this.masterGain);
+      if (this.reverbSend) outGain.connect(this.reverbSend);
+    }
 
     carrier.start(now);
     mod.start(now);
@@ -1212,6 +1357,31 @@ class CivilizationSoundEngine {
       gainPeak: 0.04,
       filterHz: 900,
       delay: 0.07,
+    });
+  }
+
+  /** Cinematic sub-bass impact + resonant bronze/obsidian shock for Crossroads crises & mutations */
+  public playCrisisImpact() {
+    if (!this.ensureContext()) return;
+    // Deep sub-bass drop 62Hz -> 27Hz
+    this.playFilteredVoice({
+      freq: 62,
+      endFreq: 27,
+      duration: 1.15,
+      attack: 0.012,
+      type: 'sine',
+      gainPeak: 0.12,
+      filterHz: 220,
+    });
+    // Resonant low metallic tension chord
+    this.playBellPartials(110, [[1, 0.85], [1.414, 0.6], [2.76, 0.25]], 1.8, 0.045, 0.03);
+    this.playNoiseBurst({
+      duration: 0.36,
+      filterType: 'bandpass',
+      filterHz: 480,
+      filterQ: 1.5,
+      gainPeak: 0.042,
+      attack: 0.01,
     });
   }
 }

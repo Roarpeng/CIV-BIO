@@ -1,8 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Dices, Hammer, RotateCcw, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import {
+  BookMarked,
+  BookOpen,
+  Dices,
+  Hammer,
+  RotateCcw,
+  Sparkles,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { CitizenVignetteCard } from './components/CitizenVignetteCard';
+import { CivilizationAtlasModal } from './components/CivilizationAtlasModal';
+import { CrossroadsModal } from './components/CrossroadsModal';
 import { CustomGeneModal } from './components/CustomGeneModal';
+import { DecisionAftermathCard } from './components/DecisionAftermathCard';
 import { DivineCodexDrawer } from './components/DivineCodexDrawer';
+import { FinaleTourOverlay } from './components/FinaleTourOverlay';
 import { GodControlDock, type EvolutionSpeed } from './components/GodControlDock';
+import { StoryTheatreCard } from './components/StoryTheatreCard';
+import { TitleHookOverlay } from './components/TitleHookOverlay';
 import { runBaselineSimulation, runSimulation } from './engine/civBioEngine';
 import { BASE_GENES, PRESET_EXPERIMENTS } from './engine/geneCatalog';
 import type {
@@ -13,10 +29,35 @@ import type {
   GodIntervention,
 } from './engine/types';
 import type { QwenMirrorEnrichment } from './engine/chaosMirrorEngine';
+import { resolveArchProfile } from './scene/archStyleResolver';
+import {
+  ATLAS_CATALOG_SLOTS,
+  loadDiscoveredAtlas,
+  recordDiscovery,
+  type DiscoveredCivEntry,
+} from './scene/atlasStorage';
+import {
+  resolvePhenomenonProfile,
+  resolveTerrainTopology,
+} from './scene/terrainTopology';
+import {
+  buildCitizenVignette,
+  type CitizenVignette,
+  type ClickedSceneTarget,
+} from './scene/citizenVignetteModel';
 import { buildMorphogenesisTree } from './scene/morphogenesisTreeModel';
+import {
+  buildDecisionAftermath,
+  buildNarrativeTheatrePacket,
+  resolveCrossroadsDilemma,
+  type CrossroadsOption,
+  type DecisionAftermath,
+} from './scene/narrativeTheatreModel';
 import {
   VoxelDioramaCanvas,
   type CameraPresetId,
+  type FocusPointCue,
+  type MiracleCue,
   type ProjectedLandmarkPin,
   type VoxelHoverInfo,
 } from './scene/VoxelDioramaCanvas';
@@ -31,7 +72,7 @@ import { soundFx } from './utils/soundFx';
 type GameState = 'title' | 'playing';
 
 const CUSTOM_GENES_STORAGE_KEY = 'civ_bio_custom_genes_v1';
-const BASE_MS_PER_EPOCH = 6500; // 1x = 6.5s per epoch (0.5x = 13s, 2x = 3.25s) — unhurried & clearly readable!
+const BASE_MS_PER_EPOCH = 6500;
 
 const PRANK_ENZYMES: EnzymeId[] = [
   'iron_unifier',
@@ -39,20 +80,6 @@ const PRANK_ENZYMES: EnzymeId[] = [
   'purification_purge',
   'enlightenment_breaker',
 ];
-
-const SHORT_PRESET_LABELS: Record<string, string> = {
-  baseline: '基准线',
-  'no-glass': '缺玻璃',
-  'no-rubber': '缺橡胶',
-  'dual-knockout': '双敲除',
-  'no-medicine': '无医苦修',
-  'no-compass': '无罗盘',
-  'no-gunpowder': '无火药',
-  'low-consumption': '低耗蛰伏',
-  'supercond-e2': '超导 E2',
-  'weapon-e1': '武力 E1',
-  'god-material': '上帝材料',
-};
 
 function loadSavedCustomGenes(): GeneNode[] {
   try {
@@ -83,29 +110,51 @@ export default function App() {
   const [overrides, setOverrides] = useState<Record<string, GeneControlState>>(
     () => ({ ...PRESET_EXPERIMENTS[0].overrides }),
   );
+  // Start live title tour showcasing vibrant E5 quantum island; entering a mystery starts at E1!
   const [selectedEpoch, setSelectedEpoch] = useState<EpochNumber>(5);
   const [isPlayingTimeline, setIsPlayingTimeline] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<EvolutionSpeed>(1);
   const [epochProgress, setEpochProgress] = useState<number>(0);
-  const [stochasticEnabled, setStochasticEnabled] = useState<boolean>(false);
+  // Chaos ON by default so worlds feel genuinely surprising and alive!
+  const [stochasticEnabled, setStochasticEnabled] = useState<boolean>(true);
   const [worldlineSeed, setWorldlineSeed] = useState<number>(4821);
   const [interventions, setInterventions] = useState<GodIntervention[]>([]);
+  const [resolvedDilemmaEpochs, setResolvedDilemmaEpochs] = useState<number[]>([]);
   const [showBaseline, setShowBaseline] = useState<boolean>(true);
   const [splitRatio, setSplitRatio] = useState<number>(0);
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('isometric');
   const [cameraPresetTrigger, setCameraPresetTrigger] = useState<number>(0);
-  const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
+  const [geneDrawerOpen, setGeneDrawerOpen] = useState<boolean>(false);
+  const [theatreCollapsed, setTheatreCollapsed] = useState<boolean>(false);
   const [hoverInfo, setHoverInfo] = useState<VoxelHoverInfo | null>(null);
   const [projectedPins, setProjectedPins] = useState<ProjectedLandmarkPin[]>([]);
   const [llmConfigured, setLlmConfigured] = useState<boolean>(false);
   const [llmEnrichmentMap, setLlmEnrichmentMap] = useState<Record<string, QwenMirrorEnrichment>>({});
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [codexOpen, setCodexOpen] = useState<boolean>(false);
+  const [atlasOpen, setAtlasOpen] = useState<boolean>(false);
+  const [atlasInitialTab, setAtlasInitialTab] = useState<'chronicle' | 'atlas'>('chronicle');
   const [customModalOpen, setCustomModalOpen] = useState<boolean>(false);
   const [pulseKey, setPulseKey] = useState<number>(0);
+  const [crisisShakeKey, setCrisisShakeKey] = useState<number>(0);
+  const [miracleCue, setMiracleCue] = useState<MiracleCue | null>(null);
+  const [selectedVignette, setSelectedVignette] = useState<CitizenVignette | null>(null);
+  const [focusPoint, setFocusPoint] = useState<FocusPointCue | null>(null);
+  const [finaleTourActive, setFinaleTourActive] = useState<boolean>(false);
+  const [tourStage, setTourStage] = useState<number>(0);
+  const [discoveredAtlas, setDiscoveredAtlas] = useState<Record<string, DiscoveredCivEntry>>(() =>
+    loadDiscoveredAtlas(),
+  );
+  const [newDiscoveryToast, setNewDiscoveryToast] = useState<string | null>(null);
+  const [decisionAftermath, setDecisionAftermath] = useState<DecisionAftermath | null>(null);
 
   const pulseSeqRef = useRef<number>(0);
+  const crisisSeqRef = useRef<number>(0);
+  const miracleSeqRef = useRef<number>(0);
+  const focusSeqRef = useRef<number>(0);
   const prevArchStyleRef = useRef<string | null>(null);
+  const lastCrisisIdRef = useRef<string | null>(null);
+  const resumeAfterDilemmaRef = useRef<boolean>(false);
 
   useEffect(() => {
     document.body.dataset.state = gameState;
@@ -127,6 +176,16 @@ export default function App() {
   const bumpPulse = useCallback(() => {
     pulseSeqRef.current += 1;
     setPulseKey(pulseSeqRef.current);
+  }, []);
+
+  const bumpCrisisShake = useCallback(() => {
+    crisisSeqRef.current += 1;
+    setCrisisShakeKey(crisisSeqRef.current);
+  }, []);
+
+  const fireMiracle = useCallback((kind: MiracleCue['kind'], accentHex: number) => {
+    miracleSeqRef.current += 1;
+    setMiracleCue({ seq: miracleSeqRef.current, kind, accentHex });
   }, []);
 
   const allGenes = useMemo(() => {
@@ -240,7 +299,102 @@ export default function App() {
     [simulationRun, overrides, selectedEpoch, treeModel],
   );
 
-  // Sync procedural civilization soundscape profile & play bespoke signature phrase on architecture change
+  const narrativePacket = useMemo(
+    () =>
+      buildNarrativeTheatrePacket({
+        simulation: simulationRun,
+        epoch: selectedEpoch,
+        overrides,
+        allGenes,
+        treeModel,
+        chaosMirror: treeModel.chaosMirror,
+        archStyleId: mirrorWorld.archStyleId,
+      }),
+    [simulationRun, selectedEpoch, overrides, allGenes, treeModel, mirrorWorld.archStyleId],
+  );
+
+  // Interactive E3/E4 Crossroads Dilemma check
+  const activeDilemma = useMemo(() => {
+    if (gameState !== 'playing') return null;
+    return resolveCrossroadsDilemma({
+      simulation: simulationRun,
+      epoch: selectedEpoch,
+      overrides,
+      resolvedEpochs: resolvedDilemmaEpochs,
+      chaosMirror: treeModel.chaosMirror,
+    });
+  }, [gameState, simulationRun, selectedEpoch, overrides, resolvedDilemmaEpochs, treeModel.chaosMirror]);
+
+  // Pause timeline & fire cinematic shock when a new Crossroads Dilemma triggers
+  useEffect(() => {
+    if (!activeDilemma) {
+      lastCrisisIdRef.current = null;
+      return;
+    }
+    if (lastCrisisIdRef.current !== activeDilemma.id) {
+      lastCrisisIdRef.current = activeDilemma.id;
+      resumeAfterDilemmaRef.current = isPlayingTimeline;
+      setIsPlayingTimeline(false);
+      soundFx.playCrisisImpact();
+      bumpCrisisShake();
+    }
+  }, [activeDilemma, isPlayingTimeline, bumpCrisisShake]);
+
+  // Record newly discovered civilization archetypes into persistent Heretic Atlas
+  useEffect(() => {
+    if (gameState !== 'playing') return;
+    setDiscoveredAtlas((prev) => {
+      const { next, isNew } = recordDiscovery(prev, {
+        archStyleId: mirrorWorld.archStyleId,
+        civilizationName: narrativePacket.civilizationName,
+        archLabel: mirrorWorld.cultureSummary.archStyleLabel,
+        socialLabel: mirrorWorld.cultureSummary.socialFeatureLabel,
+        wonderKey: narrativePacket.wonderKey,
+        peakDivergence: treeModel.chaosMirror.metrics.earthDivergence,
+        testimonyQuote: narrativePacket.testimony.quote,
+      });
+      if (isNew) {
+        setNewDiscoveryToast(`新收录奇观文明：${narrativePacket.civilizationName}`);
+      }
+      return next;
+    });
+  }, [
+    gameState,
+    mirrorWorld.archStyleId,
+    mirrorWorld.cultureSummary.archStyleLabel,
+    mirrorWorld.cultureSummary.socialFeatureLabel,
+    narrativePacket.civilizationName,
+    narrativePacket.wonderKey,
+    narrativePacket.testimony.quote,
+    treeModel.chaosMirror.metrics.earthDivergence,
+  ]);
+
+  useEffect(() => {
+    if (!newDiscoveryToast) return;
+    const t = window.setTimeout(() => setNewDiscoveryToast(null), 3200);
+    return () => window.clearTimeout(t);
+  }, [newDiscoveryToast]);
+
+  // Sync procedural civilization soundscape profile & dynamic entropy tension
+  const currentSnapshot =
+    simulationRun.epochs.find((e) => e.epoch === selectedEpoch) ?? simulationRun.finalEpoch;
+  const baselineSnapshot =
+    baselineRun.epochs.find((e) => e.epoch === selectedEpoch) ?? baselineRun.finalEpoch;
+
+  useEffect(() => {
+    const maxDebt = Math.max(
+      currentSnapshot.debts.eco,
+      currentSnapshot.debts.ali,
+      currentSnapshot.debts.cog,
+      currentSnapshot.debts.vio,
+    );
+    const tension = Math.min(
+      1,
+      Math.max(maxDebt / 100, treeModel.chaosMirror.metrics.earthDivergence / 100),
+    );
+    soundFx.setTensionLevel(tension);
+  }, [currentSnapshot.debts, treeModel.chaosMirror.metrics.earthDivergence]);
+
   useEffect(() => {
     soundFx.setProfile(mirrorWorld.audioProfile);
     if (gameState === 'playing') {
@@ -253,7 +407,6 @@ export default function App() {
     }
   }, [mirrorWorld.audioProfile, mirrorWorld.archStyleId, gameState]);
 
-  // Compute newly unlocked discoveries specifically in the current epoch so evolution changes are unmistakable!
   const newlyUnlockedInEpoch = useMemo(() => {
     const curr = simulationRun.epochs.find((e) => e.epoch === selectedEpoch);
     if (!curr) return [];
@@ -308,9 +461,9 @@ export default function App() {
     baseTreeModel.culturalEvolution.displayCivilizationName,
   ]);
 
-  // Deliberate, unhurried era-by-era playback with smooth progress bar (13s @ 0.5x, 6.5s @ 1x, 3.25s @ 2x)
+  // Deliberate era-by-era playback with smooth progress bar
   useEffect(() => {
-    if (gameState !== 'playing' || !isPlayingTimeline) {
+    if (gameState !== 'playing' || !isPlayingTimeline || activeDilemma) {
       setEpochProgress(0);
       return;
     }
@@ -344,42 +497,82 @@ export default function App() {
     }, 80);
 
     return () => window.clearInterval(timer);
-  }, [gameState, isPlayingTimeline, selectedEpoch, playbackSpeed, bumpPulse]);
-
-  const currentSnapshot =
-    simulationRun.epochs.find((e) => e.epoch === selectedEpoch) ?? simulationRun.finalEpoch;
-  const baselineSnapshot =
-    baselineRun.epochs.find((e) => e.epoch === selectedEpoch) ?? baselineRun.finalEpoch;
+  }, [gameState, isPlayingTimeline, activeDilemma, selectedEpoch, playbackSpeed, bumpPulse]);
 
   const activePresetName =
     PRESET_EXPERIMENTS.find((p) => p.id === activePresetId)?.name ?? '造物主自由实验';
 
-  const handleStartGame = useCallback(() => {
+  const handleStartBaseline = useCallback(() => {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
+    setActivePresetId('baseline');
+    setPresetExtraGenes([]);
+    setOverrides({ ...PRESET_EXPERIMENTS[0].overrides });
+    setInterventions([]);
+    setResolvedDilemmaEpochs([]);
+    setDecisionAftermath(null);
+    setSelectedEpoch(1);
     setGameState('playing');
+    setIsPlayingTimeline(true);
+    setSplitRatio(0);
     soundFx.setAmbientActive(soundEnabled);
     soundFx.playCivSignature(mirrorWorld.audioProfile);
     bumpPulse();
   }, [bumpPulse, soundEnabled, mirrorWorld.audioProfile]);
+
+  const handleLaunchMystery = useCallback(
+    (presetId: string) => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      const preset = PRESET_EXPERIMENTS.find((p) => p.id === presetId);
+      if (!preset) return;
+      setActivePresetId(preset.id);
+      setPresetExtraGenes(preset.extraGenes ? [...preset.extraGenes] : []);
+      setOverrides({ ...preset.overrides });
+      setInterventions([]);
+      setResolvedDilemmaEpochs([]);
+      setDecisionAftermath(null);
+      setSelectedEpoch(1);
+      setSplitRatio(0);
+      setGameState('playing');
+      setIsPlayingTimeline(true);
+      setFinaleTourActive(false);
+      setSelectedVignette(null);
+      soundFx.setAmbientActive(soundEnabled);
+      soundFx.playMutation();
+      fireMiracle('singularity_beam', 0x67e8f9);
+      bumpPulse();
+    },
+    [bumpPulse, fireMiracle, soundEnabled],
+  );
 
   const handleResetWorld = useCallback(() => {
     setActivePresetId('baseline');
     setPresetExtraGenes([]);
     setOverrides({ ...PRESET_EXPERIMENTS[0].overrides });
     setInterventions([]);
+    setResolvedDilemmaEpochs([]);
+    setDecisionAftermath(null);
     setIsPlayingTimeline(false);
+    setFinaleTourActive(false);
+    setSelectedVignette(null);
     setSelectedEpoch(5);
     setSplitRatio(0);
     soundFx.playReset();
+    fireMiracle('epoch_bloom', 0xd9b166);
     bumpPulse();
-  }, [bumpPulse]);
+  }, [bumpPulse, fireMiracle]);
 
   const handlePluckOrDropGene = useCallback(
     (gene: GeneNode) => {
       setActivePresetId('custom');
       setIsPlayingTimeline(false);
+      setFinaleTourActive(false);
+      setSelectedVignette(null);
+      setDecisionAftermath(null);
+      setResolvedDilemmaEpochs([]);
       const curr = overrides[gene.id] ?? { mode: 'default' };
       const nextOverrides = { ...overrides };
 
@@ -387,18 +580,22 @@ export default function App() {
         if (curr.mode === 'knocked_out') {
           nextOverrides[gene.id] = { mode: 'default' };
           soundFx.playToggle(true);
+          fireMiracle('epoch_bloom', 0xe6b653);
         } else {
           nextOverrides[gene.id] = { mode: 'knocked_out' };
           soundFx.playToggle(false);
+          fireMiracle('knockout_fracture', 0xf97316);
         }
       } else {
         if (curr.mode === 'injected') {
           nextOverrides[gene.id] = { mode: 'knocked_out' };
           soundFx.playToggle(false);
+          fireMiracle('knockout_fracture', 0xd9533f);
         } else {
           const dropEpoch: EpochNumber = selectedEpoch <= 2 ? selectedEpoch : 2;
           nextOverrides[gene.id] = { mode: 'injected', epoch: dropEpoch };
           soundFx.playMutation();
+          fireMiracle('singularity_beam', 0x38bdf8);
         }
       }
 
@@ -409,7 +606,7 @@ export default function App() {
       setOverrides(nextOverrides);
       bumpPulse();
     },
-    [overrides, selectedEpoch, bumpPulse],
+    [overrides, selectedEpoch, bumpPulse, fireMiracle],
   );
 
   const handleLoadPreset = useCallback(
@@ -420,17 +617,154 @@ export default function App() {
       setPresetExtraGenes(preset.extraGenes ? [...preset.extraGenes] : []);
       setOverrides({ ...preset.overrides });
       setInterventions([]);
-      setIsPlayingTimeline(false);
-      setSelectedEpoch(5);
+      setResolvedDilemmaEpochs([]);
+      setDecisionAftermath(null);
+      setSelectedEpoch(1);
+      setIsPlayingTimeline(true);
+      setFinaleTourActive(false);
+      setSelectedVignette(null);
+      soundFx.playMutation();
+      const hasInjection = Object.values(preset.overrides).some((ov) => ov.mode === 'injected');
+      fireMiracle(
+        hasInjection ? 'singularity_beam' : 'knockout_fracture',
+        hasInjection ? 0x38bdf8 : 0xf97316,
+      );
       bumpPulse();
     },
-    [bumpPulse],
+    [bumpPulse, fireMiracle],
   );
+
+  const handleChooseCrossroads = useCallback(
+    (option: CrossroadsOption) => {
+      if (!activeDilemma) return;
+      const targetEpoch = activeDilemma.epoch;
+      const nextInterventions: GodIntervention[] = [
+        ...interventions.filter((iv) => iv.epoch !== targetEpoch),
+        option.intervention,
+      ];
+      const nextOverrides: Record<string, GeneControlState> = option.overridePatch
+        ? { ...overrides, ...option.overridePatch }
+        : overrides;
+
+      // Compute exact synchronous Before -> After simulation & 3D world snapshots
+      const afterRun = runSimulation({
+        genes: allGenes,
+        overrides: nextOverrides,
+        interventions: nextInterventions,
+        maxEpoch: 5,
+        stochastic: stochasticEnabled,
+        seed: worldlineSeed,
+      });
+      const afterProfile = resolveArchProfile({
+        run: afterRun,
+        overrides: nextOverrides,
+        epoch: targetEpoch,
+        isEarthZero: false,
+      });
+      const afterTopo = resolveTerrainTopology(afterProfile.id, false);
+      const afterPhenom = resolvePhenomenonProfile({
+        run: afterRun,
+        overrides: nextOverrides,
+        epoch: targetEpoch,
+        archStyleId: afterProfile.id,
+        isEarthZero: false,
+      });
+
+      const aftermath = buildDecisionAftermath({
+        epoch: targetEpoch,
+        option,
+        beforeRun: simulationRun,
+        afterRun,
+        beforeTopologyLabel: mirrorWorld.topology.label,
+        afterTopologyLabel: afterTopo.label,
+        beforeArchLabel: mirrorWorld.cultureSummary.archStyleLabel,
+        afterArchLabel: afterProfile.styleLabel,
+        phenomenonLabel: afterPhenom.activeLabel,
+      });
+
+      setInterventions(nextInterventions);
+      if (option.overridePatch) {
+        setOverrides(nextOverrides);
+      }
+      setResolvedDilemmaEpochs((prev) =>
+        prev.includes(targetEpoch) ? prev : [...prev, targetEpoch],
+      );
+      setDecisionAftermath(aftermath);
+      setSelectedVignette(null);
+      // Pause right on this epoch so the player watches the 3D island reshape immediately!
+      setIsPlayingTimeline(false);
+
+      const ez = option.intervention.enzymeId;
+      if (ez === 'symbiotic_accord') {
+        soundFx.playToggle(true);
+        fireMiracle('epoch_bloom', 0x34d399);
+      } else if (ez === 'enlightenment_breaker') {
+        soundFx.playMutation();
+        fireMiracle('epoch_bloom', 0xf6c95b);
+      } else if (ez === 'purification_purge') {
+        soundFx.playEnzymeFlip();
+        fireMiracle('singularity_beam', 0xf4c44e);
+      } else {
+        soundFx.playEnzymeFlip();
+        fireMiracle('knockout_fracture', 0xef4444);
+        bumpCrisisShake();
+      }
+      bumpPulse();
+    },
+    [
+      activeDilemma,
+      interventions,
+      overrides,
+      allGenes,
+      stochasticEnabled,
+      worldlineSeed,
+      simulationRun,
+      mirrorWorld.topology.label,
+      mirrorWorld.cultureSummary.archStyleLabel,
+      fireMiracle,
+      bumpCrisisShake,
+      bumpPulse,
+    ],
+  );
+
+  const handleUndoDecisionAftermath = useCallback(() => {
+    if (!decisionAftermath) return;
+    const ep = decisionAftermath.epoch;
+    setInterventions((prev) => prev.filter((iv) => iv.epoch !== ep));
+    setResolvedDilemmaEpochs((prev) => prev.filter((e) => e !== ep));
+    setDecisionAftermath(null);
+    soundFx.playReset();
+    bumpPulse();
+  }, [decisionAftermath, bumpPulse]);
+
+  const handleAdvanceFromAftermath = useCallback(() => {
+    if (!decisionAftermath) return;
+    const ep = decisionAftermath.epoch;
+    setDecisionAftermath(null);
+    if (ep < 5) {
+      const nextEp = (ep + 1) as EpochNumber;
+      setSelectedEpoch(nextEp);
+      soundFx.playEpochAdvance(nextEp);
+      bumpPulse();
+      if (resumeAfterDilemmaRef.current) {
+        setIsPlayingTimeline(true);
+      }
+    }
+  }, [decisionAftermath, bumpPulse]);
+
+  const handleDismissCrossroads = useCallback(() => {
+    if (!activeDilemma) return;
+    setResolvedDilemmaEpochs((prev) => [...prev, activeDilemma.epoch]);
+    if (resumeAfterDilemmaRef.current) {
+      setIsPlayingTimeline(true);
+    }
+  }, [activeDilemma]);
 
   const handleRandomPrank = useCallback(() => {
     setActivePresetId('custom');
     setPresetExtraGenes([]);
     setIsPlayingTimeline(false);
+    setResolvedDilemmaEpochs([]);
     const basePool = BASE_GENES.filter((g) => g.category === 'base');
     const mutationPool = BASE_GENES.filter((g) => g.category === 'mutation');
     const roll = Math.random();
@@ -464,8 +798,9 @@ export default function App() {
       soundFx.playEnzymeFlip();
     }
     setSelectedEpoch(5);
+    bumpCrisisShake();
     bumpPulse();
-  }, [selectedEpoch, bumpPulse]);
+  }, [selectedEpoch, bumpCrisisShake, bumpPulse]);
 
   const handleTogglePlayTimeline = useCallback(() => {
     if (isPlayingTimeline) {
@@ -473,6 +808,7 @@ export default function App() {
     } else {
       if (selectedEpoch >= 5) {
         setSelectedEpoch(1);
+        setResolvedDilemmaEpochs([]);
         bumpPulse();
       }
       setIsPlayingTimeline(true);
@@ -531,6 +867,7 @@ export default function App() {
         [gene.id]: { mode: 'injected', epoch: injectEpoch },
       }));
       setActivePresetId('custom');
+      setResolvedDilemmaEpochs([]);
       setSelectedEpoch(5);
       soundFx.playMutation();
       bumpPulse();
@@ -539,9 +876,84 @@ export default function App() {
   );
 
   const handleSelectCameraPreset = useCallback((preset: CameraPresetId) => {
+    setFinaleTourActive(false);
     setCameraPreset(preset);
     setCameraPresetTrigger((n) => n + 1);
   }, []);
+
+  const handleToggleSplitHalf = useCallback(() => {
+    setSplitRatio((curr) => (curr >= 0.42 && curr <= 0.58 ? 0 : 0.5));
+  }, []);
+
+  const handleOpenAtlas = useCallback((tab: 'chronicle' | 'atlas') => {
+    setAtlasInitialTab(tab);
+    setAtlasOpen(true);
+  }, []);
+
+  const handleSelect3DTarget = useCallback(
+    (target: ClickedSceneTarget | null) => {
+      if (!target) {
+        setSelectedVignette(null);
+        return;
+      }
+      const knockedOutNames = allGenes
+        .filter((g) => g.category === 'base' && overrides[g.id]?.mode === 'knocked_out')
+        .map((g) => g.shortName);
+      const injectedNames = allGenes
+        .filter((g) => overrides[g.id]?.mode === 'injected')
+        .map((g) => g.shortName);
+      const maxDebt = Math.max(
+        currentSnapshot.debts.eco,
+        currentSnapshot.debts.ali,
+        currentSnapshot.debts.cog,
+        currentSnapshot.debts.vio,
+      );
+      const v = buildCitizenVignette({
+        target,
+        archStyleId: mirrorWorld.archStyleId,
+        topologyId: mirrorWorld.topology.id,
+        epoch: selectedEpoch,
+        civilizationName: treeModel.culturalEvolution.displayCivilizationName,
+        hormones: currentSnapshot.hormones,
+        maxDebt,
+        knockedOutNames,
+        injectedNames,
+      });
+      setSelectedVignette(v);
+      soundFx.playToggle(true);
+    },
+    [
+      allGenes,
+      overrides,
+      currentSnapshot.debts,
+      currentSnapshot.hormones,
+      mirrorWorld.archStyleId,
+      mirrorWorld.topology.id,
+      selectedEpoch,
+      treeModel.culturalEvolution.displayCivilizationName,
+    ],
+  );
+
+  const handleFocusVignettePos = useCallback((pos: { x: number; y: number; z: number }) => {
+    setFinaleTourActive(false);
+    focusSeqRef.current += 1;
+    setFocusPoint({ x: pos.x, y: pos.y, z: pos.z, seq: focusSeqRef.current });
+  }, []);
+
+  const handleToggleFinaleTour = useCallback(() => {
+    setFinaleTourActive((prev) => {
+      const next = !prev;
+      if (next) {
+        setIsPlayingTimeline(false);
+        setGeneDrawerOpen(false);
+        setSelectedVignette(null);
+        setTourStage(0);
+        setSplitRatio(0);
+        soundFx.playCivSignature(mirrorWorld.audioProfile);
+      }
+      return next;
+    });
+  }, [mirrorWorld.audioProfile]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -553,20 +965,25 @@ export default function App() {
           target.tagName === 'SELECT');
 
       if (e.key === 'Escape') {
-        if (customModalOpen) setCustomModalOpen(false);
+        if (activeDilemma) handleDismissCrossroads();
+        else if (finaleTourActive) setFinaleTourActive(false);
+        else if (selectedVignette) setSelectedVignette(null);
+        else if (atlasOpen) setAtlasOpen(false);
+        else if (customModalOpen) setCustomModalOpen(false);
         else if (codexOpen) setCodexOpen(false);
+        else if (geneDrawerOpen) setGeneDrawerOpen(false);
         return;
       }
 
       if (gameState === 'title') {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          handleStartGame();
+          handleStartBaseline();
         }
         return;
       }
 
-      if (isTyping || codexOpen || customModalOpen) return;
+      if (isTyping || codexOpen || customModalOpen || atlasOpen || activeDilemma) return;
 
       if (e.key === ' ') {
         e.preventDefault();
@@ -575,8 +992,10 @@ export default function App() {
         handleStepEpoch(1);
       } else if (e.key === 'ArrowLeft') {
         handleStepEpoch(-1);
+      } else if (e.key === 'g' || e.key === 'G') {
+        setGeneDrawerOpen((v) => !v);
       } else if (e.key === 'h' || e.key === 'H') {
-        setDockCollapsed((v) => !v);
+        setTheatreCollapsed((v) => !v);
       } else if (e.key === 'm' || e.key === 'M') {
         setSoundEnabled((v) => !v);
       } else if (e.key === 'r' || e.key === 'R') {
@@ -591,7 +1010,13 @@ export default function App() {
     gameState,
     codexOpen,
     customModalOpen,
-    handleStartGame,
+    atlasOpen,
+    activeDilemma,
+    finaleTourActive,
+    selectedVignette,
+    geneDrawerOpen,
+    handleDismissCrossroads,
+    handleStartBaseline,
     handleResetWorld,
     handleTogglePlayTimeline,
     handleSelectEpoch,
@@ -602,126 +1027,16 @@ export default function App() {
   const currentChaosEpoch = chaos.epochs[selectedEpoch - 1] ?? chaos.epochs[chaos.epochs.length - 1];
   const splitActive = splitRatio > 0.01 && splitRatio < 0.99;
   const culture = mirrorWorld.cultureSummary;
+  const discoveredCount = Object.keys(discoveredAtlas).length;
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden select-none bg-[#EAE6DC] text-[#1C1B18] flex flex-col">
-      {/* TOP MUSEUM GALLERY HEADER */}
-      <header className="shrink-0 h-11 px-4 xl:px-5 bg-[#F4F1E8] border-b border-[#1C1B18]/14 flex items-center justify-between gap-4 z-30">
-        <span
-          className="text-base font-semibold tracking-[0.2em] text-[#1C1B18] whitespace-nowrap shrink-0"
-          style={{ fontFamily: 'var(--font-display)' }}
-        >
-          造物图谱
-        </span>
-
-        <nav
-          aria-label="文明实验推演预设"
-          className="flex items-center gap-3 xl:gap-4 overflow-x-auto h-full"
-        >
-          {PRESET_EXPERIMENTS.map((preset) => {
-            const isActive = activePresetId === preset.id;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                data-testid={`preset-btn-${preset.id}`}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  handleLoadPreset(preset.id);
-                }}
-                className={`relative h-full flex items-center text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  isActive
-                    ? 'text-[#1C1B18] font-semibold'
-                    : 'text-[#6A655B] hover:text-[#1C1B18]'
-                }`}
-              >
-                <span>{SHORT_PRESET_LABELS[preset.id] ?? preset.name}</span>
-                {isActive && (
-                  <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#A87228]" />
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="flex items-center gap-3 text-xs text-[#4C483F] shrink-0">
-          <button
-            type="button"
-            data-testid="random-prank-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              handleRandomPrank();
-            }}
-            className="hover:text-[#A87228] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-            title="随机敲除或注入物质基因，重塑 3D 孤岛文明"
-          >
-            <Dices className="w-3.5 h-3.5" />
-            <span>随机拨弄</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="open-custom-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setCustomModalOpen(true);
-            }}
-            className="hover:text-[#1C1B18] hidden lg:flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-            title="自定义合成新的异质物质基因"
-          >
-            <Hammer className="w-3.5 h-3.5" />
-            <span>造物工坊</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="open-codex-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setCodexOpen(true);
-            }}
-            className="px-2.5 py-1 bg-[#1C1B18] hover:bg-[#312E28] text-[#FAF8F2] transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-[#E3B256]" />
-            <span>神明账本</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="mute-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setSoundEnabled((v) => !v);
-            }}
-            aria-label={soundEnabled ? '关闭文明声景' : '开启文明声景'}
-            title={`文明声景：${culture.audioProfileLabel}（${culture.audioInstrumentTag}） [M]`}
-            className="hover:text-[#1C1B18] p-1 transition-colors cursor-pointer"
-          >
-            {soundEnabled ? (
-              <Volume2 className="w-3.5 h-3.5" />
-            ) : (
-              <VolumeX className="w-3.5 h-3.5 text-[#9C9689]" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            data-testid="reset-world-btn"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              handleResetWorld();
-            }}
-            aria-label="复原基准线"
-            title="复原基准线 [R]"
-            className="hover:text-[#1C1B18] p-1 transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </header>
-
-      {/* FULL-VIEWPORT PURE THREE.JS 3D GOD-VIEW VOXEL DIORAMA STAGE */}
-      <main className="relative flex-1 min-h-0 w-full overflow-hidden">
+    <div className="relative w-screen h-screen overflow-hidden select-none bg-[#0B0F18] text-[#F4EFE3]">
+      {/* FULL-VIEWPORT 100vw x 100vh THREE.JS 3D GOD-VIEW VOXEL DIORAMA STAGE */}
+      <main
+        data-arch-style={mirrorWorld.archStyleId}
+        data-topology={mirrorWorld.topology.id}
+        className="relative w-full h-full overflow-hidden"
+      >
         <VoxelDioramaCanvas
           earth0World={earth0World}
           mirrorWorld={mirrorWorld}
@@ -729,11 +1044,21 @@ export default function App() {
           cameraPreset={cameraPreset}
           cameraPresetTrigger={cameraPresetTrigger}
           pulseKey={pulseKey}
+          isTitleTour={gameState === 'title'}
+          crisisShakeKey={crisisShakeKey}
+          miracleCue={miracleCue}
+          focusPoint={focusPoint}
+          hasSelection={Boolean(selectedVignette)}
+          finaleTourActive={finaleTourActive}
           onHoverInfo={setHoverInfo}
+          onSelectTarget={handleSelect3DTarget}
           onProjectedPins={setProjectedPins}
+          onTourStageChange={setTourStage}
+          onTourSplitUpdate={setSplitRatio}
+          onTourEnd={() => setFinaleTourActive(false)}
         />
 
-        {/* 3D-PROJECTED MUSEUM SPECIMEN CALLOUT PINS FOR CAPITAL & CHAOS MUTANT MEGA-STRUCTURE */}
+        {/* 3D-PROJECTED WORLD CALLOUT PINS FOR CAPITAL & CHAOS MUTANT MEGA-STRUCTURE */}
         {gameState === 'playing' &&
           projectedPins.map((pin) => (
             <div
@@ -743,10 +1068,10 @@ export default function App() {
               className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full flex flex-col items-center"
             >
               <div
-                className={`px-2 py-0.5 border text-[10px] leading-tight whitespace-nowrap shadow-sm ${
+                className={`px-2 py-0.5 border text-[10px] leading-tight whitespace-nowrap ${
                   pin.isChaosMutant
-                    ? 'bg-[#211C17]/92 border-[#E3B256] text-[#FAF8F2]'
-                    : 'bg-[#FAF8F2]/92 border-[#1C1B18]/25 text-[#1C1B18]'
+                    ? 'bg-[#2A1416]/94 border-[#F59E0B] text-[#FEF3C7]'
+                    : 'bg-[#0B101C]/92 border-[#D9B166]/55 text-[#FAF6EC]'
                 }`}
               >
                 <span className="font-semibold flex items-center gap-1">
@@ -755,192 +1080,303 @@ export default function App() {
                 </span>
               </div>
               <div
-                className={`w-[1px] h-4 ${pin.isChaosMutant ? 'bg-[#E3B256]' : 'bg-[#1C1B18]/40'}`}
+                className={`w-[1px] h-4 ${pin.isChaosMutant ? 'bg-[#F59E0B]' : 'bg-[#D9B166]/65'}`}
               />
             </div>
           ))}
 
-        {/* FLOATING TOP-LEFT MUSEUM SPECIMEN PLACARD — Architecture, Society, Era Diff & Chaos Mutant */}
+        {/* FLOATING TOP-LEFT: WORLD IDENTITY + COLLAPSIBLE STORY THEATRE CARD */}
         {gameState === 'playing' && (
-          <div className="pointer-events-none absolute top-4 left-5 z-10 max-w-[400px]">
-            <div className="text-[10px] font-mono tracking-[0.22em] text-[#7D6C52] museum-text-halo uppercase">
-              {splitRatio >= 0.99
-                ? '0 号现实地球 · 基准对照切片'
-                : activeLlmEnrichment
-                  ? '镜像世界 · QWEN 实时演化推演'
-                  : `E${selectedEpoch} · 镜像文明 3D 沙盘`}
-            </div>
-            <h1
-              data-testid="civ-title"
-              className="mt-0.5 text-2xl xl:text-[26px] font-semibold tracking-[0.06em] text-[#1C1B18] leading-tight museum-text-halo"
-              style={{ fontFamily: 'var(--font-display)' }}
-            >
-              {splitRatio >= 0.99
-                ? '0 号现实地球（完整史线）'
-                : treeModel.culturalEvolution.displayCivilizationName}
-            </h1>
-
-            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono text-[#4C483F] museum-text-halo">
-              <span>
-                偏离地球{' '}
-                <strong className="text-[#A87228] font-semibold">
-                  {Math.round(chaos.metrics.earthDivergence)}%
-                </strong>
-              </span>
-              <span className="opacity-35">·</span>
-              <span>{chaos.antiEntropyTrack.name}</span>
-              <span className="opacity-35">·</span>
-              <span
-                className={
-                  currentChaosEpoch?.regime === 'chaotic_cascade'
-                    ? 'text-[#9E3426] font-semibold'
-                    : ''
-                }
+          <div className="pointer-events-none absolute top-4 left-4 z-10 flex flex-col gap-3 max-w-[360px]">
+            <div>
+              <div className="text-[10px] font-mono tracking-[0.22em] text-[#D9B166] cinema-text-halo uppercase">
+                {splitRatio >= 0.99
+                  ? '0 号现实地球 · 基准对照切片'
+                  : activeLlmEnrichment
+                    ? '镜像世界 · QWEN 实时演化推演'
+                    : `E${selectedEpoch} · ${culture.archStyleLabel}`}
+              </div>
+              <h1
+                data-testid="civ-title"
+                className="mt-0.5 text-2xl xl:text-[26px] font-semibold tracking-[0.06em] text-[#FAF6EC] leading-tight cinema-text-halo"
+                style={{ fontFamily: 'var(--font-display)' }}
               >
-                {currentChaosEpoch?.regimeLabel ?? '层流稳态'}
-              </span>
-            </div>
+                {splitRatio >= 0.99
+                  ? '0 号现实地球（完整史线）'
+                  : treeModel.culturalEvolution.displayCivilizationName}
+              </h1>
 
-            {/* Cultural & Social Visual Key */}
-            <div className="mt-2 space-y-0.5 text-[11px] text-[#35322C] museum-text-halo">
-              <div>
-                <span className="text-[#7D6C52]">建筑风格：</span>
-                <strong className="font-medium text-[#1C1B18]">{culture.archStyleLabel}</strong>
-              </div>
-              <div>
-                <span className="text-[#7D6C52]">社会形态：</span>
-                <strong className="font-medium text-[#1C1B18]">{culture.socialFeatureLabel}</strong>
-              </div>
-              <div data-testid="audio-profile-readout">
-                <span className="text-[#7D6C52]">文明声景：</span>
-                <span className="text-[#4C483F]">
-                  {culture.audioProfileLabel} · {culture.audioInstrumentTag}
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono text-[#CBD5E1] cinema-text-halo">
+                <span>
+                  偏离{' '}
+                  <strong className="text-[#FDE68A] font-semibold">
+                    {Math.round(chaos.metrics.earthDivergence)}%
+                  </strong>
+                </span>
+                <span className="opacity-40">·</span>
+                <span data-testid="topology-tag" className="text-[#E2D5B8]">
+                  {splitRatio >= 0.99 ? earth0World.topology.shortTag : mirrorWorld.topology.shortTag}
+                </span>
+                <span className="opacity-40">·</span>
+                <span>{culture.socialFeatureLabel}</span>
+                <span className="opacity-40">·</span>
+                <span
+                  className={
+                    currentChaosEpoch?.regime === 'chaotic_cascade'
+                      ? 'text-[#FCA5A5] font-semibold'
+                      : 'text-[#7DD3FC]'
+                  }
+                >
+                  {currentChaosEpoch?.regimeLabel ?? '层流稳态'}
                 </span>
               </div>
-              {newlyUnlockedInEpoch.length > 0 && (
-                <div className="text-[#1F6B5F]">
-                  <span className="text-[#7D6C52]">本纪元新增：</span>
-                  <span className="font-medium">
-                    {newlyUnlockedInEpoch.slice(0, 6).join('、')}
-                    {newlyUnlockedInEpoch.length > 6 ? ` 等 ${newlyUnlockedInEpoch.length} 项` : ''}
+
+              <div
+                data-testid="audio-profile-readout"
+                className="mt-0.5 text-[11px] text-[#B8C0CF] cinema-text-halo"
+              >
+                声景：{culture.audioProfileLabel} · {culture.audioInstrumentTag}
+                {mirrorWorld.phenomena.activeLabel && splitRatio < 0.99 && (
+                  <span data-testid="phenomenon-tag" className="ml-2 text-[#FCD34D]">
+                    · {mirrorWorld.phenomena.activeLabel}
                   </span>
-                </div>
-              )}
+                )}
+                {newlyUnlockedInEpoch.length > 0 && (
+                  <span className="ml-2 text-[#5EEAD4]">
+                    +{newlyUnlockedInEpoch.slice(0, 3).join('、')}
+                    {newlyUnlockedInEpoch.length > 3 ? ` 等${newlyUnlockedInEpoch.length}项` : ''}
+                  </span>
+                )}
+              </div>
+
               {culture.chaosHeadline && (
                 <div
                   data-testid="chaos-placard-callout"
-                  className="pt-1 text-[#9E3426] font-medium"
+                  className="mt-1 text-[11px] text-[#FDBA74] font-medium cinema-text-halo"
                 >
-                  ⚡ 突变体：{culture.chaosHeadline}
+                  ⚡ 突变巨构：{culture.chaosHeadline}
+                </div>
+              )}
+
+              {hoverInfo && !finaleTourActive && (
+                <div
+                  data-testid="hover-specimen-readout"
+                  className="mt-2 pl-2.5 border-l-2 border-[#D9B166] text-xs cinema-text-halo"
+                >
+                  <div className="font-semibold text-[#FAF6EC]">
+                    {hoverInfo.title}
+                    <span className="ml-2 font-mono text-[10px] font-normal text-[#D9B166]">
+                      {hoverInfo.worldSide === 'earth0' ? '[0号地球]' : '[镜像世界]'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[#CBD5E1]">{hoverInfo.subtitle}</div>
                 </div>
               )}
             </div>
 
-            {hoverInfo && (
-              <div
-                data-testid="hover-specimen-readout"
-                className="mt-2 pl-2.5 border-l-2 border-[#A87228] text-xs museum-text-halo"
+            {!finaleTourActive && (
+              <StoryTheatreCard
+                packet={narrativePacket}
+                splitRatio={splitRatio}
+                collapsed={theatreCollapsed}
+                onToggleCollapsed={() => setTheatreCollapsed((v) => !v)}
+                onToggleSplitHalf={handleToggleSplitHalf}
+                onOpenAtlas={() => handleOpenAtlas('chronicle')}
+              />
+            )}
+          </div>
+        )}
+
+        {/* FLOATING TOP-RIGHT: WORLD-MATCHED UTILITY CLUSTER + STRATA LEDGER */}
+        {gameState === 'playing' && (
+          <div className="pointer-events-none absolute top-4 right-4 z-10 flex flex-col items-end gap-2.5">
+            <div className="pointer-events-auto cinema-panel px-2 py-1.5 flex items-center gap-1.5 text-xs">
+              <button
+                type="button"
+                data-testid="open-atlas-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  handleOpenAtlas('atlas');
+                }}
+                className="px-2.5 py-1 bg-[#D9B166]/18 hover:bg-[#D9B166]/30 border border-[#D9B166]/45 text-[#FDE68A] transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                title="查看奇观图录与 24 种异端文明收集进度"
               >
-                <div className="font-semibold text-[#1C1B18]">
-                  {hoverInfo.title}
-                  <span className="ml-2 font-mono text-[10px] font-normal text-[#7D6C52]">
-                    {hoverInfo.worldSide === 'earth0' ? '[0号地球]' : '[镜像世界]'}
-                  </span>
-                </div>
-                <div className="text-[11px] text-[#4C483F]">{hoverInfo.subtitle}</div>
+                <BookMarked className="w-3.5 h-3.5 text-[#D9B166]" />
+                <span>异端图鉴</span>
+                <span className="font-mono text-[10px] text-[#FAF6EC]">
+                  {discoveredCount}/{ATLAS_CATALOG_SLOTS.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="random-prank-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  handleRandomPrank();
+                }}
+                className="px-2 py-1 text-[#CBD5E1] hover:text-[#FDE68A] flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                title="随机敲除或注入物质基因，重塑 3D 孤岛文明"
+              >
+                <Dices className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">随机拨弄</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="open-custom-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setCustomModalOpen(true);
+                }}
+                className="px-2 py-1 text-[#CBD5E1] hover:text-[#FAF6EC] hidden lg:flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                title="自定义合成新的异质物质基因"
+              >
+                <Hammer className="w-3.5 h-3.5" />
+                <span>造物工坊</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="open-codex-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setCodexOpen(true);
+                }}
+                className="px-2 py-1 text-[#CBD5E1] hover:text-[#FAF6EC] flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                title="查看神经递质与熵债专业账本"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[#D9B166]" />
+                <span className="hidden md:inline">账本</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="mute-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setSoundEnabled((v) => !v);
+                }}
+                aria-label={soundEnabled ? '关闭文明声景' : '开启文明声景'}
+                title={`文明声景：${culture.audioProfileLabel} [M]`}
+                className="p-1 text-[#CBD5E1] hover:text-[#FAF6EC] transition-colors cursor-pointer"
+              >
+                {soundEnabled ? (
+                  <Volume2 className="w-3.5 h-3.5 text-[#D9B166]" />
+                ) : (
+                  <VolumeX className="w-3.5 h-3.5 text-[#64748B]" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                data-testid="reset-world-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  handleResetWorld();
+                }}
+                aria-label="复原基准线"
+                title="复原基准线 [R]"
+                className="p-1 text-[#CBD5E1] hover:text-[#FAF6EC] transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Compact Geological Strata & Fleet Readout */}
+            <div className="text-right max-w-[260px] cinema-text-halo">
+              <div className="flex items-center justify-end gap-2 text-[11px] font-mono">
+                <span className={mirrorWorld.strata.clayActive ? 'text-[#F5B08B]' : 'text-[#64748B] line-through'}>
+                  红陶
+                </span>
+                <span className={mirrorWorld.strata.copperActive ? 'text-[#EAB36F]' : 'text-[#64748B] line-through'}>
+                  铜脉
+                </span>
+                <span className={mirrorWorld.strata.ironActive ? 'text-[#CBD5E1]' : 'text-[#64748B] line-through'}>
+                  铁脉
+                </span>
+                <span className={mirrorWorld.strata.coalActive ? 'text-[#94A3B8]' : 'text-[#64748B] line-through'}>
+                  煤油
+                </span>
+              </div>
+              <div className="mt-0.5 text-[11px] text-[#CBD5E1]">
+                帆船{' '}
+                <span className="font-mono font-semibold text-[#FAF6EC]">
+                  {mirrorWorld.summaryBadges.oceanShipsCount}
+                </span>
+                {mirrorWorld.summaryBadges.hasCanalNetwork && ' · 内陆运河'}
+                {mirrorWorld.summaryBadges.hasOrthogonalRails && ' · 90°刚性钢轨'}
+                <span className="ml-2 text-[#5EEAD4] font-mono">
+                  发明 {mirrorWorld.summaryBadges.activeInventionsCount}
+                </span>
+              </div>
+            </div>
+
+            {newDiscoveryToast && (
+              <div
+                data-testid="discovery-toast"
+                className="cinema-panel px-3 py-1.5 border-l-2 border-l-[#D9B166] text-xs text-[#FDE68A] flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#D9B166]" />
+                <span>{newDiscoveryToast}</span>
               </div>
             )}
           </div>
         )}
 
-        {/* FLOATING TOP-RIGHT GEOLOGICAL STRATA & MARITIME LEDGER */}
-        {gameState === 'playing' && (
-          <div className="pointer-events-none absolute top-4 right-5 z-10 text-right max-w-[270px] museum-text-halo">
-            <div className="text-[10px] font-mono tracking-[0.2em] text-[#7D6C52]">
-              剖面矿层与世界状态
-            </div>
-            <div className="mt-1 flex items-center justify-end gap-2.5 text-[11px] font-mono">
-              <span
-                className={
-                  mirrorWorld.strata.clayActive
-                    ? 'text-[#9C5236] font-medium'
-                    : 'text-[#8E897E] line-through'
-                }
-              >
-                红陶层
-              </span>
-              <span
-                className={
-                  mirrorWorld.strata.copperActive
-                    ? 'text-[#A66838] font-medium'
-                    : 'text-[#8E897E] line-through'
-                }
-              >
-                铜脉
-              </span>
-              <span
-                className={
-                  mirrorWorld.strata.ironActive
-                    ? 'text-[#4B5560] font-medium'
-                    : 'text-[#8E897E] line-through'
-                }
-              >
-                铁脉
-              </span>
-              <span
-                className={
-                  mirrorWorld.strata.coalActive
-                    ? 'text-[#2D2C2A] font-medium'
-                    : 'text-[#8E897E] line-through'
-                }
-              >
-                煤油层
-              </span>
-            </div>
-
-            <div className="mt-1 text-[11px] text-[#4C483F] space-y-0.5">
-              <div>
-                远洋帆船{' '}
-                <span className="font-mono font-semibold text-[#1C1B18]">
-                  {mirrorWorld.summaryBadges.oceanShipsCount}
-                </span>
-                {mirrorWorld.summaryBadges.hasCanalNetwork && ' · 内陆大运河'}
-                {mirrorWorld.summaryBadges.hasOrthogonalRails && ' · 90°刚性钢轨'}
-              </div>
-              <div>
-                已激活发明{' '}
-                <span className="font-mono font-semibold text-[#1F6B5F]">
-                  {mirrorWorld.summaryBadges.activeInventionsCount}
-                </span>
-                {mirrorWorld.summaryBadges.knockedOutCount > 0 && (
-                  <span className="ml-2 text-[#9E3426] font-mono">
-                    敲除 {mirrorWorld.summaryBadges.knockedOutCount}
-                  </span>
-                )}
-              </div>
-              <div className="text-[10px] text-[#6A655B]">{chaos.mirrorEpitaph.shortComparison}</div>
-            </div>
-          </div>
-        )}
-
         {/* REAL-TIME MIRROR SPLIT CURTAIN SIDE LABELS */}
         {gameState === 'playing' && splitActive && (
-          <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-10 flex items-center gap-4 text-xs font-medium tracking-[0.12em] museum-text-halo">
-            <span className="text-[#1F6B5F]">◀ 0 号现实地球 ({Math.round(splitRatio * 100)}%)</span>
-            <span className="text-[#A87228]">|</span>
-            <span className="text-[#9E3426]">
+          <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 px-3 py-1 bg-[#0B0F18]/85 border border-[#D9B166]/35 text-xs font-medium tracking-[0.1em]">
+            <span className="text-[#5EEAD4]">◀ 0 号现实地球 ({Math.round(splitRatio * 100)}%)</span>
+            <span className="text-[#D9B166]">|</span>
+            <span className="text-[#FCA5A5]">
               镜像世界 ({Math.round((1 - splitRatio) * 100)}%) ▶
             </span>
           </div>
         )}
 
-        {/* UNIFIED COLLAPSIBLE BOTTOM MUSEUM GOD DOCK */}
+        {/* 3D CLICK-TO-INSPECT FLOATING CITIZEN VIGNETTE CARD */}
+        {gameState === 'playing' && !finaleTourActive && !decisionAftermath && (
+          <CitizenVignetteCard
+            vignette={selectedVignette}
+            onFocus={handleFocusVignettePos}
+            onClose={() => setSelectedVignette(null)}
+          />
+        )}
+
+        {/* CROSSROADS DECISION BEFORE -> AFTER CONSEQUENCE CARD */}
+        {gameState === 'playing' && !finaleTourActive && (
+          <DecisionAftermathCard
+            aftermath={decisionAftermath}
+            onAdvanceEpoch={handleAdvanceFromAftermath}
+            onUndoChoice={handleUndoDecisionAftermath}
+            onDismiss={() => setDecisionAftermath(null)}
+          />
+        )}
+
+        {/* 4-STAGE CHOREOGRAPHED CINEMATIC FINALE TOUR SUBTITLE BAR */}
+        {gameState === 'playing' && (
+          <FinaleTourOverlay
+            active={finaleTourActive}
+            stage={tourStage}
+            civilizationName={treeModel.culturalEvolution.displayCivilizationName}
+            topologyLabel={mirrorWorld.topology.label}
+            phenomenonLabel={mirrorWorld.phenomena.activeLabel}
+            epoch={selectedEpoch}
+            earthDivergence={chaos.metrics.earthDivergence}
+            chaosHeadline={culture.chaosHeadline}
+            onExit={() => setFinaleTourActive(false)}
+          />
+        )}
+
+        {/* SLEEK BOTTOM CINEMA BAR + ON-DEMAND 34-GENE DRAWER */}
         {gameState === 'playing' && (
           <GodControlDock
             allGenes={allGenes}
             overrides={overrides}
             simulationRun={simulationRun}
             selectedEpoch={selectedEpoch}
+            activePresetId={activePresetId}
             isPlayingTimeline={isPlayingTimeline}
             playbackSpeed={playbackSpeed}
             epochProgress={epochProgress}
@@ -948,14 +1384,17 @@ export default function App() {
             worldlineSeed={worldlineSeed}
             splitRatio={splitRatio}
             cameraPreset={cameraPreset}
-            collapsed={dockCollapsed}
-            onToggleCollapsed={() => setDockCollapsed((v) => !v)}
+            geneDrawerOpen={geneDrawerOpen}
+            finaleTourActive={finaleTourActive}
+            onToggleGeneDrawer={() => setGeneDrawerOpen((v) => !v)}
+            onToggleFinaleTour={handleToggleFinaleTour}
             onSelectEpoch={handleSelectEpoch}
             onStepEpoch={handleStepEpoch}
             onTogglePlayTimeline={handleTogglePlayTimeline}
             onChangePlaybackSpeed={setPlaybackSpeed}
             onChangeSplitRatio={setSplitRatio}
             onPluckOrDropGene={handlePluckOrDropGene}
+            onLoadPreset={handleLoadPreset}
             onToggleStochastic={handleToggleStochastic}
             onRerollWorldline={handleRerollWorldline}
             onSelectCameraPreset={handleSelectCameraPreset}
@@ -963,36 +1402,35 @@ export default function App() {
         )}
       </main>
 
-      {/* TITLE OVERLAY */}
+      {/* IMMERSIVE LIVE-CAMERA TITLE OVERLAY WITH 3 MYSTERY HOOKS */}
       {gameState === 'title' && (
-        <div
-          data-testid="title-screen"
-          className="fixed inset-0 z-30 bg-[#EAE6DC]/62 flex flex-col items-center justify-center px-6 text-center"
-        >
-          <div className="max-w-lg border border-[#1C1B18]/22 bg-[#FAF8F2]/96 px-10 py-9 shadow-[0_24px_64px_rgba(28,27,24,0.16)]">
-            <div className="text-[11px] font-mono tracking-[0.26em] text-[#A87228] mb-3">
-              CIV-BIO 3D 镜像文明微缩沙盘
-            </div>
-            <h1
-              className="text-3xl sm:text-4xl font-semibold tracking-[0.18em] text-[#1C1B18]"
-              style={{ fontFamily: 'var(--font-display)' }}
-            >
-              造物图谱
-            </h1>
-            <p className="mt-4 text-sm text-[#4C483F] leading-relaxed">
-              俯瞰一座浮空地质切片孤岛，从一万年前的陶器、农耕与青铜，一路跨越至量子计算与核聚变。拔断任意一项人类发现，直击矿脉剖面被掏空、社会城墙与建筑风格重构、混沌突变巨构降临，并拖动黄铜镜像光幕与 0 号现实地球实时对照。
-            </p>
-            <button
-              type="button"
-              data-start="true"
-              onClick={handleStartGame}
-              className="mt-7 px-8 py-2.5 bg-[#1C1B18] hover:bg-[#312E28] text-[#FAF8F2] font-medium text-xs sm:text-sm tracking-[0.2em] transition-colors cursor-pointer"
-            >
-              进入上帝视角沙盘
-            </button>
-          </div>
-        </div>
+        <TitleHookOverlay
+          discoveredCount={discoveredCount}
+          totalCatalogCount={ATLAS_CATALOG_SLOTS.length}
+          onStartBaseline={handleStartBaseline}
+          onLaunchMystery={handleLaunchMystery}
+        />
       )}
+
+      {/* INTERACTIVE E3/E4 CROSSROADS CRISIS MODAL */}
+      <CrossroadsModal
+        dilemma={activeDilemma}
+        onChooseOption={handleChooseCrossroads}
+        onDismissObserve={handleDismissCrossroads}
+      />
+
+      {/* CIVILIZATION CHRONICLE & 24-SLOT HERETIC ATLAS MODAL */}
+      <CivilizationAtlasModal
+        open={atlasOpen}
+        initialTab={atlasInitialTab}
+        packet={narrativePacket}
+        archStyleLabel={culture.archStyleLabel}
+        socialFeatureLabel={culture.socialFeatureLabel}
+        audioProfileLabel={culture.audioProfileLabel}
+        earthDivergence={chaos.metrics.earthDivergence}
+        discoveredMap={discoveredAtlas}
+        onClose={() => setAtlasOpen(false)}
+      />
 
       {/* 神明观察账本 */}
       <DivineCodexDrawer

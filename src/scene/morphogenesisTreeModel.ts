@@ -216,6 +216,7 @@ const ENZYME_COLORS: Record<EnzymeId, string> = {
   predator_usurper: '#FB7185',
   purification_purge: '#E9D5FF',
   enlightenment_breaker: '#5EEAD4',
+  symbiotic_accord: '#6EE7B7',
 };
 
 /**

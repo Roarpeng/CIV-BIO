@@ -55,7 +55,8 @@ export type EnzymeId =
   | 'iron_unifier'
   | 'predator_usurper'
   | 'purification_purge'
-  | 'enlightenment_breaker';
+  | 'enlightenment_breaker'
+  | 'symbiotic_accord';
 
 export type PhenotypeId =
   | 'cold_hive'

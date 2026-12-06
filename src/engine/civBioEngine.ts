@@ -346,6 +346,27 @@ function applyEnzymeTransform(
     };
   }
 
+  if (enzymeId === 'symbiotic_accord') {
+    hormones.oxy = softHormone(hormones.oxy + 16);
+    hormones.ser = softHormone(hormones.ser + 14);
+    hormones.cor = softHormone(hormones.cor - 14);
+    hormones.adr = softHormone(hormones.adr - 18);
+    debts.eco = round1(clamp(debts.eco - 22));
+    debts.ali = round1(clamp(debts.ali - 24));
+    body.metabolism = round1(clamp(body.metabolism * 0.9));
+    body.deterrence = round1(clamp(body.deterrence * 0.84));
+    carryover.aerobicDetoxDebts.add('eco');
+    return {
+      enzymeId,
+      name: meta.name,
+      archetype: meta.archetype,
+      polarityShift: meta.polarity,
+      manual,
+      summary: '放弃自上而下的“万能之锤”，改以公地协商、慢节律水网与街坊互助化解积累的熵债。',
+      epigeneticAftermath: '生态债 -22、异化债 -24 并建立长期生态自愈回路；但工业吞吐下降 10%、外部威慑下降 16%，需要更漫长的耐心。',
+    };
+  }
+
   // enlightenment_breaker
   const affinityCraft = DEMAND_META[maxGapDemand].craftAffinity;
   crafts[affinityCraft] = round1(clamp(crafts[affinityCraft] + 25));

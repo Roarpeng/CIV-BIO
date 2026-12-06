@@ -117,6 +117,91 @@ export function resolveArchProfile(input: ArchResolveInput): ResolvedArchProfile
         isOut('fusion')));
 
   const hasSupercond = isInj('superconductor') || hasGene('superconductor');
+  const manualEnzymesUpToEpoch = run.epochs
+    .slice(0, epoch)
+    .flatMap((epSnap) => epSnap.enzymeEvents.filter((e) => e.manual));
+  const latestManualEnzyme =
+    manualEnzymesUpToEpoch[manualEnzymesUpToEpoch.length - 1]?.enzymeId ?? null;
+
+  // 0. Player manual Crossroads / God decrees ALWAYS produce an unmistakable physical 3D metamorphosis
+  if (!isEarthZero && latestManualEnzyme) {
+    if (latestManualEnzyme === 'iron_unifier') {
+      return {
+        id: 'iron_obsidian_fortress',
+        styleLabel: '黑曜铁幕阶梯堡垒与绯红箭塔',
+        socialLabel: '内城高墙与棱堡围合 · 铁血整合高压冻存',
+        districtLabel: '黑曜铁幕阶梯掩体与警戒探照哨塔',
+        lightingMood: 'obsidian_crimson',
+        accentGlowHex: 0xd94832,
+        roofAccentHex: 0x8a2c1c,
+        wallBaseHex: 0x343a44,
+        hasOligarchicWalls: true,
+        hasCivicAgora: false,
+        hasLevitationRings: false,
+      };
+    }
+    if (latestManualEnzyme === 'purification_purge') {
+      return {
+        id: 'moral_theocracy_sanctum',
+        styleLabel: '白玉穹顶圣坛与烈日金环神殿群',
+        socialLabel: '绝对纯洁神权仪轨 · 浮岛同心圣城规训',
+        districtLabel: '雪花石膏穹顶圣堂与黄金日轮柱廊',
+        lightingMood: 'sacred_ivory',
+        accentGlowHex: 0xf4c44e,
+        roofAccentHex: 0xdba43b,
+        wallBaseHex: 0xebe4d3,
+        hasOligarchicWalls: true,
+        hasCivicAgora: false,
+        hasLevitationRings: true,
+      };
+    }
+    if (latestManualEnzyme === 'predator_usurper') {
+      return {
+        id: 'predator_usurper_hive',
+        styleLabel: '黑金六棱寄生尖塔与赤潮掠夺巢穴',
+        socialLabel: '铁腕扩张极权 · 熔裂轨沟压制民居',
+        districtLabel: '黑金六角寄生塔与锯齿掠夺尖顶',
+        lightingMood: 'obsidian_crimson',
+        accentGlowHex: 0xe68a2e,
+        roofAccentHex: 0xc26a26,
+        wallBaseHex: 0x2c343d,
+        hasOligarchicWalls: true,
+        hasCivicAgora: false,
+        hasLevitationRings: false,
+      };
+    }
+    if (latestManualEnzyme === 'enlightenment_breaker') {
+      return {
+        id: 'classical_humanist_atelier',
+        styleLabel: '阶梯山崖开放议事柱廊与工坊学园',
+        socialLabel: '破壁启蒙文艺复兴 · 拆毁行会黑盒与公开辩论广场',
+        districtLabel: '阶梯大理石公民广场与灯火书院群',
+        lightingMood: 'dawn_kiln',
+        accentGlowHex: 0xf6c95b,
+        roofAccentHex: 0xc77d48,
+        wallBaseHex: 0xe7decb,
+        hasOligarchicWalls: false,
+        hasCivicAgora: true,
+        hasLevitationRings: false,
+      };
+    }
+    if (latestManualEnzyme === 'symbiotic_accord') {
+      return {
+        id: 'eco_mycelium_haven',
+        styleLabel: '翠色运河活体菌丝群落与低熵共生水城',
+        socialLabel: '放下强控之锤 · 顺水势公地互助与慢节律自愈',
+        districtLabel: '生态运河梯田屋宇与孔明流萤水巷',
+        lightingMood: 'jade_astral',
+        accentGlowHex: 0x5eead4,
+        roofAccentHex: 0x2f7d64,
+        wallBaseHex: 0xd7e3d4,
+        hasOligarchicWalls: false,
+        hasCivicAgora: true,
+        hasLevitationRings: false,
+      };
+    }
+  }
+
   const hasAbsWeapon = isInj('abs_weapon') || pheno === 'iron_fossil' || pheno === 'steel_infant';
   const hasPredatorUsurpation =
     pheno === 'cancer_expansion' ||

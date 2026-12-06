@@ -2,6 +2,9 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import {
   buildHeroLandmarkMesh,
   type BuiltLandmark,
@@ -16,6 +19,8 @@ import {
   type ProceduralTextureSuite,
   type VoxelShapeKind,
 } from './voxelMaterials';
+import type { ClickedSceneTarget } from './citizenVignetteModel';
+import type { PhenomenonProfile } from './terrainTopology';
 import {
   HALF_GRID,
   splitRatioToWorldX,
@@ -26,6 +31,19 @@ import {
 } from './voxelWorldBuilder';
 
 export type CameraPresetId = 'isometric' | 'detail' | 'topdown' | 'strata';
+
+export interface MiracleCue {
+  seq: number;
+  kind: 'knockout_fracture' | 'singularity_beam' | 'epoch_bloom';
+  accentHex: number;
+}
+
+export interface FocusPointCue {
+  x: number;
+  y: number;
+  z: number;
+  seq: number;
+}
 
 export interface VoxelHoverInfo {
   title: string;
@@ -51,8 +69,18 @@ interface VoxelDioramaCanvasProps {
   cameraPreset: CameraPresetId;
   cameraPresetTrigger: number;
   pulseKey: number;
+  isTitleTour?: boolean;
+  crisisShakeKey?: number;
+  miracleCue?: MiracleCue | null;
+  focusPoint?: FocusPointCue | null;
+  hasSelection?: boolean;
+  finaleTourActive?: boolean;
   onHoverInfo?: (info: VoxelHoverInfo | null) => void;
+  onSelectTarget?: (target: ClickedSceneTarget | null) => void;
   onProjectedPins?: (pins: ProjectedLandmarkPin[]) => void;
+  onTourStageChange?: (stage: number) => void;
+  onTourSplitUpdate?: (ratio: number) => void;
+  onTourEnd?: () => void;
 }
 
 const CAMERA_PRESETS: Record<
@@ -81,6 +109,9 @@ const BUCKET_ORDER: MaterialBucketKey[] = [
 
 interface LightingMoodSpec {
   bgHex: number;
+  skyTop: number;
+  skyHorizon: number;
+  starOpacity: number;
   sunColor: number;
   sunIntensity: number;
   sunPos: [number, number, number];
@@ -92,126 +123,157 @@ interface LightingMoodSpec {
   exposure: number;
 }
 
+// High-Contrast Twilight / Golden-Hour Lighting Palette (crisp raking shadows + miniature glowing windows)
 const LIGHTING_MOODS: Record<LightingMoodId, LightingMoodSpec> = {
   dawn_kiln: {
-    bgHex: 0xede5d7,
-    sunColor: 0xffebd0,
-    sunIntensity: 2.55,
-    sunPos: [32, 24, 18],
-    hemiSky: 0xd9e8f5,
-    hemiGround: 0xa68560,
-    hemiIntensity: 0.72,
-    rimColor: 0xc2daf2,
-    rimIntensity: 0.65,
-    exposure: 1.04,
+    bgHex: 0x0e121c,
+    skyTop: 0x060914,
+    skyHorizon: 0x4b2a22,
+    starOpacity: 0.65,
+    sunColor: 0xffb86c,
+    sunIntensity: 1.85,
+    sunPos: [34, 14.5, 16],
+    hemiSky: 0x3b4f73,
+    hemiGround: 0x1a1310,
+    hemiIntensity: 0.28,
+    rimColor: 0x6c96cc,
+    rimIntensity: 0.62,
+    exposure: 0.85,
   },
   bright_maritime: {
-    bgHex: 0xeae6dc,
-    sunColor: 0xfff6e5,
-    sunIntensity: 2.85,
-    sunPos: [28, 26, 20],
-    hemiSky: 0xd4eaf8,
-    hemiGround: 0x8f7c60,
-    hemiIntensity: 0.62,
-    rimColor: 0xb0d4f0,
-    rimIntensity: 0.72,
-    exposure: 1.04,
+    bgHex: 0x0c1724,
+    skyTop: 0x050d1a,
+    skyHorizon: 0x264b64,
+    starOpacity: 0.52,
+    sunColor: 0xffcf8b,
+    sunIntensity: 1.9,
+    sunPos: [32, 16.5, 18],
+    hemiSky: 0x3c5d7e,
+    hemiGround: 0x191714,
+    hemiIntensity: 0.3,
+    rimColor: 0x62a8d8,
+    rimIntensity: 0.66,
+    exposure: 0.86,
   },
   amber_foundry: {
-    bgHex: 0xe5d4bc,
-    sunColor: 0xffd299,
-    sunIntensity: 3.1,
-    sunPos: [36, 17, 13],
-    hemiSky: 0xd0d0db,
-    hemiGround: 0x7e5b3d,
-    hemiIntensity: 0.52,
-    rimColor: 0xaac4e2,
-    rimIntensity: 0.78,
-    exposure: 1.01,
+    bgHex: 0x130d0d,
+    skyTop: 0x08060a,
+    skyHorizon: 0x572616,
+    starOpacity: 0.58,
+    sunColor: 0xff9f52,
+    sunIntensity: 1.95,
+    sunPos: [36, 12.5, 12],
+    hemiSky: 0x3a3b52,
+    hemiGround: 0x1b0f0a,
+    hemiIntensity: 0.24,
+    rimColor: 0x6e8cb8,
+    rimIntensity: 0.65,
+    exposure: 0.84,
   },
   twilight_cyber: {
-    bgHex: 0xcfd7e4,
-    sunColor: 0xffe0ba,
-    sunIntensity: 2.65,
-    sunPos: [32, 18, 18],
-    hemiSky: 0xb4ccf0,
-    hemiGround: 0x616270,
-    hemiIntensity: 0.54,
-    rimColor: 0x82b8f0,
-    rimIntensity: 0.98,
-    exposure: 1.03,
+    bgHex: 0x090e1a,
+    skyTop: 0x040712,
+    skyHorizon: 0x192d4f,
+    starOpacity: 0.88,
+    sunColor: 0xffbd82,
+    sunIntensity: 1.7,
+    sunPos: [33, 13.5, 17],
+    hemiSky: 0x2f4874,
+    hemiGround: 0x141622,
+    hemiIntensity: 0.25,
+    rimColor: 0x56a4f0,
+    rimIntensity: 0.78,
+    exposure: 0.84,
   },
   gallery_quantum: {
-    bgHex: 0xe6e2d8,
-    sunColor: 0xfff0d4,
-    sunIntensity: 2.95,
-    sunPos: [30, 24, 18],
-    hemiSky: 0xcfe4f5,
-    hemiGround: 0x7d705c,
-    hemiIntensity: 0.56,
-    rimColor: 0xa2cef0,
-    rimIntensity: 0.82,
-    exposure: 1.03,
+    bgHex: 0x08101c,
+    skyTop: 0x030812,
+    skyHorizon: 0x16344a,
+    starOpacity: 0.84,
+    sunColor: 0xffd29e,
+    sunIntensity: 1.82,
+    sunPos: [31, 15.5, 17],
+    hemiSky: 0x345978,
+    hemiGround: 0x151822,
+    hemiIntensity: 0.28,
+    rimColor: 0x54bce8,
+    rimIntensity: 0.74,
+    exposure: 0.86,
   },
   chiaroscuro_bronze: {
-    bgHex: 0xd1c9ba,
-    sunColor: 0xffdca8,
-    sunIntensity: 3.2,
-    sunPos: [36, 16, 14],
-    hemiSky: 0xbecad8,
-    hemiGround: 0x625341,
-    hemiIntensity: 0.45,
-    rimColor: 0xa0bedd,
-    rimIntensity: 0.9,
-    exposure: 1.0,
+    bgHex: 0x110e0e,
+    skyTop: 0x060609,
+    skyHorizon: 0x3d2a1b,
+    starOpacity: 0.72,
+    sunColor: 0xffb670,
+    sunIntensity: 2.02,
+    sunPos: [36, 12.0, 13],
+    hemiSky: 0x38445c,
+    hemiGround: 0x17110c,
+    hemiIntensity: 0.22,
+    rimColor: 0x6d92ba,
+    rimIntensity: 0.7,
+    exposure: 0.83,
   },
   obsidian_crimson: {
-    bgHex: 0xc8c0b8,
-    sunColor: 0xffc69e,
-    sunIntensity: 3.05,
-    sunPos: [36, 15, 12],
-    hemiSky: 0xb2b8c7,
-    hemiGround: 0x573b33,
-    hemiIntensity: 0.44,
-    rimColor: 0xe2987e,
-    rimIntensity: 0.92,
-    exposure: 0.99,
+    bgHex: 0x130a0d,
+    skyTop: 0x070408,
+    skyHorizon: 0x4c1717,
+    starOpacity: 0.74,
+    sunColor: 0xff9466,
+    sunIntensity: 1.98,
+    sunPos: [36, 12.0, 11],
+    hemiSky: 0x3e3242,
+    hemiGround: 0x1a0b0b,
+    hemiIntensity: 0.22,
+    rimColor: 0xd9664d,
+    rimIntensity: 0.76,
+    exposure: 0.82,
   },
   celestial_azure: {
-    bgHex: 0xe0ebf0,
-    sunColor: 0xfff8eb,
-    sunIntensity: 3.0,
-    sunPos: [26, 28, 22],
-    hemiSky: 0xc2e6fc,
-    hemiGround: 0x7b8f9c,
-    hemiIntensity: 0.68,
-    rimColor: 0x8ad8f8,
-    rimIntensity: 0.95,
-    exposure: 1.05,
+    bgHex: 0x0a1626,
+    skyTop: 0x040b18,
+    skyHorizon: 0x1d4d6e,
+    starOpacity: 0.78,
+    sunColor: 0xffdca8,
+    sunIntensity: 1.85,
+    sunPos: [29, 16.0, 20],
+    hemiSky: 0x366086,
+    hemiGround: 0x142029,
+    hemiIntensity: 0.3,
+    rimColor: 0x52c2f5,
+    rimIntensity: 0.78,
+    exposure: 0.86,
   },
   sacred_ivory: {
-    bgHex: 0xefe9da,
-    sunColor: 0xfff2cc,
-    sunIntensity: 3.1,
-    sunPos: [28, 26, 18],
-    hemiSky: 0xf7ebd2,
-    hemiGround: 0x9c8763,
-    hemiIntensity: 0.66,
-    rimColor: 0xf0d592,
-    rimIntensity: 0.85,
-    exposure: 1.04,
+    bgHex: 0x14110f,
+    skyTop: 0x08070d,
+    skyHorizon: 0x4f3b22,
+    starOpacity: 0.62,
+    sunColor: 0xffd088,
+    sunIntensity: 1.92,
+    sunPos: [31, 15.0, 16],
+    hemiSky: 0x484b66,
+    hemiGround: 0x1e160d,
+    hemiIntensity: 0.27,
+    rimColor: 0xdcb464,
+    rimIntensity: 0.68,
+    exposure: 0.85,
   },
   jade_astral: {
-    bgHex: 0xdde7e1,
-    sunColor: 0xfff4dd,
-    sunIntensity: 2.8,
-    sunPos: [30, 24, 20],
-    hemiSky: 0xc4e8df,
-    hemiGround: 0x6f8070,
-    hemiIntensity: 0.64,
-    rimColor: 0x8ad4c4,
-    rimIntensity: 0.82,
-    exposure: 1.03,
+    bgHex: 0x0a1518,
+    skyTop: 0x040b0f,
+    skyHorizon: 0x1a3e3c,
+    starOpacity: 0.76,
+    sunColor: 0xffd6a0,
+    sunIntensity: 1.8,
+    sunPos: [32, 15.0, 18],
+    hemiSky: 0x32585c,
+    hemiGround: 0x131d19,
+    hemiIntensity: 0.28,
+    rimColor: 0x52bda8,
+    rimIntensity: 0.7,
+    exposure: 0.85,
   },
 };
 
@@ -224,6 +286,8 @@ const _dir = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _color = new THREE.Color();
 const _bgTarget = new THREE.Color();
+const _skyTopTarget = new THREE.Color();
+const _skyHorizonTarget = new THREE.Color();
 const _sunColorTarget = new THREE.Color();
 const _sunPosTarget = new THREE.Vector3();
 const _hemiSkyTarget = new THREE.Color();
@@ -404,6 +468,47 @@ function createMirrorCurtainGroup(textures: ProceduralTextureSuite): {
   };
 }
 
+function createSoftMistTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(218, 226, 236, 0.72)');
+  grad.addColorStop(0.5, 'rgba(186, 202, 218, 0.36)');
+  grad.addColorStop(1, 'rgba(148, 168, 190, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createAuroraTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const vGrad = ctx.createLinearGradient(0, 256, 0, 0);
+  vGrad.addColorStop(0.0, 'rgba(56, 189, 248, 0.0)');
+  vGrad.addColorStop(0.22, 'rgba(56, 232, 218, 0.68)');
+  vGrad.addColorStop(0.58, 'rgba(129, 140, 248, 0.42)');
+  vGrad.addColorStop(0.86, 'rgba(232, 180, 96, 0.16)');
+  vGrad.addColorStop(1.0, 'rgba(56, 189, 248, 0.0)');
+  ctx.fillStyle = vGrad;
+  ctx.fillRect(0, 0, 128, 256);
+
+  // Vertical luminous curtain streaks
+  for (let x = 0; x < 128; x += 4) {
+    const wave = 0.5 + 0.5 * Math.sin(x * 0.24) * Math.cos(x * 0.09);
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.06 + wave * 0.14).toFixed(3)})`;
+    ctx.fillRect(x, 24, 2, 200);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function VoxelDioramaCanvas({
   earth0World,
   mirrorWorld,
@@ -411,19 +516,46 @@ export function VoxelDioramaCanvas({
   cameraPreset,
   cameraPresetTrigger,
   pulseKey,
+  isTitleTour = false,
+  crisisShakeKey = 0,
+  miracleCue = null,
+  focusPoint = null,
+  hasSelection = false,
+  finaleTourActive = false,
   onHoverInfo,
+  onSelectTarget,
   onProjectedPins,
+  onTourStageChange,
+  onTourSplitUpdate,
+  onTourEnd,
 }: VoxelDioramaCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const onHoverRef = useRef(onHoverInfo);
   onHoverRef.current = onHoverInfo;
+  const onSelectRef = useRef(onSelectTarget);
+  onSelectRef.current = onSelectTarget;
   const onPinsRef = useRef(onProjectedPins);
   onPinsRef.current = onProjectedPins;
+  const onTourStageRef = useRef(onTourStageChange);
+  onTourStageRef.current = onTourStageChange;
+  const onTourSplitRef = useRef(onTourSplitUpdate);
+  onTourSplitRef.current = onTourSplitUpdate;
+  const onTourEndRef = useRef(onTourEnd);
+  onTourEndRef.current = onTourEnd;
+  const isTitleTourRef = useRef(isTitleTour);
+  isTitleTourRef.current = isTitleTour;
+  const finaleTourActiveRef = useRef(finaleTourActive);
+  finaleTourActiveRef.current = finaleTourActive;
 
   const runtimeApiRef = useRef<{
     rebuildHalf: (side: 'earth0' | 'mirror', world: VoxelWorldModel, withGrowth: boolean) => void;
     updateSplit: (ratio: number) => void;
     applyCameraPreset: (preset: CameraPresetId) => void;
+    triggerCrisisShake: () => void;
+    triggerMiracle: (cue: MiracleCue) => void;
+    focusOnPoint: (pt: FocusPointCue) => void;
+    clearSelectionHalo: () => void;
+    setFinaleTour: (active: boolean) => void;
   } | null>(null);
 
   const initialPropsRef = useRef({
@@ -461,10 +593,10 @@ export function VoxelDioramaCanvas({
     renderer.setSize(width, height, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 0.85;
     renderer.localClippingEnabled = true;
 
-    // Enable crisp grounding directional shadows on BOTH GPU (2048) & SwiftShader (512)!
+    // Enable crisp grounding directional shadows on BOTH GPU (2048) & SwiftShader (768)
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = isSoftwareGl ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
@@ -475,16 +607,79 @@ export function VoxelDioramaCanvas({
 
     const scene = new THREE.Scene();
     const initMood = LIGHTING_MOODS[initialPropsRef.current.mirrorWorld.atmosphere.lightingMood];
+    renderer.toneMappingExposure = initMood.exposure;
     const bgColor = new THREE.Color(initMood.bgHex);
     scene.background = bgColor;
-    const fog = new THREE.FogExp2(initMood.bgHex, 0.0068);
+    const fog = new THREE.FogExp2(initMood.bgHex, 0.0056);
     scene.fog = fog;
 
-    // Museum Studio IBL Environment
+    // Atmospheric Procedural Gradient Sky Dome (smoothly morphs with civilization mood)
+    const skyTopColor = new THREE.Color(initMood.skyTop);
+    const skyHorizonColor = new THREE.Color(initMood.skyHorizon);
+    const skyGeo = new THREE.SphereGeometry(96, 24, 16);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uTopColor: { value: skyTopColor },
+        uHorizonColor: { value: skyHorizonColor },
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uTopColor;
+        uniform vec3 uHorizonColor;
+        varying vec3 vWorldPos;
+        void main() {
+          float h = clamp(normalize(vWorldPos).y * 0.95 + 0.22, 0.0, 1.0);
+          vec3 col = mix(uHorizonColor, uTopColor, pow(h, 0.68));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const skyDome = new THREE.Mesh(skyGeo, skyMat);
+    skyDome.renderOrder = -2;
+    scene.add(skyDome);
+
+    // Subtle Starfield / Cosmic Dust Shell
+    const STAR_COUNT = 220;
+    const starPositions = new Float32Array(STAR_COUNT * 3);
+    for (let i = 0; i < STAR_COUNT; i++) {
+      const theta = ((i * 137.508) % 360) * (Math.PI / 180);
+      const phi = Math.acos(0.18 + ((i * 0.6180339) % 0.8));
+      const r = 74 + (i % 7) * 2.2;
+      starPositions[i * 3 + 0] = r * Math.sin(phi) * Math.cos(theta);
+      starPositions[i * 3 + 1] = r * Math.cos(phi) + 4;
+      starPositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    const starMat = new THREE.PointsMaterial({
+      color: 0xf4e8c8,
+      size: 1.85,
+      sizeAttenuation: false,
+      transparent: true,
+      opacity: initMood.starOpacity,
+      depthWrite: false,
+      fog: false,
+    });
+    const starField = new THREE.Points(starGeo, starMat);
+    starField.renderOrder = -1;
+    scene.add(starField);
+
+    // Restrained Twilight Studio IBL (low environmentIntensity preserves dramatic cast shadows!)
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
     scene.environment = envTarget.texture;
+    scene.environmentIntensity = 0.26;
     roomEnv.dispose();
 
     // True God-view Orthographic camera
@@ -516,7 +711,25 @@ export function VoxelDioramaCanvas({
     controls.maxPolarAngle = Math.PI * 0.49;
     controls.update();
 
-    // Dynamic Sculptural Museum Lighting Rig
+    // GPU-only Selective Bloom Postprocessing (makes miniature glowing windows & lanterns sparkle!)
+    let composer: EffectComposer | null = null;
+    let bloomPass: UnrealBloomPass | null = null;
+    if (!isSoftwareGl) {
+      composer = new EffectComposer(renderer);
+      composer.addPass(new RenderPass(scene, camera));
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.38, 0.46, 0.76);
+      composer.addPass(bloomPass);
+    }
+
+    const renderFrame = () => {
+      if (composer) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+    };
+
+    // High-Contrast Twilight / Golden-Hour Sculptural Lighting Rig
     const hemiLight = new THREE.HemisphereLight(
       initMood.hemiSky,
       initMood.hemiGround,
@@ -527,38 +740,43 @@ export function VoxelDioramaCanvas({
     const keyLight = new THREE.DirectionalLight(initMood.sunColor, initMood.sunIntensity);
     keyLight.position.set(...initMood.sunPos);
     keyLight.castShadow = true;
-    const shadowRes = isSoftwareGl ? 512 : 2048;
+    const shadowRes = isSoftwareGl ? 768 : 2048;
     keyLight.shadow.mapSize.set(shadowRes, shadowRes);
     keyLight.shadow.camera.near = 6;
-    keyLight.shadow.camera.far = 96;
-    keyLight.shadow.camera.left = -21;
-    keyLight.shadow.camera.right = 21;
-    keyLight.shadow.camera.top = 21;
-    keyLight.shadow.camera.bottom = -21;
-    keyLight.shadow.bias = -0.0006;
-    keyLight.shadow.normalBias = 0.032;
+    keyLight.shadow.camera.far = 92;
+    keyLight.shadow.camera.left = -17.5;
+    keyLight.shadow.camera.right = 17.5;
+    keyLight.shadow.camera.top = 17.5;
+    keyLight.shadow.camera.bottom = -17.5;
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.028;
     scene.add(keyLight);
 
     const rimLight = new THREE.DirectionalLight(initMood.rimColor, initMood.rimIntensity);
-    rimLight.position.set(-24, 18, -22);
+    rimLight.position.set(-24, 15, -22);
     scene.add(rimLight);
 
-    // Local warm Capital Monument beacon glow + pulsing Chaos Mutant Energy PointLight!
+    // Local warm Capital Monument beacon glow + pulsing Chaos Mutant Energy PointLight
+    const initCenterPad = initialPropsRef.current.mirrorWorld.topology.centerPad;
     const capitalGlowLight = new THREE.PointLight(
       initialPropsRef.current.mirrorWorld.atmosphere.accentGlowHex,
-      4.5,
-      14,
-      1.6,
+      5.2,
+      15,
+      1.5,
     );
-    capitalGlowLight.position.set(-0.5, 4.8, -0.5);
+    capitalGlowLight.position.set(
+      initCenterPad.gx - HALF_GRID + 0.5,
+      5.2,
+      initCenterPad.gz - HALF_GRID + 0.5,
+    );
     scene.add(capitalGlowLight);
 
-    const chaosGlowLight = new THREE.PointLight(0xe8a838, 0, 15, 1.4);
+    const chaosGlowLight = new THREE.PointLight(0xe8a838, 0, 16, 1.35);
     chaosGlowLight.position.set(6.5, 5.2, -6.5);
     scene.add(chaosGlowLight);
 
-    // Expanding golden Morphogenesis Pulse Ring (triggers visually on epoch/mutation transitions)
-    const pulseRingGeo = new THREE.RingGeometry(0.85, 1.15, 48);
+    // Expanding golden Morphogenesis Pulse Ring + Divine Miracle VFX Suite
+    const pulseRingGeo = new THREE.RingGeometry(0.85, 1.18, 48);
     pulseRingGeo.rotateX(-Math.PI / 2);
     const pulseRingMat = new THREE.MeshBasicMaterial({
       color: 0xe6b653,
@@ -566,11 +784,58 @@ export function VoxelDioramaCanvas({
       opacity: 0,
       side: THREE.DoubleSide,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     });
     const pulseRing = new THREE.Mesh(pulseRingGeo, pulseRingMat);
     pulseRing.position.set(0, 2.35, 0);
     pulseRing.visible = false;
     scene.add(pulseRing);
+
+    // 1. Divine Miracle Celestial Light Pillar (Singularity Injection)
+    const miracleBeamGeo = new THREE.CylinderGeometry(0.55, 1.9, 24, 24, 1, true);
+    const miracleBeamMat = new THREE.MeshBasicMaterial({
+      color: 0x67e8f9,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const miracleBeamMesh = new THREE.Mesh(miracleBeamGeo, miracleBeamMat);
+    miracleBeamMesh.position.set(0, 12.5, 0);
+    miracleBeamMesh.visible = false;
+    scene.add(miracleBeamMesh);
+
+    // 2. Divine Miracle Inner Fracture Shockwave Ring
+    const miracleInnerRingGeo = new THREE.RingGeometry(0.45, 0.95, 36);
+    miracleInnerRingGeo.rotateX(-Math.PI / 2);
+    const miracleInnerRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const miracleInnerRing = new THREE.Mesh(miracleInnerRingGeo, miracleInnerRingMat);
+    miracleInnerRing.position.set(0, 2.55, 0);
+    miracleInnerRing.visible = false;
+    scene.add(miracleInnerRing);
+
+    // 3. 3D Selection Halo Ring (highlights clicked building / landmark / citizen)
+    const selectionHaloGeo = new THREE.RingGeometry(0.82, 1.06, 36);
+    selectionHaloGeo.rotateX(-Math.PI / 2);
+    const selectionHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xfde68a,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const selectionHalo = new THREE.Mesh(selectionHaloGeo, selectionHaloMat);
+    selectionHalo.visible = false;
+    scene.add(selectionHalo);
 
     const textures = createProceduralTextureSuite(renderer.capabilities.getMaxAnisotropy());
     const archKit = createArchitecturalGeometryKit();
@@ -712,14 +977,182 @@ export function VoxelDioramaCanvas({
     }
     scene.add(atmoMesh);
 
-    // Wall-clock 1.65-second 3-Wave Staged Morphogenesis Growth state (never stalls on low-FPS GPUs!)
+    // 4. Divine Miracle Burst Shards / Sparks (36 pre-allocated instances)
+    const MIRACLE_BURST_COUNT = 36;
+    const miracleBurstMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const miracleBurstMesh = new THREE.InstancedMesh(agentGeo, miracleBurstMat, MIRACLE_BURST_COUNT);
+    miracleBurstMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    miracleBurstMesh.visible = false;
+    const burstSeeds = new Float32Array(MIRACLE_BURST_COUNT * 4);
+    for (let i = 0; i < MIRACLE_BURST_COUNT; i++) {
+      const a = (i / MIRACLE_BURST_COUNT) * Math.PI * 2 + (i % 3) * 0.21;
+      burstSeeds[i * 4 + 0] = Math.cos(a);
+      burstSeeds[i * 4 + 1] = Math.sin(a);
+      burstSeeds[i * 4 + 2] = 4.2 + (i % 5) * 1.45; // radial speed
+      burstSeeds[i * 4 + 3] = 5.4 + (i % 4) * 1.85; // vertical impulse
+    }
+    scene.add(miracleBurstMesh);
+
+    // 5. LIVE ENVIRONMENTAL DISASTERS & PHASE-CHANGE WONDERS (pre-allocated)
+    const softMistTex = createSoftMistTexture();
+    const auroraTex = createAuroraTexture();
+
+    // 5a. Layered Drifting Sea-Fog Banks (6 soft mist planes around outer ocean rim)
+    const seaFogBankGroup = new THREE.Group();
+    const fogBankGeo = new THREE.PlaneGeometry(14, 14);
+    fogBankGeo.rotateX(-Math.PI / 2);
+    const fogBankMat = new THREE.MeshBasicMaterial({
+      map: softMistTex,
+      color: 0xd6e0ec,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    });
+    const fogBankMeshes: THREE.Mesh[] = [];
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
+      const m = new THREE.Mesh(fogBankGeo, fogBankMat);
+      m.position.set(Math.cos(ang) * 11.2, 0.72 + (i % 2) * 0.35, Math.sin(ang) * 11.2);
+      m.renderOrder = 2;
+      seaFogBankGroup.add(m);
+      fogBankMeshes.push(m);
+    }
+    seaFogBankGroup.visible = false;
+    scene.add(seaFogBankGroup);
+
+    // 5b. Volcanic Lava Embers & Crimson Ash Rain (42 glowing tumbling embers)
+    const EMBER_COUNT = 42;
+    const emberMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const emberMesh = new THREE.InstancedMesh(agentGeo, emberMat, EMBER_COUNT);
+    emberMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    emberMesh.visible = false;
+    const emberSeeds = new Float32Array(EMBER_COUNT * 4);
+    for (let i = 0; i < EMBER_COUNT; i++) {
+      const a = (i * 2.399) % (Math.PI * 2);
+      const r = 1.6 + ((i * 11) % 10) * 1.1;
+      emberSeeds[i * 4 + 0] = Math.cos(a) * r;
+      emberSeeds[i * 4 + 1] = Math.sin(a) * r;
+      emberSeeds[i * 4 + 2] = (i * 0.173) % 1;
+      emberSeeds[i * 4 + 3] = 0.14 + (i % 3) * 0.055;
+      _color.setHex(i % 3 === 0 ? 0xff4d2e : i % 3 === 1 ? 0xff9238 : 0xfbbf24);
+      emberMesh.setColorAt(i, _color);
+    }
+    if (emberMesh.instanceColor) emberMesh.instanceColor.needsUpdate = true;
+    scene.add(emberMesh);
+
+    // 5c. Maglev Aurora Curtains (3 tall shimmering translucent ribbons behind sky-islets)
+    const auroraGroup = new THREE.Group();
+    const auroraPlaneGeo = new THREE.PlaneGeometry(18, 11.5);
+    const auroraMat = new THREE.MeshBasicMaterial({
+      map: auroraTex,
+      transparent: true,
+      opacity: 0.56,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const auroraPlanes: THREE.Mesh[] = [];
+    const auroraSpecs: Array<[number, number, number, number]> = [
+      [-5.5, 7.6, -12.5, 0.28],
+      [4.5, 8.2, -13.0, -0.25],
+      [-12.2, 7.4, -2.5, Math.PI * 0.44],
+    ];
+    for (const [ax, ay, az, rotY] of auroraSpecs) {
+      const ap = new THREE.Mesh(auroraPlaneGeo, auroraMat);
+      ap.position.set(ax, ay, az);
+      ap.rotation.y = rotY;
+      ap.renderOrder = 1;
+      auroraGroup.add(ap);
+      auroraPlanes.push(ap);
+    }
+    auroraGroup.visible = false;
+    scene.add(auroraGroup);
+
+    // 5d. Iron Curtain Sweeping Searchlight Cones (2 fortress patrol beams)
+    const searchlightGroup = new THREE.Group();
+    const beamConeGeo = new THREE.ConeGeometry(2.5, 13.5, 18, 1, true);
+    beamConeGeo.translate(0, -6.75, 0);
+    const beamConeMat = new THREE.MeshBasicMaterial({
+      color: 0xffd28c,
+      transparent: true,
+      opacity: 0.14,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const searchlightPivots: THREE.Group[] = [];
+    const slOrigins: Array<[number, number, number]> = [
+      [-6.2, 9.8, -6.2],
+      [6.4, 9.4, 5.8],
+    ];
+    for (const [sx, sy, sz] of slOrigins) {
+      const pivot = new THREE.Group();
+      pivot.position.set(sx, sy, sz);
+      const cone = new THREE.Mesh(beamConeGeo, beamConeMat);
+      cone.rotation.x = 0.36;
+      cone.renderOrder = 2;
+      pivot.add(cone);
+      searchlightGroup.add(pivot);
+      searchlightPivots.push(pivot);
+    }
+    searchlightGroup.visible = false;
+    scene.add(searchlightGroup);
+
+    // 5e. Floating Twilight Sky-Lanterns ("黄昏孔明灯与微缩流萤", 24 warm amber beacons)
+    const LANTERN_COUNT = 24;
+    const lanternMat = new THREE.MeshBasicMaterial({
+      color: 0xffc864,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const lanternMesh = new THREE.InstancedMesh(agentGeo, lanternMat, LANTERN_COUNT);
+    lanternMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    lanternMesh.visible = false;
+    const lanternSeeds = new Float32Array(LANTERN_COUNT * 4);
+    for (let i = 0; i < LANTERN_COUNT; i++) {
+      const a = (i * 2.13) % (Math.PI * 2);
+      const r = 2.0 + ((i * 7) % 9) * 1.1;
+      lanternSeeds[i * 4 + 0] = Math.cos(a) * r;
+      lanternSeeds[i * 4 + 1] = Math.sin(a) * r;
+      lanternSeeds[i * 4 + 2] = (i * 0.217) % 1;
+      lanternSeeds[i * 4 + 3] = 0.13 + (i % 3) * 0.04;
+      _color.setHex(i % 2 === 0 ? 0xffca68 : 0xffe49c);
+      lanternMesh.setColorAt(i, _color);
+    }
+    if (lanternMesh.instanceColor) lanternMesh.instanceColor.needsUpdate = true;
+    scene.add(lanternMesh);
+
+    // Wall-clock 1.65-second 3-Wave Staged Morphogenesis Growth + Miracle + Tour State
     const GROWTH_DURATION = 1.65;
     let growthStartMs = performance.now() - (GROWTH_DURATION + 1) * 1000;
     let growthPendingFinalize = false;
+    let miracleStartMs = performance.now() - 5000;
+    let activeMiracleKind: MiracleCue['kind'] = 'epoch_bloom';
+    let activePhenomena: PhenomenonProfile = initialPropsRef.current.mirrorWorld.phenomena;
     let targetLightingMood: LightingMoodId =
       initialPropsRef.current.mirrorWorld.atmosphere.lightingMood;
     let hasActiveChaosLight = Boolean(initialPropsRef.current.mirrorWorld.cultureSummary.chaosHeadline);
     let currentSplitRatio = initialPropsRef.current.splitRatio;
+
+    // 4-Stage Choreographed Cinematic Finale Tour state
+    let tourActive = false;
+    let tourStartMs = 0;
+    let lastTourStage = -1;
+    let lastTourSplitSent = -1;
 
     const clearHalf = (half: WorldHalfRuntime) => {
       for (const m of half.blockMeshes) {
@@ -754,7 +1187,8 @@ export function VoxelDioramaCanvas({
 
       clearHalf(half);
       half.world = world;
-      half.seaFogMesh.visible = world.atmosphere.seaFogged;
+      // Legacy flat seaFogMesh retired in favor of 6-bank radial-mist seaFogBankGroup
+      half.seaFogMesh.visible = false;
 
       const grouped = new Map<
         string,
@@ -856,13 +1290,38 @@ export function VoxelDioramaCanvas({
       }
 
       if (side === 'mirror') {
+        selectionHalo.visible = false;
         const atmo = world.atmosphere;
         targetLightingMood = atmo.lightingMood;
-        capitalGlowLight.color.setHex(atmo.accentGlowHex);
+        activePhenomena = world.phenomena;
 
-        // Tune emissive anomaly tint to match active chaos mutation or quantum core!
+        // Relocate capital beacon glow to this topology's actual centerPad!
+        const cPad = world.topology.centerPad;
+        capitalGlowLight.color.setHex(atmo.accentGlowHex);
+        capitalGlowLight.position.set(
+          cPad.gx - HALF_GRID + 0.5,
+          5.2,
+          cPad.gz - HALF_GRID + 0.5,
+        );
+
+        // Tune architectural glowing window hue per terrain topology (e.g. cyan on floating islets, amber on canals!)
+        const facadeMat = matSet.buckets.facade as THREE.MeshStandardMaterial;
+        facadeMat.emissive.setHex(world.topology.windowGlowHex);
+
+        // Tune emissive anomaly tint to match active chaos mutation or quantum core
         const anomalyMat = matSet.buckets.emissive_anomaly as THREE.MeshStandardMaterial;
         anomalyMat.emissive.setHex(atmo.accentGlowHex);
+
+        // Sync live environmental phenomena visibility & intensity
+        seaFogBankGroup.visible = activePhenomena.seaFog > 0.14;
+        fogBankMat.opacity = Math.min(0.68, 0.25 + activePhenomena.seaFog * 0.44);
+        emberMesh.visible = activePhenomena.lavaEmbers > 0.14;
+        auroraGroup.visible = activePhenomena.maglevAurora > 0.14;
+        auroraMat.opacity = Math.min(0.62, 0.18 + activePhenomena.maglevAurora * 0.46);
+        searchlightGroup.visible = activePhenomena.ironSearchlights > 0.14;
+        beamConeMat.opacity = Math.min(0.22, 0.08 + activePhenomena.ironSearchlights * 0.14);
+        lanternMesh.visible = activePhenomena.duskLanterns > 0.14;
+        lanternMat.opacity = Math.min(0.95, 0.35 + activePhenomena.duskLanterns * 0.6);
 
         const chaosLm = world.landmarks.find((l) => l.isChaosMutant);
         hasActiveChaosLight = Boolean(chaosLm);
@@ -873,7 +1332,7 @@ export function VoxelDioramaCanvas({
             chaosLm.baseY + 4.4,
             chaosLm.gridZ - HALF_GRID + 0.5,
           );
-          chaosGlowLight.intensity = 7.5;
+          chaosGlowLight.intensity = 7.2;
         } else {
           chaosGlowLight.intensity = 0;
         }
@@ -899,6 +1358,7 @@ export function VoxelDioramaCanvas({
         if (withGrowth && !isSoftwareGl) {
           growthStartMs = performance.now();
           growthPendingFinalize = true;
+          pulseRing.position.set(cPad.gx - HALF_GRID + 0.5, 2.35, cPad.gz - HALF_GRID + 0.5);
           pulseRingMat.color.setHex(chaosLm ? chaosLm.accentHex : 0xe6b653);
           pulseRing.visible = true;
         } else {
@@ -906,7 +1366,7 @@ export function VoxelDioramaCanvas({
           growthPendingFinalize = false;
         }
       }
-      renderer.render(scene, camera);
+      renderFrame();
     };
 
     rebuildHalf('earth0', initialPropsRef.current.earth0World, false);
@@ -919,6 +1379,10 @@ export function VoxelDioramaCanvas({
 
     const onControlsStart = () => {
       cameraTransitioning = false;
+      if (tourActive) {
+        tourActive = false;
+        onTourEndRef.current?.();
+      }
     };
     controls.addEventListener('start', onControlsStart);
 
@@ -939,30 +1403,115 @@ export function VoxelDioramaCanvas({
       cameraTransitioning = true;
     };
 
+    let crisisTrauma = 0;
+
+    const triggerCrisisShake = () => {
+      crisisTrauma = 1.0;
+      pulseRingMat.color.setHex(0xe85a3c);
+      pulseRing.visible = true;
+      growthStartMs = performance.now();
+    };
+
+    const triggerMiracle = (cue: MiracleCue) => {
+      miracleStartMs = performance.now();
+      activeMiracleKind = cue.kind;
+      const cPad = mirrorHalf.world?.topology.centerPad ?? { gx: 14, gz: 14 };
+      const cx = cPad.gx - HALF_GRID + 0.5;
+      const cz = cPad.gz - HALF_GRID + 0.5;
+
+      pulseRing.position.set(cx, 2.35, cz);
+      pulseRingMat.color.setHex(cue.accentHex);
+      pulseRing.visible = true;
+
+      miracleInnerRing.position.set(cx, 2.55, cz);
+      miracleInnerRingMat.color.setHex(cue.accentHex);
+      miracleInnerRing.visible = cue.kind !== 'epoch_bloom';
+
+      miracleBeamMesh.position.set(cx, 13.0, cz);
+      miracleBeamMat.color.setHex(cue.accentHex);
+      miracleBeamMesh.visible = cue.kind === 'singularity_beam';
+
+      miracleBurstMesh.visible = cue.kind !== 'epoch_bloom';
+      for (let i = 0; i < MIRACLE_BURST_COUNT; i++) {
+        _color.setHex(
+          cue.kind === 'knockout_fracture'
+            ? i % 2 === 0
+              ? 0xf97316
+              : 0xd9533f
+            : i % 2 === 0
+              ? cue.accentHex
+              : 0xfef3c7,
+        );
+        miracleBurstMesh.setColorAt(i, _color);
+      }
+      if (miracleBurstMesh.instanceColor) miracleBurstMesh.instanceColor.needsUpdate = true;
+
+      if (cue.kind === 'knockout_fracture') {
+        crisisTrauma = Math.max(crisisTrauma, 0.85);
+      } else if (cue.kind === 'singularity_beam') {
+        crisisTrauma = Math.max(crisisTrauma, 0.52);
+      }
+    };
+
+    const focusOnPoint = (pt: FocusPointCue) => {
+      if (tourActive) {
+        tourActive = false;
+        onTourEndRef.current?.();
+      }
+      _targetLook.set(pt.x, Math.max(-1.0, pt.y), pt.z);
+      _targetPos.set(pt.x + 15.5, Math.max(11.5, pt.y + 13.0), pt.z + 15.5);
+      targetCamZoom = 1.82;
+      cameraTransitioning = true;
+      selectionHalo.position.set(pt.x, Math.max(0.45, pt.y + 0.15), pt.z);
+      selectionHalo.visible = true;
+    };
+
+    const clearSelectionHalo = () => {
+      selectionHalo.visible = false;
+    };
+
+    const setFinaleTour = (active: boolean) => {
+      tourActive = active;
+      if (active) {
+        selectionHalo.visible = false;
+        tourStartMs = performance.now();
+        lastTourStage = -1;
+        lastTourSplitSent = -1;
+        cameraTransitioning = false;
+        onTourStageRef.current?.(0);
+      }
+    };
+
     runtimeApiRef.current = {
       rebuildHalf,
       updateSplit,
       applyCameraPreset,
+      triggerCrisisShake,
+      triggerMiracle,
+      focusOnPoint,
+      clearSelectionHalo,
+      setFinaleTour,
     };
 
-    // Throttled pointer raycast inspection
+    // Throttled pointer raycast inspection + Direct 3D Click-to-Inspect Picking
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     let lastHoverTs = 0;
     let lastHoverKey = '';
+    let pointerDownX = 0;
+    let pointerDownY = 0;
 
-    const handlePointerMove = (e: PointerEvent) => {
-      const now = performance.now();
-      if (now - lastHoverTs < 65) return;
-      lastHoverTs = now;
-
+    const raycastSceneAtClient = (
+      clientX: number,
+      clientY: number,
+    ): { hover: VoxelHoverInfo; clicked: ClickedSceneTarget } | null => {
       const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
 
+      // 1. Landmarks
       const landmarkRoots: THREE.Object3D[] = [
         ...earthHalf.landmarks.map((l) => l.group),
         ...mirrorHalf.landmarks.map((l) => l.group),
@@ -974,19 +1523,89 @@ export function VoxelDioramaCanvas({
         if (!side || !spec) continue;
         const plane = side === 'earth0' ? earthClipPlane : mirrorClipPlane;
         if (plane.distanceToPoint(hit.point) < -0.02) continue;
-        const key = `lm-${side}-${spec.id}`;
-        if (key !== lastHoverKey) {
-          lastHoverKey = key;
-          onHoverRef.current?.({
+        return {
+          hover: {
             title: spec.name,
             subtitle: spec.subtitle,
             worldSide: side,
             isLandmark: true,
-          });
-        }
-        return;
+          },
+          clicked: {
+            id: `lm-${side}-${spec.id}`,
+            title: spec.name,
+            subtitle: spec.subtitle,
+            layer: 'landmark',
+            worldSide: side,
+            isLandmark: true,
+            isChaosMutant: Boolean(spec.isChaosMutant),
+            worldPos: {
+              x: spec.gridX - HALF_GRID + 0.5,
+              y: spec.baseY + 1.2,
+              z: spec.gridZ - HALF_GRID + 0.5,
+            },
+          },
+        };
       }
 
+      // 2. Moving Agents (ships, barges, trains, caravans, satellites)
+      const agentTargets: THREE.Object3D[] = [];
+      if (earthHalf.agentMesh) {
+        earthHalf.agentMesh.userData.worldSide = 'earth0';
+        earthHalf.agentMesh.userData.agents = earthHalf.agents;
+        agentTargets.push(earthHalf.agentMesh);
+      }
+      if (mirrorHalf.agentMesh) {
+        mirrorHalf.agentMesh.userData.worldSide = 'mirror';
+        mirrorHalf.agentMesh.userData.agents = mirrorHalf.agents;
+        agentTargets.push(mirrorHalf.agentMesh);
+      }
+      if (agentTargets.length > 0) {
+        const aHits = raycaster.intersectObjects(agentTargets, false);
+        for (const hit of aHits) {
+          if (hit.instanceId === undefined) continue;
+          const side = hit.object.userData.worldSide as 'earth0' | 'mirror' | undefined;
+          const agents = hit.object.userData.agents as VoxelAgentTrack[] | undefined;
+          if (!side || !agents) continue;
+          const plane = side === 'earth0' ? earthClipPlane : mirrorClipPlane;
+          if (plane.distanceToPoint(hit.point) < -0.02) continue;
+          const ag = agents[hit.instanceId];
+          if (!ag) continue;
+          const agTitle =
+            ag.kind === 'ocean_ship'
+              ? '远洋风帆船队'
+              : ag.kind === 'canal_barge'
+                ? '内陆运河驳船'
+                : ag.kind === 'rail_train'
+                  ? '冷钢专线列车'
+                  : ag.kind === 'orbital_satellite'
+                    ? '近地轨道遥测星'
+                    : ag.kind === 'data_pulse'
+                      ? '城邦光纤数据流'
+                      : ag.kind === 'meridian_orb'
+                        ? '雪崖行气金光'
+                        : '黄昏城邦商队';
+          return {
+            hover: {
+              title: agTitle,
+              subtitle: side === 'earth0' ? '0 号地球流动载体 · 点击聆听见闻' : '镜像世界流动载体 · 点击聆听见闻',
+              worldSide: side,
+              isLandmark: false,
+            },
+            clicked: {
+              id: `agent-${side}-${hit.instanceId}`,
+              title: agTitle,
+              subtitle: '沿着当前时代路网/水系实时穿行的文明动脉',
+              layer: 'agent',
+              worldSide: side,
+              isLandmark: false,
+              agentKind: ag.kind,
+              worldPos: { x: hit.point.x, y: hit.point.y, z: hit.point.z },
+            },
+          };
+        }
+      }
+
+      // 3. Voxel Blocks (Buildings, Infra, Water, Terrain, Subterranean Strata)
       const blockTargets = [...earthHalf.blockMeshes, ...mirrorHalf.blockMeshes];
       const bHits = raycaster.intersectObjects(blockTargets, false);
       for (const hit of bHits) {
@@ -998,20 +1617,70 @@ export function VoxelDioramaCanvas({
         if (plane.distanceToPoint(hit.point) < -0.02) continue;
         const b = blocks[hit.instanceId];
         if (!b) continue;
-        const key = `blk-${side}-${b.label}`;
-        if (key !== lastHoverKey) {
-          lastHoverKey = key;
-          onHoverRef.current?.({
+        const sub =
+          b.layer === 'strata'
+            ? '浮空地质剖面矿脉层 · 敲除对应资源将直接掏空矿层'
+            : side === 'earth0'
+              ? '0 号现实地球对照剖面 · 点击聆听市民心声'
+              : '当前镜像世界演化实体 · 点击聆听市民心声';
+        const targetLayer = b.layer === 'foliage' ? 'terrain' : b.layer;
+        return {
+          hover: {
             title: b.label,
-            subtitle:
-              b.layer === 'strata'
-                ? '浮空地质剖面矿脉层 · 敲除对应资源将直接掏空矿层'
-                : side === 'earth0'
-                  ? '0 号现实地球对照剖面'
-                  : '当前镜像世界演化实体',
+            subtitle: sub,
             worldSide: side,
             isLandmark: false,
-          });
+          },
+          clicked: {
+            id: `blk-${side}-${b.layer}-${hit.instanceId}`,
+            title: b.label,
+            subtitle: sub,
+            layer: targetLayer,
+            worldSide: side,
+            isLandmark: false,
+            worldPos: { x: b.x, y: b.y + b.sy * 0.5, z: b.z },
+          },
+        };
+      }
+
+      return null;
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      pointerDownX = e.clientX;
+      pointerDownY = e.clientY;
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      if (isTitleTourRef.current) return;
+      const dragDist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
+      if (dragDist > 6) return; // User was orbiting/panning, not clicking
+      const hit = raycastSceneAtClient(e.clientX, e.clientY);
+      if (hit) {
+        selectionHalo.position.set(
+          hit.clicked.worldPos.x,
+          Math.max(0.45, hit.clicked.worldPos.y + 0.12),
+          hit.clicked.worldPos.z,
+        );
+        selectionHalo.visible = true;
+        onSelectRef.current?.(hit.clicked);
+      } else {
+        selectionHalo.visible = false;
+        onSelectRef.current?.(null);
+      }
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const now = performance.now();
+      if (now - lastHoverTs < 65) return;
+      lastHoverTs = now;
+
+      const hit = raycastSceneAtClient(e.clientX, e.clientY);
+      if (hit) {
+        const key = `${hit.clicked.id}`;
+        if (key !== lastHoverKey) {
+          lastHoverKey = key;
+          onHoverRef.current?.(hit.hover);
         }
         return;
       }
@@ -1029,6 +1698,8 @@ export function VoxelDioramaCanvas({
       }
     };
 
+    renderer.domElement.addEventListener('pointerdown', handlePointerDown, { passive: true });
+    renderer.domElement.addEventListener('pointerup', handlePointerUp, { passive: true });
     renderer.domElement.addEventListener('pointermove', handlePointerMove, { passive: true });
     renderer.domElement.addEventListener('pointerleave', handlePointerLeave);
 
@@ -1089,7 +1760,13 @@ export function VoxelDioramaCanvas({
         camera.bottom = -FRUSTUM_SIZE / 2;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h, false);
-        renderer.render(scene, camera);
+        if (composer) {
+          composer.setSize(w, h);
+        }
+        if (bloomPass) {
+          bloomPass.setSize(w, h);
+        }
+        renderFrame();
         emitProjectedPins(true);
       }
     });
@@ -1230,12 +1907,19 @@ export function VoxelDioramaCanvas({
       prevTime = now;
       elapsed += dt;
 
-      // Smoothly interpolate Dynamic Era & Cultural Lighting Mood using wallDt!
+      // Smoothly interpolate Dynamic Era & Cultural Lighting Mood + Sky Dome using wallDt!
       const mood = LIGHTING_MOODS[targetLightingMood];
       const lk = 1 - Math.exp(-4.2 * wallDt);
       _bgTarget.setHex(mood.bgHex);
       bgColor.lerp(_bgTarget, lk);
       fog.color.copy(bgColor);
+      _skyTopTarget.setHex(mood.skyTop);
+      skyTopColor.lerp(_skyTopTarget, lk);
+      _skyHorizonTarget.setHex(mood.skyHorizon);
+      skyHorizonColor.lerp(_skyHorizonTarget, lk);
+      starMat.opacity += (mood.starOpacity - starMat.opacity) * lk;
+      starField.rotation.y += dt * 0.008;
+
       _sunColorTarget.setHex(mood.sunColor);
       keyLight.color.lerp(_sunColorTarget, lk);
       keyLight.intensity += (mood.sunIntensity - keyLight.intensity) * lk;
@@ -1252,9 +1936,16 @@ export function VoxelDioramaCanvas({
       renderer.toneMappingExposure += (mood.exposure - renderer.toneMappingExposure) * lk;
 
       // Living beacon & chaos anomaly light breathing
-      capitalGlowLight.intensity = 4.6 + Math.sin(elapsed * 2.1) * 1.1;
+      capitalGlowLight.intensity = 5.0 + Math.sin(elapsed * 2.1) * 1.15;
       if (hasActiveChaosLight) {
-        chaosGlowLight.intensity = 8.0 + Math.sin(elapsed * 3.8) * 2.4;
+        chaosGlowLight.intensity = 7.8 + Math.sin(elapsed * 3.8) * 2.4;
+      }
+
+      // Gentle breathing on 3D Selection Halo
+      if (selectionHalo.visible) {
+        const hs = 1.0 + Math.sin(elapsed * 4.2) * 0.12;
+        selectionHalo.scale.setScalar(hs);
+        selectionHalo.rotation.z = elapsed * 0.65;
       }
 
       // Advance wall-clock 1.65s staged morphogenesis growth + golden expanding pulse ring
@@ -1267,14 +1958,143 @@ export function VoxelDioramaCanvas({
         pulseRing.scale.setScalar(1 + rp * 16.5);
         pulseRingMat.opacity = (1 - rp) * 0.72;
       } else {
-        if (pulseRing.visible) pulseRing.visible = false;
+        if (pulseRing.visible && (now - miracleStartMs) / 1000 > 1.4) {
+          pulseRing.visible = false;
+        }
         if (growthPendingFinalize) {
           snapFinal = true;
           growthPendingFinalize = false;
         }
       }
 
-      if (cameraTransitioning) {
+      // Advance Divine Miracle VFX (Celestial Light Pillar + Fracture Shockwave + Burst Debris)
+      const miracleAge = (now - miracleStartMs) / 1000;
+      if (miracleAge < 1.45) {
+        const mp = miracleAge / 1.45;
+        const cPad = mirrorHalf.world?.topology.centerPad ?? { gx: 14, gz: 14 };
+        const mcx = cPad.gx - HALF_GRID + 0.5;
+        const mcz = cPad.gz - HALF_GRID + 0.5;
+
+        if (activeMiracleKind === 'singularity_beam') {
+          miracleBeamMesh.visible = true;
+          const beamWidth = Math.max(0.08, 1.35 - mp * 1.15);
+          miracleBeamMesh.scale.set(beamWidth, 1, beamWidth);
+          miracleBeamMat.opacity = Math.sin(mp * Math.PI) * 0.62;
+        } else {
+          miracleBeamMesh.visible = false;
+        }
+
+        if (activeMiracleKind !== 'epoch_bloom') {
+          miracleInnerRing.visible = mp < 0.88;
+          miracleInnerRing.scale.setScalar(0.8 + mp * 12.5);
+          miracleInnerRingMat.opacity = (1 - mp) * 0.85;
+
+          miracleBurstMesh.visible = true;
+          const isUpwardBeam = activeMiracleKind === 'singularity_beam';
+          for (let i = 0; i < MIRACLE_BURST_COUNT; i++) {
+            const dx = burstSeeds[i * 4 + 0];
+            const dz = burstSeeds[i * 4 + 1];
+            const rSpd = burstSeeds[i * 4 + 2];
+            const vSpd = burstSeeds[i * 4 + 3];
+            const bx = mcx + dx * rSpd * mp * (isUpwardBeam ? 0.55 : 1.15);
+            const bz = mcz + dz * rSpd * mp * (isUpwardBeam ? 0.55 : 1.15);
+            const by = isUpwardBeam
+              ? 1.5 + vSpd * mp * 2.2
+              : Math.max(0.4, 2.2 + vSpd * mp - 6.8 * mp * mp);
+            const s = Math.max(0.01, (1 - mp) * (isUpwardBeam ? 0.24 : 0.34));
+            _pos.set(bx, by, bz);
+            _quat.setFromAxisAngle(_up, elapsed * 5 + i);
+            _scale.set(s, s * (isUpwardBeam ? 2.4 : 1.0), s);
+            _mat4.compose(_pos, _quat, _scale);
+            miracleBurstMesh.setMatrixAt(i, _mat4);
+          }
+          miracleBurstMesh.instanceMatrix.needsUpdate = true;
+        }
+      } else {
+        if (miracleBeamMesh.visible) miracleBeamMesh.visible = false;
+        if (miracleInnerRing.visible) miracleInnerRing.visible = false;
+        if (miracleBurstMesh.visible) miracleBurstMesh.visible = false;
+      }
+
+      // 4-Stage Choreographed Cinematic Finale Tour OR Title Orbit OR Preset Glide
+      if (tourActive) {
+        const tTour = (now - tourStartMs) / 1000;
+        const cPad = mirrorHalf.world?.topology.centerPad ?? { gx: 14, gz: 14 };
+        const capX = cPad.gx - HALF_GRID + 0.5;
+        const capZ = cPad.gz - HALF_GRID + 0.5;
+        const chaosLm = mirrorHalf.world?.landmarks.find((l) => l.isChaosMutant);
+        const nePad = mirrorHalf.world?.topology.nePad ?? { gx: 20, gz: 7 };
+        const featX = chaosLm ? chaosLm.gridX - HALF_GRID + 0.5 : nePad.gx - HALF_GRID + 0.5;
+        const featZ = chaosLm ? chaosLm.gridZ - HALF_GRID + 0.5 : nePad.gz - HALF_GRID + 0.5;
+
+        let stageIdx = 0;
+        let desiredZoom = 1.05;
+        if (tTour < 4.2) {
+          stageIdx = 0;
+          const a = Math.PI * 0.2 + (tTour / 4.2) * 0.85;
+          _targetPos.set(Math.cos(a) * 34, 23.5, Math.sin(a) * 34);
+          _targetLook.set(0, -0.6, 0);
+          desiredZoom = 1.04;
+        } else if (tTour < 8.4) {
+          stageIdx = 1;
+          const p = (tTour - 4.2) / 4.2;
+          const a = Math.PI * 0.35 + p * 0.9;
+          _targetPos.set(capX + Math.cos(a) * 19, 13.5, capZ + Math.sin(a) * 19);
+          _targetLook.set(capX, 2.2, capZ);
+          desiredZoom = 1.54;
+        } else if (tTour < 12.6) {
+          stageIdx = 2;
+          const p = (tTour - 8.4) / 4.2;
+          const a = -Math.PI * 0.25 + p * 0.95;
+          _targetPos.set(featX + Math.cos(a) * 18, 12.8, featZ + Math.sin(a) * 18);
+          _targetLook.set(featX, 2.0, featZ);
+          desiredZoom = 1.6;
+        } else if (tTour < 18.0) {
+          stageIdx = 3;
+          const p = (tTour - 12.6) / 5.4;
+          const a = Math.PI * 0.26 - p * 0.36;
+          _targetPos.set(Math.cos(a) * 33, 21.5, Math.sin(a) * 33);
+          _targetLook.set(0, -1.0, 0);
+          desiredZoom = 1.06;
+          // Animated Earth-0 Mirror Curtain sweep: 0 -> 1 -> 0.5
+          const splitSweep =
+            p < 0.55 ? p / 0.55 : 1.0 - ((p - 0.55) / 0.45) * 0.5;
+          const clampedSplit = Math.max(0, Math.min(1, splitSweep));
+          updateSplit(clampedSplit);
+          if (Math.abs(clampedSplit - lastTourSplitSent) > 0.025) {
+            lastTourSplitSent = clampedSplit;
+            onTourSplitRef.current?.(clampedSplit);
+          }
+        } else {
+          tourActive = false;
+          updateSplit(0.5);
+          onTourSplitRef.current?.(0.5);
+          onTourEndRef.current?.();
+        }
+
+        if (tourActive) {
+          if (stageIdx !== lastTourStage) {
+            lastTourStage = stageIdx;
+            onTourStageRef.current?.(stageIdx);
+          }
+          const tk = 1 - Math.exp(-3.4 * wallDt);
+          camera.position.lerp(_targetPos, tk);
+          controls.target.lerp(_targetLook, tk);
+          camera.zoom += (desiredZoom - camera.zoom) * tk;
+          camera.updateProjectionMatrix();
+        }
+      } else if (isTitleTourRef.current && !isSoftwareGl) {
+        const orbitAngle = Math.PI * 0.25 + elapsed * 0.075;
+        const radius = 38.5;
+        camera.position.set(
+          Math.cos(orbitAngle) * radius,
+          22.8 + Math.sin(elapsed * 0.25) * 1.2,
+          Math.sin(orbitAngle) * radius,
+        );
+        controls.target.set(-3.2, -0.8, 0.8);
+        camera.zoom = 1.06;
+        camera.updateProjectionMatrix();
+      } else if (cameraTransitioning) {
         const k = 1 - Math.exp(-7.0 * wallDt);
         camera.position.lerp(_targetPos, k);
         controls.target.lerp(_targetLook, k);
@@ -1293,7 +2113,24 @@ export function VoxelDioramaCanvas({
         }
       }
 
+      // Subtle trauma camera shake on crisis / crossroads / chaos shock
+      let shakeOffsetX = 0;
+      let shakeOffsetY = 0;
+      if (crisisTrauma > 0.005) {
+        const mag = crisisTrauma * crisisTrauma * 0.65;
+        shakeOffsetX = Math.sin(elapsed * 47.0) * mag;
+        shakeOffsetY = Math.cos(elapsed * 53.0) * mag * 0.7;
+        camera.position.x += shakeOffsetX;
+        camera.position.y += shakeOffsetY;
+        crisisTrauma = Math.max(0, crisisTrauma - wallDt * 1.75);
+      }
+
       controls.update();
+
+      if (shakeOffsetX !== 0 || shakeOffsetY !== 0) {
+        camera.position.x -= shakeOffsetX;
+        camera.position.y -= shakeOffsetY;
+      }
 
       animateHalf(earthHalf, dt, elapsed, GROWTH_DURATION + 1, false, false);
       animateHalf(mirrorHalf, dt, elapsed, growthAge, growthActive, snapFinal);
@@ -1314,6 +2151,72 @@ export function VoxelDioramaCanvas({
         waterfallMesh.setMatrixAt(i, _mat4);
       }
       waterfallMesh.instanceMatrix.needsUpdate = true;
+
+      // Animate Live Environmental Phenomena
+      if (seaFogBankGroup.visible) {
+        for (let i = 0; i < fogBankMeshes.length; i++) {
+          const ang = (i / fogBankMeshes.length) * Math.PI * 2 + elapsed * 0.045 * (i % 2 === 0 ? 1 : -1);
+          const rad = 10.6 + Math.sin(elapsed * 0.35 + i) * 1.3;
+          fogBankMeshes[i].position.set(
+            Math.cos(ang) * rad,
+            0.78 + Math.sin(elapsed * 0.5 + i) * 0.18,
+            Math.sin(ang) * rad,
+          );
+          fogBankMeshes[i].rotation.z = elapsed * 0.05 + i;
+        }
+      }
+
+      if (emberMesh.visible) {
+        for (let i = 0; i < EMBER_COUNT; i++) {
+          const bx = emberSeeds[i * 4 + 0];
+          const bz = emberSeeds[i * 4 + 1];
+          const p = (emberSeeds[i * 4 + 2] + elapsed * 0.24) % 1;
+          const sz = emberSeeds[i * 4 + 3] * Math.sin(p * Math.PI);
+          _pos.set(
+            bx + Math.sin(elapsed * 1.8 + i) * 0.8,
+            0.8 + p * 8.2,
+            bz + Math.cos(elapsed * 1.5 + i) * 0.8,
+          );
+          _quat.setFromAxisAngle(_up, elapsed * 3.0 + i);
+          _scale.setScalar(Math.max(0.01, sz));
+          _mat4.compose(_pos, _quat, _scale);
+          emberMesh.setMatrixAt(i, _mat4);
+        }
+        emberMesh.instanceMatrix.needsUpdate = true;
+      }
+
+      if (auroraGroup.visible) {
+        for (let i = 0; i < auroraPlanes.length; i++) {
+          auroraPlanes[i].position.y = 7.4 + Math.sin(elapsed * 0.7 + i * 1.6) * 0.55;
+        }
+        auroraMat.opacity =
+          Math.min(0.62, 0.18 + activePhenomena.maglevAurora * 0.42) *
+          (0.84 + Math.sin(elapsed * 1.3) * 0.16);
+      }
+
+      if (searchlightGroup.visible) {
+        searchlightPivots[0].rotation.y = Math.sin(elapsed * 0.55) * 1.15;
+        searchlightPivots[1].rotation.y = Math.PI + Math.cos(elapsed * 0.48) * 1.1;
+      }
+
+      if (lanternMesh.visible) {
+        for (let i = 0; i < LANTERN_COUNT; i++) {
+          const bx = lanternSeeds[i * 4 + 0];
+          const bz = lanternSeeds[i * 4 + 1];
+          const p = (lanternSeeds[i * 4 + 2] + elapsed * 0.055) % 1;
+          const sz = lanternSeeds[i * 4 + 3] * (0.4 + Math.sin(p * Math.PI) * 0.75);
+          _pos.set(
+            bx + Math.sin(elapsed * 0.65 + i) * 0.55,
+            2.2 + p * 7.8,
+            bz + Math.cos(elapsed * 0.58 + i) * 0.55,
+          );
+          _quat.identity();
+          _scale.set(sz * 0.9, sz * 1.35, sz * 0.9);
+          _mat4.compose(_pos, _quat, _scale);
+          lanternMesh.setMatrixAt(i, _mat4);
+        }
+        lanternMesh.instanceMatrix.needsUpdate = true;
+      }
 
       // Animate atmosphere particles
       if (atmoMesh.visible && mirrorHalf.world) {
@@ -1342,7 +2245,7 @@ export function VoxelDioramaCanvas({
       textures.waterBump.offset.x = (elapsed * 0.04) % 1;
       textures.waterBump.offset.y = (elapsed * 0.025) % 1;
 
-      renderer.render(scene, camera);
+      renderFrame();
       emitProjectedPins(false);
       afterDraw(tick);
     };
@@ -1350,7 +2253,7 @@ export function VoxelDioramaCanvas({
     // Immediate synchronous first-frame render & initial pin projection
     animateHalf(earthHalf, 0.016, 0, GROWTH_DURATION + 1, false, false);
     animateHalf(mirrorHalf, 0.016, 0, GROWTH_DURATION + 1, false, false);
-    renderer.render(scene, camera);
+    renderFrame();
     emitProjectedPins(true);
     rafId = requestAnimationFrame(tick);
 
@@ -1364,6 +2267,8 @@ export function VoxelDioramaCanvas({
       controls.removeEventListener('start', onControlsStart);
       controls.dispose();
 
+      renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
+      renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       renderer.domElement.removeEventListener('pointermove', handlePointerMove);
       renderer.domElement.removeEventListener('pointerleave', handlePointerLeave);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
@@ -1382,6 +2287,26 @@ export function VoxelDioramaCanvas({
       curtain.dispose();
       pulseRingGeo.dispose();
       pulseRingMat.dispose();
+      miracleBeamGeo.dispose();
+      miracleBeamMat.dispose();
+      miracleInnerRingGeo.dispose();
+      miracleInnerRingMat.dispose();
+      selectionHaloGeo.dispose();
+      selectionHaloMat.dispose();
+      miracleBurstMesh.dispose();
+      miracleBurstMat.dispose();
+      fogBankGeo.dispose();
+      fogBankMat.dispose();
+      softMistTex.dispose();
+      emberMesh.dispose();
+      emberMat.dispose();
+      auroraPlaneGeo.dispose();
+      auroraMat.dispose();
+      auroraTex.dispose();
+      beamConeGeo.dispose();
+      beamConeMat.dispose();
+      lanternMesh.dispose();
+      lanternMat.dispose();
       archKit.dispose();
       agentGeo.dispose();
       shadowDiscGeo.dispose();
@@ -1392,6 +2317,12 @@ export function VoxelDioramaCanvas({
       waterfallMat.dispose();
       atmoMesh.dispose();
       atmoMat.dispose();
+      skyGeo.dispose();
+      skyMat.dispose();
+      starGeo.dispose();
+      starMat.dispose();
+      composer?.dispose();
+      bloomPass?.dispose();
       textures.dispose();
       envTarget.dispose();
       pmremGenerator.dispose();
@@ -1419,6 +2350,37 @@ export function VoxelDioramaCanvas({
     if (cameraPresetTrigger === 0) return;
     runtimeApiRef.current?.applyCameraPreset(cameraPreset);
   }, [cameraPreset, cameraPresetTrigger]);
+
+  useEffect(() => {
+    if (!isTitleTour && !finaleTourActiveRef.current) {
+      runtimeApiRef.current?.applyCameraPreset(cameraPreset);
+    }
+  }, [isTitleTour, cameraPreset]);
+
+  useEffect(() => {
+    if (crisisShakeKey === 0) return;
+    runtimeApiRef.current?.triggerCrisisShake();
+  }, [crisisShakeKey]);
+
+  useEffect(() => {
+    if (!miracleCue || miracleCue.seq === 0) return;
+    runtimeApiRef.current?.triggerMiracle(miracleCue);
+  }, [miracleCue]);
+
+  useEffect(() => {
+    if (!focusPoint || focusPoint.seq === 0) return;
+    runtimeApiRef.current?.focusOnPoint(focusPoint);
+  }, [focusPoint]);
+
+  useEffect(() => {
+    if (!hasSelection) {
+      runtimeApiRef.current?.clearSelectionHalo();
+    }
+  }, [hasSelection]);
+
+  useEffect(() => {
+    runtimeApiRef.current?.setFinaleTour(finaleTourActive);
+  }, [finaleTourActive]);
 
   return (
     <div
