@@ -1384,6 +1384,147 @@ class CivilizationSoundEngine {
       attack: 0.01,
     });
   }
+
+  private lastScaleNoteAt = 0;
+
+  /**
+   * Musical Scale Toy Foley: hovering or clicking buildings on the 3D island plays a
+   * delicate note locked to the active civilization's scale, turning the world into a living instrument.
+   */
+  public playScaleNote(normalizedPitch: number, mode: 'hover' | 'click' = 'click') {
+    if (!this.ensureContext()) return;
+    const nowMs = performance.now();
+    const cooldown = mode === 'hover' ? 115 : 40;
+    if (nowMs - this.lastScaleNoteAt < cooldown) return;
+    this.lastScaleNoteAt = nowMs;
+
+    const p = this.profile;
+    const scale = p.scaleHz.length > 0 ? p.scaleHz : [261.63, 293.66, 329.63, 392.0, 440.0];
+    const clamped = Math.max(0, Math.min(0.999, normalizedPitch));
+    const idx = Math.floor(clamped * scale.length);
+    const octaveMul = clamped > 0.72 ? 2 : 1;
+    const freq = (scale[idx] ?? 329.63) * octaveMul;
+
+    if (mode === 'hover') {
+      this.playFilteredVoice({
+        freq,
+        duration: 0.16,
+        attack: 0.008,
+        type: 'sine',
+        gainPeak: 0.014,
+        filterHz: Math.min(1800, p.filterHz * 1.1),
+      });
+      return;
+    }
+
+    if (p.foleyKind === 'brass' || p.foleyKind === 'organ') {
+      this.playBellPartials(freq, [[1, 0.9], [2.01, 0.36], [2.98, 0.16]], 0.75, 0.036, 0);
+    } else if (p.foleyKind === 'crystal' || p.foleyKind === 'synth') {
+      this.playFmCrystal(freq * 1.5, 0.42, 0.032, 0);
+    } else {
+      this.playFilteredVoice({
+        freq,
+        duration: 0.34,
+        attack: 0.008,
+        type: p.wave === 'sawtooth' ? 'triangle' : p.wave,
+        gainPeak: 0.04,
+        filterHz: Math.min(2200, p.filterHz * 1.25),
+      });
+    }
+  }
+
+  /** God-Hand Meteor Strike: whistling sky descent -> tectonic sub-bass boom -> scattering debris */
+  public playMeteorImpact() {
+    if (!this.ensureContext()) return;
+    // 1. Brief whistling sky streak
+    this.playFilteredVoice({
+      freq: 980,
+      endFreq: 165,
+      duration: 0.24,
+      attack: 0.01,
+      type: 'sine',
+      gainPeak: 0.036,
+      filterHz: 1400,
+    });
+    // 2. Sub-bass seismic slam at impact moment (0.18s)
+    this.playFilteredVoice({
+      freq: 86,
+      endFreq: 26,
+      duration: 0.95,
+      attack: 0.008,
+      type: 'sine',
+      gainPeak: 0.145,
+      filterHz: 240,
+      delay: 0.17,
+    });
+    // 3. Fiery shockwave crackle & stone debris scatter
+    this.playNoiseBurst({
+      duration: 0.45,
+      filterType: 'lowpass',
+      filterHz: 780,
+      filterQ: 1.1,
+      gainPeak: 0.072,
+      attack: 0.008,
+      delay: 0.17,
+    });
+    this.playBellPartials(124, [[1, 0.8], [1.41, 0.52], [2.62, 0.22]], 1.35, 0.04, 0.19);
+  }
+
+  /** God-Hand Blessing Spark: shimmering 4-note ascending civilization-scale arpeggio */
+  public playBlessingSpark() {
+    if (!this.ensureContext()) return;
+    const s = this.profile.scaleHz.length >= 4 ? this.profile.scaleHz : [261.63, 329.63, 392.0, 523.25];
+    const indices = [0, 1, 2, Math.min(4, s.length - 1)];
+    indices.forEach((idx, i) => {
+      const f = (s[idx % s.length] ?? 329.63) * (i === 3 ? 2 : 1);
+      this.playFmCrystal(f, 0.58 + i * 0.1, 0.028, i * 0.065);
+      this.playFilteredVoice({
+        freq: f * 0.5,
+        duration: 0.65,
+        attack: 0.02,
+        type: 'sine',
+        gainPeak: 0.022,
+        filterHz: 1600,
+        delay: i * 0.065,
+      });
+    });
+  }
+
+  /** God-Hand Whisper Sonar: resonant acoustic ping sweeping across the city */
+  public playWhisperSonar() {
+    if (!this.ensureContext()) return;
+    const root = (this.profile.scaleHz[2] ?? 392) * 1.5;
+    this.playBellPartials(root, [[1, 1.0], [2.0, 0.25]], 1.25, 0.036, 0);
+    this.playFilteredVoice({
+      freq: root * 0.5,
+      endFreq: root * 0.75,
+      duration: 0.75,
+      attack: 0.04,
+      type: 'sine',
+      gainPeak: 0.025,
+      filterHz: 1200,
+      delay: 0.06,
+    });
+    this.playNoiseBurst({
+      duration: 0.5,
+      filterType: 'bandpass',
+      filterHz: 1450,
+      filterQ: 3.2,
+      gainPeak: 0.018,
+      attack: 0.08,
+      delay: 0.04,
+    });
+  }
+
+  /** Subtle herald chime when a live interactive Omen surfaces on the 3D island */
+  public playOmenChime(isCrisis: boolean) {
+    if (!this.ensureContext()) return;
+    const s = this.profile.scaleHz;
+    const f1 = s[0] ?? 261.63;
+    const f2 = isCrisis ? f1 * 1.414 : (s[Math.min(2, s.length - 1)] ?? 392);
+    this.playBellPartials(f1 * 1.5, [[1, 0.9], [2.0, 0.3]], 0.85, 0.028, 0);
+    this.playBellPartials(f2 * 1.5, [[1, 0.85], [2.0, 0.25]], 0.95, 0.026, 0.14);
+  }
 }
 
 export const soundFx = new CivilizationSoundEngine();

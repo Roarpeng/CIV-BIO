@@ -20,6 +20,7 @@ import {
   type VoxelShapeKind,
 } from './voxelMaterials';
 import type { ClickedSceneTarget } from './citizenVignetteModel';
+import type { GodHandToolId, TimeOfDayMode } from './livingWorldLoop';
 import type { PhenomenonProfile } from './terrainTopology';
 import {
   HALF_GRID,
@@ -62,6 +63,25 @@ export interface ProjectedLandmarkPin {
   accentHex: string;
 }
 
+export interface WorldAnchorSpec {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface ProjectedAnchorPos {
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
+export interface GodHandTriggerCue {
+  seq: number;
+  tool: Exclude<GodHandToolId, 'observe'>;
+  worldPos: { x: number; y: number; z: number };
+}
+
 interface VoxelDioramaCanvasProps {
   earth0World: VoxelWorldModel;
   mirrorWorld: VoxelWorldModel;
@@ -75,9 +95,19 @@ interface VoxelDioramaCanvasProps {
   focusPoint?: FocusPointCue | null;
   hasSelection?: boolean;
   finaleTourActive?: boolean;
+  godHandTool?: GodHandToolId;
+  timeOfDayMode?: TimeOfDayMode;
+  godHandCue?: GodHandTriggerCue | null;
+  worldAnchors?: WorldAnchorSpec[];
   onHoverInfo?: (info: VoxelHoverInfo | null) => void;
   onSelectTarget?: (target: ClickedSceneTarget | null) => void;
+  onGodHandAction?: (action: {
+    tool: Exclude<GodHandToolId, 'observe'>;
+    worldPos: { x: number; y: number; z: number };
+  }) => void;
+  onHoverMusicalHint?: (normalizedPitch: number) => void;
   onProjectedPins?: (pins: ProjectedLandmarkPin[]) => void;
+  onProjectedAnchors?: (anchors: Record<string, ProjectedAnchorPos>) => void;
   onTourStageChange?: (stage: number) => void;
   onTourSplitUpdate?: (ratio: number) => void;
   onTourEnd?: () => void;
@@ -522,9 +552,16 @@ export function VoxelDioramaCanvas({
   focusPoint = null,
   hasSelection = false,
   finaleTourActive = false,
+  godHandTool = 'observe',
+  timeOfDayMode = 'dusk',
+  godHandCue = null,
+  worldAnchors = [],
   onHoverInfo,
   onSelectTarget,
+  onGodHandAction,
+  onHoverMusicalHint,
   onProjectedPins,
+  onProjectedAnchors,
   onTourStageChange,
   onTourSplitUpdate,
   onTourEnd,
@@ -534,8 +571,14 @@ export function VoxelDioramaCanvas({
   onHoverRef.current = onHoverInfo;
   const onSelectRef = useRef(onSelectTarget);
   onSelectRef.current = onSelectTarget;
+  const onGodHandActionRef = useRef(onGodHandAction);
+  onGodHandActionRef.current = onGodHandAction;
+  const onHoverMusicalHintRef = useRef(onHoverMusicalHint);
+  onHoverMusicalHintRef.current = onHoverMusicalHint;
   const onPinsRef = useRef(onProjectedPins);
   onPinsRef.current = onProjectedPins;
+  const onAnchorsRef = useRef(onProjectedAnchors);
+  onAnchorsRef.current = onProjectedAnchors;
   const onTourStageRef = useRef(onTourStageChange);
   onTourStageRef.current = onTourStageChange;
   const onTourSplitRef = useRef(onTourSplitUpdate);
@@ -546,6 +589,12 @@ export function VoxelDioramaCanvas({
   isTitleTourRef.current = isTitleTour;
   const finaleTourActiveRef = useRef(finaleTourActive);
   finaleTourActiveRef.current = finaleTourActive;
+  const godHandToolRef = useRef<GodHandToolId>(godHandTool);
+  godHandToolRef.current = godHandTool;
+  const timeOfDayModeRef = useRef<TimeOfDayMode>(timeOfDayMode);
+  timeOfDayModeRef.current = timeOfDayMode;
+  const worldAnchorsRef = useRef<WorldAnchorSpec[]>(worldAnchors);
+  worldAnchorsRef.current = worldAnchors;
 
   const runtimeApiRef = useRef<{
     rebuildHalf: (side: 'earth0' | 'mirror', world: VoxelWorldModel, withGrowth: boolean) => void;
@@ -553,6 +602,8 @@ export function VoxelDioramaCanvas({
     applyCameraPreset: (preset: CameraPresetId) => void;
     triggerCrisisShake: () => void;
     triggerMiracle: (cue: MiracleCue) => void;
+    triggerGodHandVfx: (cue: GodHandTriggerCue) => void;
+    projectAnchorsNow: () => void;
     focusOnPoint: (pt: FocusPointCue) => void;
     clearSelectionHalo: () => void;
     setFinaleTour: (active: boolean) => void;
@@ -837,6 +888,83 @@ export function VoxelDioramaCanvas({
     selectionHalo.visible = false;
     scene.add(selectionHalo);
 
+    // 3b. Interactive 3D Hover Reticle (glides across buildings & changes color per God-Hand tool)
+    const hoverReticleGeo = new THREE.RingGeometry(0.58, 0.78, 32);
+    hoverReticleGeo.rotateX(-Math.PI / 2);
+    const hoverReticleMat = new THREE.MeshBasicMaterial({
+      color: 0xe6b653,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const hoverReticle = new THREE.Mesh(hoverReticleGeo, hoverReticleMat);
+    hoverReticle.visible = false;
+    scene.add(hoverReticle);
+
+    // 3c. Tactile 3D God-Hand VFX Pool (Meteor Strike / Blessing Fireflies / Whisper Sonar Ring)
+    const godMeteorGeo = new THREE.SphereGeometry(0.46, 12, 10);
+    const godMeteorMat = new THREE.MeshBasicMaterial({
+      color: 0xffb347,
+      transparent: true,
+      opacity: 0.96,
+    });
+    const godMeteorMesh = new THREE.Mesh(godMeteorGeo, godMeteorMat);
+    godMeteorMesh.visible = false;
+    scene.add(godMeteorMesh);
+
+    const godShockRingGeo = new THREE.RingGeometry(0.42, 0.88, 48);
+    godShockRingGeo.rotateX(-Math.PI / 2);
+    const godShockRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const godShockRing = new THREE.Mesh(godShockRingGeo, godShockRingMat);
+    godShockRing.visible = false;
+    scene.add(godShockRing);
+
+    const godCraterGeo = new THREE.CircleGeometry(1.35, 24);
+    godCraterGeo.rotateX(-Math.PI / 2);
+    const godCraterMat = new THREE.MeshBasicMaterial({
+      color: 0x3b1812,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const godCraterMesh = new THREE.Mesh(godCraterGeo, godCraterMat);
+    godCraterMesh.visible = false;
+    scene.add(godCraterMesh);
+
+    const godImpactLight = new THREE.PointLight(0xff9f43, 0, 18, 1.4);
+    scene.add(godImpactLight);
+
+    const GOD_SPARK_COUNT = 32;
+    const godSparkGeo = new THREE.BoxGeometry(1, 1, 1);
+    const godSparkMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const godSparkMesh = new THREE.InstancedMesh(godSparkGeo, godSparkMat, GOD_SPARK_COUNT);
+    godSparkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    godSparkMesh.visible = false;
+    const godSparkSeeds = new Float32Array(GOD_SPARK_COUNT * 4);
+    for (let i = 0; i < GOD_SPARK_COUNT; i++) {
+      const a = (i / GOD_SPARK_COUNT) * Math.PI * 2 + (i % 3) * 0.25;
+      godSparkSeeds[i * 4 + 0] = Math.cos(a);
+      godSparkSeeds[i * 4 + 1] = Math.sin(a);
+      godSparkSeeds[i * 4 + 2] = 2.6 + (i % 5) * 1.1; // radial velocity
+      godSparkSeeds[i * 4 + 3] = 4.0 + (i % 4) * 1.5; // upward velocity
+    }
+    scene.add(godSparkMesh);
+
     const textures = createProceduralTextureSuite(renderer.capabilities.getMaxAnisotropy());
     const archKit = createArchitecturalGeometryKit();
     const agentGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -1025,6 +1153,28 @@ export function VoxelDioramaCanvas({
     }
     seaFogBankGroup.visible = false;
     scene.add(seaFogBankGroup);
+
+    // 5a-2. Ambient Floating-Island Sky Cloud Wisps (always gently drifting around diorama rim)
+    const rimCloudGroup = new THREE.Group();
+    const rimCloudGeo = new THREE.PlaneGeometry(11.5, 7.5);
+    rimCloudGeo.rotateX(-Math.PI / 2);
+    const rimCloudMat = new THREE.MeshBasicMaterial({
+      map: softMistTex,
+      color: 0xdbeafe,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+    });
+    const rimCloudMeshes: THREE.Mesh[] = [];
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const m = new THREE.Mesh(rimCloudGeo, rimCloudMat);
+      m.position.set(Math.cos(ang) * 17.5, -1.2 + (i % 3) * 1.35, Math.sin(ang) * 17.5);
+      m.renderOrder = -1;
+      rimCloudGroup.add(m);
+      rimCloudMeshes.push(m);
+    }
+    scene.add(rimCloudGroup);
 
     // 5b. Volcanic Lava Embers & Crimson Ash Rain (42 glowing tumbling embers)
     const EMBER_COUNT = 42;
@@ -1482,12 +1632,62 @@ export function VoxelDioramaCanvas({
       }
     };
 
+    let godVfxStartMs = -10000;
+    let godVfxTool: Exclude<GodHandToolId, 'observe'> = 'bless';
+    const godVfxTarget = new THREE.Vector3();
+    let godCraterStartMs = -20000;
+
+    const triggerGodHandVfx = (cue: GodHandTriggerCue) => {
+      godVfxStartMs = performance.now();
+      godVfxTool = cue.tool;
+      godVfxTarget.set(cue.worldPos.x, Math.max(0.45, cue.worldPos.y), cue.worldPos.z);
+
+      if (cue.tool === 'meteor') {
+        godMeteorMat.color.setHex(0xff9f43);
+        godMeteorMesh.visible = true;
+        godShockRingMat.color.setHex(0xf97316);
+        godImpactLight.color.setHex(0xff6b35);
+        godImpactLight.position.set(godVfxTarget.x, godVfxTarget.y + 1.8, godVfxTarget.z);
+        godCraterMesh.position.set(godVfxTarget.x, Math.max(0.22, godVfxTarget.y + 0.08), godVfxTarget.z);
+        godCraterStartMs = performance.now() + 230;
+        for (let i = 0; i < GOD_SPARK_COUNT; i++) {
+          _color.setHex(i % 3 === 0 ? 0xff4d2e : i % 3 === 1 ? 0xffa94d : 0xfef08a);
+          godSparkMesh.setColorAt(i, _color);
+        }
+        if (godSparkMesh.instanceColor) godSparkMesh.instanceColor.needsUpdate = true;
+        crisisTrauma = Math.max(crisisTrauma, 0.78);
+      } else if (cue.tool === 'bless') {
+        godMeteorMesh.visible = false;
+        godShockRingMat.color.setHex(0x5eead4);
+        godImpactLight.color.setHex(0xfde68a);
+        godImpactLight.position.set(godVfxTarget.x, godVfxTarget.y + 1.8, godVfxTarget.z);
+        for (let i = 0; i < GOD_SPARK_COUNT; i++) {
+          _color.setHex(i % 2 === 0 ? 0x5eead4 : 0xfde68a);
+          godSparkMesh.setColorAt(i, _color);
+        }
+        if (godSparkMesh.instanceColor) godSparkMesh.instanceColor.needsUpdate = true;
+      } else {
+        // whisper sonar
+        godMeteorMesh.visible = false;
+        godShockRingMat.color.setHex(0x38bdf8);
+        godImpactLight.color.setHex(0x38bdf8);
+        godImpactLight.position.set(godVfxTarget.x, godVfxTarget.y + 1.5, godVfxTarget.z);
+        for (let i = 0; i < GOD_SPARK_COUNT; i++) {
+          _color.setHex(i % 2 === 0 ? 0x38bdf8 : 0xe0f2fe);
+          godSparkMesh.setColorAt(i, _color);
+        }
+        if (godSparkMesh.instanceColor) godSparkMesh.instanceColor.needsUpdate = true;
+      }
+    };
+
     runtimeApiRef.current = {
       rebuildHalf,
       updateSplit,
       applyCameraPreset,
       triggerCrisisShake,
       triggerMiracle,
+      triggerGodHandVfx,
+      projectAnchorsNow: () => emitProjectedPins(true),
       focusOnPoint,
       clearSelectionHalo,
       setFinaleTour,
@@ -1656,6 +1856,24 @@ export function VoxelDioramaCanvas({
       const dragDist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
       if (dragDist > 6) return; // User was orbiting/panning, not clicking
       const hit = raycastSceneAtClient(e.clientX, e.clientY);
+      const activeTool = godHandToolRef.current;
+
+      if (activeTool !== 'observe') {
+        const targetPos = hit
+          ? hit.clicked.worldPos
+          : { x: 0, y: 1.8, z: 0 };
+        triggerGodHandVfx({
+          seq: Date.now(),
+          tool: activeTool,
+          worldPos: targetPos,
+        });
+        onGodHandActionRef.current?.({
+          tool: activeTool,
+          worldPos: targetPos,
+        });
+        return;
+      }
+
       if (hit) {
         selectionHalo.position.set(
           hit.clicked.worldPos.x,
@@ -1672,19 +1890,39 @@ export function VoxelDioramaCanvas({
 
     const handlePointerMove = (e: PointerEvent) => {
       const now = performance.now();
-      if (now - lastHoverTs < 65) return;
+      if (now - lastHoverTs < 55) return;
       lastHoverTs = now;
 
       const hit = raycastSceneAtClient(e.clientX, e.clientY);
       if (hit) {
+        const tool = godHandToolRef.current;
+        const retColor =
+          tool === 'meteor'
+            ? 0xf97316
+            : tool === 'bless'
+              ? 0x5eead4
+              : tool === 'whisper'
+                ? 0x38bdf8
+                : 0xe6b653;
+        hoverReticleMat.color.setHex(retColor);
+        hoverReticle.position.set(
+          hit.clicked.worldPos.x,
+          Math.max(0.32, hit.clicked.worldPos.y + 0.18),
+          hit.clicked.worldPos.z,
+        );
+        hoverReticle.visible = !isTitleTourRef.current;
+
         const key = `${hit.clicked.id}`;
         if (key !== lastHoverKey) {
           lastHoverKey = key;
           onHoverRef.current?.(hit.hover);
+          const pitchNorm = Math.max(0, Math.min(0.99, (hit.clicked.worldPos.y + 1.5) / 8.5));
+          onHoverMusicalHintRef.current?.(pitchNorm);
         }
         return;
       }
 
+      hoverReticle.visible = false;
       if (lastHoverKey !== '') {
         lastHoverKey = '';
         onHoverRef.current?.(null);
@@ -1692,6 +1930,7 @@ export function VoxelDioramaCanvas({
     };
 
     const handlePointerLeave = () => {
+      hoverReticle.visible = false;
       if (lastHoverKey !== '') {
         lastHoverKey = '';
         onHoverRef.current?.(null);
@@ -1747,6 +1986,21 @@ export function VoxelDioramaCanvas({
         });
       }
       onPinsRef.current(pins);
+
+      if (onAnchorsRef.current) {
+        const anchors = worldAnchorsRef.current;
+        const projMap: Record<string, ProjectedAnchorPos> = {};
+        for (let i = 0; i < anchors.length; i++) {
+          const a = anchors[i];
+          _projVec.set(a.x, a.y, a.z);
+          _projVec.project(camera);
+          const sx = (_projVec.x * 0.5 + 0.5) * w;
+          const sy = (-_projVec.y * 0.5 + 0.5) * h;
+          const visible = sx > 48 && sx < w - 48 && sy > 52 && sy < h - 135;
+          projMap[a.id] = { x: Math.round(sx), y: Math.round(sy), visible };
+        }
+        onAnchorsRef.current(projMap);
+      }
     };
 
     const resizeObserver = new ResizeObserver((entries) => {
@@ -1907,45 +2161,221 @@ export function VoxelDioramaCanvas({
       prevTime = now;
       elapsed += dt;
 
-      // Smoothly interpolate Dynamic Era & Cultural Lighting Mood + Sky Dome using wallDt!
+      // Smoothly interpolate Dynamic Era & Cultural Lighting Mood + Interactive Time-of-Day Cycle
       const mood = LIGHTING_MOODS[targetLightingMood];
+      const tod = timeOfDayModeRef.current;
+      const cyclePhase = tod === 'cycle' ? (Math.sin(elapsed * 0.17) + 1) * 0.5 : 0; // 0 = night/dusk, 1 = bright dawn
+      const todExposureOffset =
+        tod === 'dawn'
+          ? 0.22
+          : tod === 'midnight'
+            ? -0.04
+            : tod === 'cycle'
+              ? -0.02 + cyclePhase * 0.24
+              : 0.08;
+      const todHemiBonus =
+        tod === 'dawn'
+          ? 0.24
+          : tod === 'midnight'
+            ? 0.04
+            : tod === 'cycle'
+              ? 0.06 + cyclePhase * 0.2
+              : 0.12;
+      const todSunMul =
+        tod === 'dawn'
+          ? 1.18
+          : tod === 'midnight'
+            ? 0.52
+            : tod === 'cycle'
+              ? 0.58 + cyclePhase * 0.62
+              : 1.05;
+      const todStarTarget =
+        tod === 'dawn'
+          ? 0.18
+          : tod === 'midnight'
+            ? 0.96
+            : tod === 'cycle'
+              ? 0.92 - cyclePhase * 0.7
+              : mood.starOpacity;
+
       const lk = 1 - Math.exp(-4.2 * wallDt);
       _bgTarget.setHex(mood.bgHex);
+      if (tod === 'dawn') _bgTarget.lerp(_color.setHex(0x1b273a), 0.42);
+      else if (tod === 'midnight') _bgTarget.lerp(_color.setHex(0x050814), 0.55);
+      else if (tod === 'cycle') _bgTarget.lerp(_color.setHex(0x1b273a), cyclePhase * 0.38);
+
       bgColor.lerp(_bgTarget, lk);
       fog.color.copy(bgColor);
       _skyTopTarget.setHex(mood.skyTop);
+      if (tod === 'dawn') _skyTopTarget.lerp(_color.setHex(0x152b47), 0.5);
+      else if (tod === 'midnight') _skyTopTarget.lerp(_color.setHex(0x02040b), 0.6);
       skyTopColor.lerp(_skyTopTarget, lk);
       _skyHorizonTarget.setHex(mood.skyHorizon);
+      if (tod === 'dawn') _skyHorizonTarget.lerp(_color.setHex(0x8c593c), 0.45);
+      else if (tod === 'midnight') _skyHorizonTarget.lerp(_color.setHex(0x121d38), 0.55);
       skyHorizonColor.lerp(_skyHorizonTarget, lk);
-      starMat.opacity += (mood.starOpacity - starMat.opacity) * lk;
+      starMat.opacity += (todStarTarget - starMat.opacity) * lk;
       starField.rotation.y += dt * 0.008;
 
       _sunColorTarget.setHex(mood.sunColor);
+      if (tod === 'dawn') _sunColorTarget.lerp(_color.setHex(0xffe1b0), 0.45);
+      else if (tod === 'midnight') _sunColorTarget.lerp(_color.setHex(0x7ca7e8), 0.65);
       keyLight.color.lerp(_sunColorTarget, lk);
-      keyLight.intensity += (mood.sunIntensity - keyLight.intensity) * lk;
-      _sunPosTarget.set(...mood.sunPos);
+      keyLight.intensity += (mood.sunIntensity * todSunMul - keyLight.intensity) * lk;
+
+      if (tod === 'cycle') {
+        const sunAng = elapsed * 0.17;
+        _sunPosTarget.set(Math.cos(sunAng) * 34, 10 + Math.abs(Math.sin(sunAng)) * 14, Math.sin(sunAng) * 26);
+      } else if (tod === 'dawn') {
+        _sunPosTarget.set(28, 22, 22);
+      } else if (tod === 'midnight') {
+        _sunPosTarget.set(-24, 18, 22);
+      } else {
+        _sunPosTarget.set(...mood.sunPos);
+      }
       keyLight.position.lerp(_sunPosTarget, lk);
       _hemiSkyTarget.setHex(mood.hemiSky);
       hemiLight.color.lerp(_hemiSkyTarget, lk);
       _hemiGroundTarget.setHex(mood.hemiGround);
       hemiLight.groundColor.lerp(_hemiGroundTarget, lk);
-      hemiLight.intensity += (mood.hemiIntensity - hemiLight.intensity) * lk;
+      hemiLight.intensity += (mood.hemiIntensity + todHemiBonus - hemiLight.intensity) * lk;
       _rimColorTarget.setHex(mood.rimColor);
       rimLight.color.lerp(_rimColorTarget, lk);
-      rimLight.intensity += (mood.rimIntensity - rimLight.intensity) * lk;
-      renderer.toneMappingExposure += (mood.exposure - renderer.toneMappingExposure) * lk;
+      rimLight.intensity += (mood.rimIntensity + 0.08 - rimLight.intensity) * lk;
+      renderer.toneMappingExposure += (mood.exposure + todExposureOffset - renderer.toneMappingExposure) * lk;
+
+      // Boost miniature building windows at Dusk/Midnight so city glitters like a jewel box
+      const mirrorFacadeMat = mirrorMaterials.buckets.facade as THREE.MeshStandardMaterial;
+      const targetWindowEmissive =
+        tod === 'midnight'
+          ? 1.65
+          : tod === 'dawn'
+            ? 0.55
+            : tod === 'cycle'
+              ? 1.55 - cyclePhase * 0.95
+              : 1.25;
+      mirrorFacadeMat.emissiveIntensity += (targetWindowEmissive - mirrorFacadeMat.emissiveIntensity) * lk;
 
       // Living beacon & chaos anomaly light breathing
-      capitalGlowLight.intensity = 5.0 + Math.sin(elapsed * 2.1) * 1.15;
+      capitalGlowLight.intensity = 5.4 + Math.sin(elapsed * 2.1) * 1.15;
       if (hasActiveChaosLight) {
-        chaosGlowLight.intensity = 7.8 + Math.sin(elapsed * 3.8) * 2.4;
+        chaosGlowLight.intensity = 8.2 + Math.sin(elapsed * 3.8) * 2.4;
       }
 
-      // Gentle breathing on 3D Selection Halo
+      // Gentle breathing on 3D Selection Halo & Hover Reticle
       if (selectionHalo.visible) {
         const hs = 1.0 + Math.sin(elapsed * 4.2) * 0.12;
         selectionHalo.scale.setScalar(hs);
         selectionHalo.rotation.z = elapsed * 0.65;
+      }
+      if (hoverReticle.visible) {
+        hoverReticle.scale.setScalar(1.0 + Math.sin(elapsed * 6.0) * 0.08);
+        hoverReticle.rotation.z = -elapsed * 1.1;
+      }
+
+      // Advance Tactile 3D God-Hand VFX (Meteor Descent + Explosion / Blessing Fireflies / Whisper Sonar)
+      const gvAge = (now - godVfxStartMs) / 1000;
+      if (gvAge >= 0 && gvAge < 1.9) {
+        if (godVfxTool === 'meteor') {
+          const descentDur = 0.24;
+          if (gvAge < descentDur) {
+            const p = gvAge / descentDur;
+            godMeteorMesh.visible = true;
+            godMeteorMesh.position.set(
+              godVfxTarget.x + (1 - p) * 6.5,
+              godVfxTarget.y + 0.4 + (1 - p) * 17.5,
+              godVfxTarget.z - (1 - p) * 4.2,
+            );
+            godMeteorMesh.scale.setScalar(0.85 + p * 0.5);
+            godImpactLight.intensity = p * 9.0;
+            godShockRing.visible = false;
+            godSparkMesh.visible = false;
+          } else {
+            godMeteorMesh.visible = false;
+            const ep = Math.min(1, (gvAge - descentDur) / 1.35);
+            godImpactLight.intensity = Math.max(0, (1 - ep * 1.4) * 16.0);
+            godShockRing.visible = ep < 0.92;
+            godShockRing.position.set(godVfxTarget.x, godVfxTarget.y + 0.28, godVfxTarget.z);
+            godShockRing.scale.setScalar(0.6 + ep * 11.5);
+            godShockRingMat.opacity = (1 - ep) * 0.92;
+
+            godSparkMesh.visible = ep < 0.96;
+            for (let i = 0; i < GOD_SPARK_COUNT; i++) {
+              const dx = godSparkSeeds[i * 4 + 0];
+              const dz = godSparkSeeds[i * 4 + 1];
+              const rSpd = godSparkSeeds[i * 4 + 2];
+              const vSpd = godSparkSeeds[i * 4 + 3];
+              const bx = godVfxTarget.x + dx * rSpd * ep * 1.5;
+              const bz = godVfxTarget.z + dz * rSpd * ep * 1.5;
+              const by = Math.max(0.25, godVfxTarget.y + 0.3 + vSpd * ep - 6.6 * ep * ep);
+              const sz = Math.max(0.01, (1 - ep) * 0.32);
+              _pos.set(bx, by, bz);
+              _quat.setFromAxisAngle(_up, elapsed * 7 + i);
+              _scale.setScalar(sz);
+              _mat4.compose(_pos, _quat, _scale);
+              godSparkMesh.setMatrixAt(i, _mat4);
+            }
+            godSparkMesh.instanceMatrix.needsUpdate = true;
+          }
+        } else if (godVfxTool === 'bless') {
+          const bp = Math.min(1, gvAge / 1.65);
+          godImpactLight.intensity = Math.sin(bp * Math.PI) * 10.5;
+          godShockRing.visible = bp < 0.85;
+          godShockRing.position.set(godVfxTarget.x, godVfxTarget.y + 0.3 + bp * 1.8, godVfxTarget.z);
+          godShockRing.scale.setScalar(0.6 + bp * 7.8);
+          godShockRingMat.opacity = (1 - bp) * 0.78;
+
+          godSparkMesh.visible = bp < 0.98;
+          for (let i = 0; i < GOD_SPARK_COUNT; i++) {
+            const baseAng = (i / GOD_SPARK_COUNT) * Math.PI * 2;
+            const spiralAng = baseAng + bp * 4.5;
+            const rad = 0.5 + (i % 5) * 0.55 + bp * 2.1;
+            const bx = godVfxTarget.x + Math.cos(spiralAng) * rad;
+            const bz = godVfxTarget.z + Math.sin(spiralAng) * rad;
+            const by = godVfxTarget.y + 0.4 + bp * (4.2 + (i % 4) * 1.4);
+            const sz = Math.max(0.01, Math.sin(bp * Math.PI) * 0.24);
+            _pos.set(bx, by, bz);
+            _quat.setFromAxisAngle(_up, elapsed * 4 + i);
+            _scale.set(sz, sz * 1.6, sz);
+            _mat4.compose(_pos, _quat, _scale);
+            godSparkMesh.setMatrixAt(i, _mat4);
+          }
+          godSparkMesh.instanceMatrix.needsUpdate = true;
+        } else {
+          // Whisper Sonar wide sweeping wave
+          const sp = Math.min(1, gvAge / 1.6);
+          godImpactLight.intensity = Math.sin(sp * Math.PI) * 6.5;
+          godShockRing.visible = sp < 0.98;
+          godShockRing.position.set(godVfxTarget.x, godVfxTarget.y + 0.5, godVfxTarget.z);
+          godShockRing.scale.setScalar(0.8 + sp * 22.0);
+          godShockRingMat.opacity = (1 - sp) * 0.82;
+          godSparkMesh.visible = false;
+        }
+      } else {
+        if (godMeteorMesh.visible) godMeteorMesh.visible = false;
+        if (godShockRing.visible) godShockRing.visible = false;
+        if (godSparkMesh.visible) godSparkMesh.visible = false;
+        if (godImpactLight.intensity > 0.01) godImpactLight.intensity = 0;
+      }
+
+      // Gently fade persistent meteor scorch mark over 7s
+      const craterAge = (now - godCraterStartMs) / 1000;
+      if (craterAge >= 0 && craterAge < 7.0) {
+        godCraterMesh.visible = true;
+        godCraterMat.opacity = Math.max(0, (1 - craterAge / 7.0) * 0.62);
+      } else if (godCraterMesh.visible) {
+        godCraterMesh.visible = false;
+      }
+
+      // Drift ambient sky clouds smoothly around the floating island rim
+      for (let i = 0; i < rimCloudMeshes.length; i++) {
+        const ang = (i / rimCloudMeshes.length) * Math.PI * 2 + elapsed * 0.022;
+        const rad = 17.5 + Math.sin(elapsed * 0.2 + i) * 1.2;
+        rimCloudMeshes[i].position.set(
+          Math.cos(ang) * rad,
+          -1.2 + (i % 3) * 1.35 + Math.sin(elapsed * 0.4 + i) * 0.25,
+          Math.sin(ang) * rad,
+        );
       }
 
       // Advance wall-clock 1.65s staged morphogenesis growth + golden expanding pulse ring
@@ -2293,6 +2723,19 @@ export function VoxelDioramaCanvas({
       miracleInnerRingMat.dispose();
       selectionHaloGeo.dispose();
       selectionHaloMat.dispose();
+      hoverReticleGeo.dispose();
+      hoverReticleMat.dispose();
+      godMeteorGeo.dispose();
+      godMeteorMat.dispose();
+      godShockRingGeo.dispose();
+      godShockRingMat.dispose();
+      godCraterGeo.dispose();
+      godCraterMat.dispose();
+      godSparkGeo.dispose();
+      godSparkMat.dispose();
+      godSparkMesh.dispose();
+      rimCloudGeo.dispose();
+      rimCloudMat.dispose();
       miracleBurstMesh.dispose();
       miracleBurstMat.dispose();
       fogBankGeo.dispose();
@@ -2368,6 +2811,15 @@ export function VoxelDioramaCanvas({
   }, [miracleCue]);
 
   useEffect(() => {
+    if (!godHandCue || godHandCue.seq === 0) return;
+    runtimeApiRef.current?.triggerGodHandVfx(godHandCue);
+  }, [godHandCue]);
+
+  useEffect(() => {
+    runtimeApiRef.current?.projectAnchorsNow();
+  }, [worldAnchors]);
+
+  useEffect(() => {
     if (!focusPoint || focusPoint.seq === 0) return;
     runtimeApiRef.current?.focusOnPoint(focusPoint);
   }, [focusPoint]);
@@ -2382,11 +2834,16 @@ export function VoxelDioramaCanvas({
     runtimeApiRef.current?.setFinaleTour(finaleTourActive);
   }, [finaleTourActive]);
 
+  const cursorClass =
+    godHandTool === 'observe'
+      ? 'cursor-grab active:cursor-grabbing'
+      : 'cursor-crosshair';
+
   return (
     <div
       ref={mountRef}
       data-testid="voxel-diorama-canvas"
-      className="relative w-full h-full cursor-grab active:cursor-grabbing"
+      className={`relative w-full h-full ${cursorClass}`}
     />
   );
 }

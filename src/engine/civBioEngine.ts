@@ -472,7 +472,9 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
     const newlyUnlockedIds: string[] = [];
 
     for (const gene of genes) {
-      const ov: GeneControlState = overrides[gene.id] ?? { mode: 'default' };
+      const ov: GeneControlState =
+        overrides[gene.id] ??
+        (gene.category === 'mutation' ? { mode: 'knocked_out' } : { mode: 'default' });
 
       if (ov.mode === 'knocked_out') {
         geneEvals.push({

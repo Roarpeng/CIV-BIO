@@ -1,8 +1,9 @@
-import { ArrowRight, Compass, Hammer, RotateCcw, Sparkles, Sprout, X } from 'lucide-react';
+import { ArrowRight, Compass, Hammer, Lock, RotateCcw, Sparkles, Sprout, X } from 'lucide-react';
 import type { DecisionAftermath } from '../scene/narrativeTheatreModel';
 
 interface DecisionAftermathCardProps {
   aftermath: DecisionAftermath | null;
+  timeLockEnabled: boolean;
   onAdvanceEpoch: () => void;
   onUndoChoice: () => void;
   onDismiss: () => void;
@@ -10,6 +11,7 @@ interface DecisionAftermathCardProps {
 
 export function DecisionAftermathCard({
   aftermath,
+  timeLockEnabled,
   onAdvanceEpoch,
   onUndoChoice,
   onDismiss,
@@ -147,14 +149,20 @@ export function DecisionAftermathCard({
         <button
           type="button"
           data-testid="aftermath-undo-btn"
+          disabled={timeLockEnabled}
+          title={
+            timeLockEnabled
+              ? '单向热力学时间锁已开启：无法悔棋（可在底部控制台解锁）'
+              : '撤回本纪元裁决，换一条路对比效果'
+          }
           onClick={(e) => {
             e.currentTarget.blur();
             onUndoChoice();
           }}
-          className="px-2.5 py-1.5 text-xs text-[#CBD5E1] hover:text-[#FAF6EC] border border-[#F4EFE3]/15 hover:border-[#D9B166]/50 flex items-center gap-1.5 transition-colors cursor-pointer"
+          className="px-2.5 py-1.5 text-xs text-[#CBD5E1] hover:text-[#FAF6EC] disabled:opacity-45 disabled:cursor-not-allowed border border-[#F4EFE3]/15 hover:border-[#D9B166]/50 flex items-center gap-1.5 transition-colors cursor-pointer"
         >
-          <RotateCcw className="w-3 h-3" />
-          <span>撤回换一条路</span>
+          {timeLockEnabled ? <Lock className="w-3 h-3 text-[#D9B166]" /> : <RotateCcw className="w-3 h-3" />}
+          <span>{timeLockEnabled ? '时间锁 · 不可悔棋' : '撤回换一条路'}</span>
         </button>
 
         <button

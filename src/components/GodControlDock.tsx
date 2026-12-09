@@ -7,12 +7,14 @@ import {
   ChevronUp,
   Dna,
   Film,
+  Lock,
   Pause,
   Play,
   RefreshCw,
   Shuffle,
   SlidersHorizontal,
   Sparkles,
+  Unlock,
 } from 'lucide-react';
 import { EPOCH_META, GENE_HISTORY_META } from '../engine/geneCatalog';
 import type {
@@ -41,6 +43,10 @@ interface GodControlDockProps {
   cameraPreset: CameraPresetId;
   geneDrawerOpen: boolean;
   finaleTourActive: boolean;
+  timeLockEnabled: boolean;
+  maxReachedEpoch: EpochNumber;
+  controlsLockedByCyano?: boolean;
+  onToggleTimeLock: () => void;
   onToggleGeneDrawer: () => void;
   onToggleFinaleTour: () => void;
   onSelectEpoch: (ep: EpochNumber) => void;
@@ -92,6 +98,10 @@ export function GodControlDock({
   cameraPreset,
   geneDrawerOpen,
   finaleTourActive,
+  timeLockEnabled,
+  maxReachedEpoch,
+  controlsLockedByCyano = false,
+  onToggleTimeLock,
   onToggleGeneDrawer,
   onToggleFinaleTour,
   onSelectEpoch,
@@ -347,32 +357,37 @@ export function GodControlDock({
               <button
                 type="button"
                 data-testid="step-prev-epoch-btn"
-                disabled={selectedEpoch <= 1}
+                disabled={selectedEpoch <= 1 || (timeLockEnabled && selectedEpoch <= maxReachedEpoch)}
                 onClick={(e) => {
                   e.currentTarget.blur();
                   onStepEpoch(-1);
                 }}
-                className="h-8 px-1.5 text-[#B8C0CF] hover:text-[#FAF6EC] disabled:opacity-30 transition-colors cursor-pointer"
-                title="上一纪元"
+                className="h-8 px-1.5 text-[#B8C0CF] hover:text-[#FAF6EC] disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                title={timeLockEnabled ? '单向时间锁已开启：无法回退' : '上一纪元'}
                 aria-label="上一纪元"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
               {([1, 2, 3, 4, 5] as EpochNumber[]).map((ep) => {
                 const active = selectedEpoch === ep;
+                const lockedPast = timeLockEnabled && ep < maxReachedEpoch;
                 return (
                   <button
                     key={ep}
                     type="button"
                     data-testid={`epoch-btn-${ep}`}
+                    disabled={lockedPast}
+                    title={lockedPast ? '单向热力学时间锁：已走过的纪元不可回退' : `跳转至 E${ep}`}
                     onClick={(e) => {
                       e.currentTarget.blur();
                       onSelectEpoch(ep);
                     }}
-                    className={`h-8 px-2 text-xs font-mono transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[#D9B166]/25 text-[#FDE68A] font-semibold border-b-2 border-[#D9B166]'
-                        : 'text-[#94A3B8] hover:text-[#FAF6EC]'
+                    className={`h-8 px-2 text-xs font-mono transition-colors ${
+                      lockedPast
+                        ? 'text-[#475569] cursor-not-allowed line-through'
+                        : active
+                          ? 'bg-[#D9B166]/25 text-[#FDE68A] font-semibold border-b-2 border-[#D9B166] cursor-pointer'
+                          : 'text-[#94A3B8] hover:text-[#FAF6EC] cursor-pointer'
                     }`}
                   >
                     E{ep}
@@ -485,9 +500,31 @@ export function GodControlDock({
             </button>
           </div>
 
-          {/* RIGHT: Chaos + Seed + Camera + Prominent Gene Matrix Drawer Toggle */}
+          {/* RIGHT: Time Lock + Chaos + Seed + Camera + Gene Matrix Drawer Toggle */}
           <div className="flex items-center gap-2 shrink-0">
             <div className="hidden md:flex items-center gap-1 border-r border-[#D9B166]/20 pr-2">
+              <button
+                type="button"
+                data-testid="toggle-timelock-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleTimeLock();
+                }}
+                className={`h-8 px-2 text-[11px] border flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                  timeLockEnabled
+                    ? 'border-[#5EEAD4]/55 bg-[#0D2124] text-[#99F6E4]'
+                    : 'border-[#F4EFE3]/15 text-[#94A3B8] hover:text-[#FAF6EC]'
+                }`}
+                title={
+                  timeLockEnabled
+                    ? '单向热力学时间锁（开启）：走过的纪元不可回退，真实承担后果'
+                    : '时间锁已关闭：允许自由回溯与悔棋（终局镜面侧写会记录）'
+                }
+              >
+                {timeLockEnabled ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                <span>{timeLockEnabled ? '时间锁' : '自由回溯'}</span>
+              </button>
+
               <button
                 type="button"
                 data-testid="toggle-chaos-btn"
@@ -500,7 +537,7 @@ export function GodControlDock({
                     ? 'border-[#D9B166]/60 bg-[#D9B166]/14 text-[#FDE68A]'
                     : 'border-[#F4EFE3]/15 text-[#94A3B8] hover:text-[#FAF6EC]'
                 }`}
-                title="开启或关闭混沌历史突变系统"
+                title="开启或关闭混沌历史突变与纯随机白噪音"
               >
                 <Shuffle className="w-3 h-3" />
                 <span>{stochasticEnabled ? '混沌开' : '混沌关'}</span>
@@ -569,29 +606,37 @@ export function GodControlDock({
             <button
               type="button"
               data-testid="toggle-gene-drawer-btn"
+              disabled={controlsLockedByCyano}
               onClick={(e) => {
                 e.currentTarget.blur();
                 onToggleGeneDrawer();
               }}
-              className={`h-8 px-3 border text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                geneDrawerOpen
-                  ? 'bg-[#D9B166] border-[#D9B166] text-[#0B0F18] font-semibold'
-                  : 'bg-[#141D2F] border-[#D9B166]/55 text-[#FDE68A] hover:bg-[#1C2840]'
+              className={`h-8 px-3 border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                controlsLockedByCyano
+                  ? 'bg-[#081A24] border-[#5EEAD4]/40 text-[#5EEAD4] cursor-not-allowed opacity-80'
+                  : geneDrawerOpen
+                    ? 'bg-[#D9B166] border-[#D9B166] text-[#0B0F18] font-semibold cursor-pointer'
+                    : 'bg-[#141D2F] border-[#D9B166]/55 text-[#FDE68A] hover:bg-[#1C2840] cursor-pointer'
               }`}
-              title="展开或收起全史 34 项发明基因盘与奇点谜题 [G]"
+              title={
+                controlsLockedByCyano
+                  ? '蓝藻非碳基系统已接管主权，造物主基因面板已礼貌锁定'
+                  : '展开或收起全史发明基因盘与奇点谜题 [G]'
+              }
             >
-              <Dna className="w-3.5 h-3.5" />
-              <span>造物基因盘 ({allGenes.length})</span>
-              {editedCount > 0 && (
+              {controlsLockedByCyano ? <Lock className="w-3.5 h-3.5" /> : <Dna className="w-3.5 h-3.5" />}
+              <span>{controlsLockedByCyano ? '蓝藻已接管' : `造物基因盘 (${allGenes.length})`}</span>
+              {!controlsLockedByCyano && editedCount > 0 && (
                 <span className="px-1 bg-[#D9533F] text-[#FAF6EC] font-mono text-[10px]">
                   {editedCount}
                 </span>
               )}
-              {geneDrawerOpen ? (
-                <ChevronDown className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronUp className="w-3.5 h-3.5" />
-              )}
+              {!controlsLockedByCyano &&
+                (geneDrawerOpen ? (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ))}
             </button>
           </div>
         </div>

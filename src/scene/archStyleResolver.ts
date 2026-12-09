@@ -202,6 +202,68 @@ export function resolveArchProfile(input: ArchResolveInput): ResolvedArchProfile
     }
   }
 
+  // 0.5. Active SPECULUM singularity mutations visibly reshape 3D world identity
+  if (!isEarthZero && isInj('cyanobacteria_core') && epoch >= 4) {
+    return {
+      id: 'photonic_crystal_citadel',
+      styleLabel: '非碳基蓝藻晶簇浮岛与自主逆熵圣环',
+      socialLabel: '非碳基主权交接 · 人类栖居恒温生态保护区',
+      districtLabel: '蓝藻自主算力尖塔与静谧碳基温室群',
+      lightingMood: 'celestial_azure',
+      accentGlowHex: 0x38bdf8,
+      roofAccentHex: 0x1e6f9f,
+      wallBaseHex: 0xd8eef5,
+      hasOligarchicWalls: false,
+      hasCivicAgora: true,
+      hasLevitationRings: true,
+    };
+  }
+  if (!isEarthZero && isInj('pheromone_ore')) {
+    return {
+      id: 'moral_theocracy_sanctum',
+      styleLabel: '白玉共情圣坛与纯化共振金环',
+      socialLabel: '强制情绪共振 · 绝无街头暴力的窒息道德审查',
+      districtLabel: '雪白纯化圣堂与檀香共振柱廊',
+      lightingMood: 'sacred_ivory',
+      accentGlowHex: 0xf4c44e,
+      roofAccentHex: 0xdba43b,
+      wallBaseHex: 0xebe4d3,
+      hasOligarchicWalls: true,
+      hasCivicAgora: false,
+      hasLevitationRings: true,
+    };
+  }
+  if (!isEarthZero && isInj('bio_luminescence')) {
+    return {
+      id: 'eco_mycelium_haven',
+      styleLabel: '幽蓝冷光荧光菌丝群落与暗光水城',
+      socialLabel: '无火冷光演化 · 潮湿洞穴美学与低熵有机共生',
+      districtLabel: '暗光生物荧光菌穹顶与幽蓝水巷',
+      lightingMood: 'jade_astral',
+      accentGlowHex: 0x38e8d4,
+      roofAccentHex: 0x1e6b62,
+      wallBaseHex: 0x263a3e,
+      hasOligarchicWalls: false,
+      hasCivicAgora: true,
+      hasLevitationRings: false,
+    };
+  }
+  if (!isEarthZero && isInj('memory_crystal')) {
+    return {
+      id: 'iron_obsidian_fortress',
+      styleLabel: '创伤结晶黑曜堡垒与代际痛觉碑林',
+      socialLabel: '根治代际失忆 · 先辈剧痛永久锁死后代脚步',
+      districtLabel: '记忆结晶高墙与戒慎铁幕活化石',
+      lightingMood: 'obsidian_crimson',
+      accentGlowHex: 0xd94832,
+      roofAccentHex: 0x7b3328,
+      wallBaseHex: 0x383c48,
+      hasOligarchicWalls: true,
+      hasCivicAgora: false,
+      hasLevitationRings: false,
+    };
+  }
+
   const hasAbsWeapon = isInj('abs_weapon') || pheno === 'iron_fossil' || pheno === 'steel_infant';
   const hasPredatorUsurpation =
     pheno === 'cancer_expansion' ||

@@ -1,25 +1,41 @@
 import { useState } from 'react';
-import { BookMarked, ChevronLeft, ChevronRight, Quote, Scale, SplitSquareHorizontal, Workflow } from 'lucide-react';
+import {
+  BookMarked,
+  ChevronLeft,
+  ChevronRight,
+  EyeOff,
+  Quote,
+  Scale,
+  SplitSquareHorizontal,
+  Workflow,
+} from 'lucide-react';
 import type { NarrativeTheatrePacket } from '../scene/narrativeTheatreModel';
+import type { MesoPowerProfile, PureAbsurdityEvent } from '../scene/speculumMirrorModel';
 
 interface StoryTheatreCardProps {
   packet: NarrativeTheatrePacket;
+  mesoPower: MesoPowerProfile;
+  absurdityEvent: PureAbsurdityEvent | null;
   splitRatio: number;
   collapsed: boolean;
   onToggleCollapsed: () => void;
   onToggleSplitHalf: () => void;
   onOpenAtlas: () => void;
+  onStartMicroDive: () => void;
 }
 
 type TheatreTab = 'domino' | 'testimony' | 'lesson';
 
 export function StoryTheatreCard({
   packet,
+  mesoPower,
+  absurdityEvent,
   splitRatio,
   collapsed,
   onToggleCollapsed,
   onToggleSplitHalf,
   onOpenAtlas,
+  onStartMicroDive,
 }: StoryTheatreCardProps) {
   const [activeTab, setActiveTab] = useState<TheatreTab>('domino');
   const isSplitHalf = splitRatio >= 0.42 && splitRatio <= 0.58;
@@ -130,18 +146,52 @@ export function StoryTheatreCard({
       </div>
 
       {/* Body Content */}
-      <div className="px-3.5 py-3 text-xs leading-relaxed text-[#E3DCCB] max-h-[240px] overflow-y-auto">
+      <div className="px-3.5 py-3 text-xs leading-relaxed text-[#E3DCCB] max-h-[268px] overflow-y-auto">
         {activeTab === 'domino' && (
-          <ol className="space-y-2">
-            {packet.dominoSteps.map((step, idx) => (
-              <li key={idx} className="flex items-start gap-2">
-                <span className="shrink-0 w-4 h-4 mt-0.5 border border-[#D9B166]/55 text-[#D9B166] font-mono text-[10px] flex items-center justify-center">
-                  {idx + 1}
-                </span>
-                <span className="text-[#EAE4D6]">{step}</span>
-              </li>
-            ))}
-          </ol>
+          <div className="space-y-3">
+            <ol className="space-y-2">
+              {packet.dominoSteps.map((step, idx) => (
+                <li key={idx} className="flex items-start gap-2">
+                  <span className="shrink-0 w-4 h-4 mt-0.5 border border-[#D9B166]/55 text-[#D9B166] font-mono text-[10px] flex items-center justify-center">
+                    {idx + 1}
+                  </span>
+                  <span className="text-[#EAE4D6]">{step}</span>
+                </li>
+              ))}
+            </ol>
+
+            {/* L3 Meso-Power Distribution Reality */}
+            <div
+              data-testid="meso-power-block"
+              className="pt-2.5 border-t border-[#F4EFE3]/12 space-y-1 text-[11px]"
+            >
+              <div className="flex items-center justify-between font-mono text-[10px] text-[#D9B166]">
+                <span>中观权力分配</span>
+                <span className="text-[#94A3B8]">零和张力 {mesoPower.zeroSumTension}</span>
+              </div>
+              <div className="text-[#CBD5E1]">
+                垄断：{mesoPower.monopolizer}
+              </div>
+              <div className="text-[#94A3B8]">
+                冗余：{mesoPower.redundantGroup}
+              </div>
+            </div>
+
+            {/* L6 Pure Absurdity White-Noise Layer */}
+            {absurdityEvent && (
+              <div
+                data-testid="absurdity-noise-callout"
+                className="p-2.5 bg-[#15121B] border border-[#F59E0B]/35 space-y-1 text-[11px]"
+              >
+                <div className="font-mono text-[10px] text-[#FBBF24]">
+                  {absurdityEvent.tag}
+                </div>
+                <div className="font-semibold text-[#FAF6EC]">{absurdityEvent.headline}</div>
+                <p className="text-[#CBD5E1] leading-snug">{absurdityEvent.detail}</p>
+                <p className="text-[10px] text-[#94A3B8]">{absurdityEvent.meaninglessNote}</p>
+              </div>
+            )}
+          </div>
         )}
 
         {activeTab === 'testimony' && (
@@ -184,7 +234,21 @@ export function StoryTheatreCard({
       </div>
 
       {/* Footer Quick Actions */}
-      <div className="px-3 py-2 border-t border-[#D9B166]/18 flex items-center justify-between gap-2 bg-[#080C14]/85">
+      <div className="px-3 py-2 border-t border-[#D9B166]/18 grid grid-cols-3 gap-1.5 bg-[#080C14]/85">
+        <button
+          type="button"
+          data-testid="theatre-microdive-btn"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onStartMicroDive();
+          }}
+          className="py-1.5 px-1.5 text-[11px] border border-[#5EEAD4]/40 bg-[#0E2024] hover:bg-[#143036] text-[#99F6E4] flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+          title="熄灭上帝视角，降维附身进本世界普通凡人的短暂切片"
+        >
+          <EyeOff className="w-3 h-3 shrink-0" />
+          <span>肉身下潜</span>
+        </button>
+
         <button
           type="button"
           data-testid="theatre-split-btn"
@@ -192,14 +256,14 @@ export function StoryTheatreCard({
             e.currentTarget.blur();
             onToggleSplitHalf();
           }}
-          className={`flex-1 py-1.5 px-2 text-[11px] border flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+          className={`py-1.5 px-1.5 text-[11px] border flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
             isSplitHalf
               ? 'border-[#2E9B87] bg-[#2E9B87]/20 text-[#99F6E4]'
               : 'border-[#D9B166]/30 text-[#E3DCCB] hover:border-[#D9B166]/75'
           }`}
         >
-          <SplitSquareHorizontal className="w-3.5 h-3.5" />
-          <span>{isSplitHalf ? '关闭对照光幕' : '50% 对照地球'}</span>
+          <SplitSquareHorizontal className="w-3 h-3 shrink-0" />
+          <span>{isSplitHalf ? '关对照' : '对照地球'}</span>
         </button>
 
         <button
@@ -209,9 +273,9 @@ export function StoryTheatreCard({
             e.currentTarget.blur();
             onOpenAtlas();
           }}
-          className="flex-1 py-1.5 px-2 text-[11px] border border-[#D9B166]/45 bg-[#D9B166]/14 hover:bg-[#D9B166]/24 text-[#FDE68A] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          className="py-1.5 px-1.5 text-[11px] border border-[#D9B166]/45 bg-[#D9B166]/14 hover:bg-[#D9B166]/24 text-[#FDE68A] flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
         >
-          <BookMarked className="w-3.5 h-3.5" />
+          <BookMarked className="w-3 h-3 shrink-0" />
           <span>奇观档案</span>
         </button>
       </div>

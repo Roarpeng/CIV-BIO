@@ -193,6 +193,22 @@ export const MYSTERY_EXPERIMENTS: MysteryExperimentMeta[] = [
     eraTag: '敲除 · 煤油+化肥',
     startEpoch: 1,
   },
+  {
+    presetId: 'cyanobacteria-takeover',
+    shortTitle: '蓝藻交接',
+    hookQuestion: '假如我们造出的非碳基生命不再需要人类掌舵？',
+    hookSubtitle: '注入自主闭环算力基底——当氧气已充满大气、蓝藻完成使命，你敢接受被礼貌接管吗？',
+    eraTag: '注入 · 蓝藻引擎',
+    startEpoch: 1,
+  },
+  {
+    presetId: 'pheromone-purity',
+    shortTitle: '极善反噬',
+    hookQuestion: '假如每个人都能强制感受到他人的痛苦与羞耻？',
+    hookSubtitle: '注入情绪共振信息素矿——当暴力被彻底抹除，剩下的会是天堂，还是最窒息的道德清洗？',
+    eraTag: '注入 · 信息素矿',
+    startEpoch: 1,
+  },
 ];
 
 export function getMysteryExperimentMeta(presetId: string): MysteryExperimentMeta {
