@@ -336,7 +336,7 @@ export function GodControlDock({
           />
         )}
 
-        <div className="max-w-[1440px] mx-auto px-4 h-[52px] flex items-center justify-between gap-3">
+        <div className="max-w-[1440px] mx-auto px-2.5 sm:px-4 h-[52px] flex items-center justify-between gap-2 sm:gap-3">
           {/* LEFT: Play/Pause + E1..E5 Stepper + Speed + Era Span */}
           <div className="flex items-center gap-1.5 shrink-0">
             <button
@@ -441,7 +441,7 @@ export function GodControlDock({
           </div>
 
           {/* CENTER: Real-Time Mirror Split Curtain Slider */}
-          <div className="flex items-center gap-2 flex-1 min-w-[200px] max-w-[340px]">
+          <div className="hidden md:flex items-center gap-2 flex-1 min-w-[200px] max-w-[340px]">
             <SlidersHorizontal className="w-3.5 h-3.5 text-[#D9B166] shrink-0 hidden sm:block" />
             <button
               type="button"
@@ -590,7 +590,7 @@ export function GodControlDock({
                 e.currentTarget.blur();
                 onToggleFinaleTour();
               }}
-              className={`h-8 px-2.5 border text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+              className={`hidden sm:flex h-8 px-2.5 border text-[11px] font-medium items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                 finaleTourActive
                   ? 'bg-[#D9B166] border-[#D9B166] text-[#0B0F18] font-semibold'
                   : selectedEpoch === 5
@@ -611,7 +611,7 @@ export function GodControlDock({
                 e.currentTarget.blur();
                 onToggleGeneDrawer();
               }}
-              className={`h-8 px-3 border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              className={`h-8 px-2 sm:px-3 border text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap ${
                 controlsLockedByCyano
                   ? 'bg-[#081A24] border-[#5EEAD4]/40 text-[#5EEAD4] cursor-not-allowed opacity-80'
                   : geneDrawerOpen
@@ -625,7 +625,10 @@ export function GodControlDock({
               }
             >
               {controlsLockedByCyano ? <Lock className="w-3.5 h-3.5" /> : <Dna className="w-3.5 h-3.5" />}
-              <span>{controlsLockedByCyano ? '蓝藻已接管' : `造物基因盘 (${allGenes.length})`}</span>
+              <span className="hidden sm:inline">
+                {controlsLockedByCyano ? '蓝藻已接管' : `造物基因盘 (${allGenes.length})`}
+              </span>
+              <span className="sm:hidden">{controlsLockedByCyano ? '锁定' : '基因盘'}</span>
               {!controlsLockedByCyano && editedCount > 0 && (
                 <span className="px-1 bg-[#D9533F] text-[#FAF6EC] font-mono text-[10px]">
                   {editedCount}

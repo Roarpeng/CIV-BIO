@@ -1,51 +1,65 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Award,
   BookMarked,
-  Box,
+  BookOpenText,
+  Dices,
+  FlaskConical,
   FlipHorizontal2,
-  Globe2,
-  LayoutPanelLeft,
+  Hammer,
+  MailWarning,
   RotateCcw,
+  Sparkles,
   SplitSquareHorizontal,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { AlchemyBountyDrawer } from './components/AlchemyBountyDrawer';
+import { ChaosRouletteBanner } from './components/ChaosRouletteBanner';
+import { CitizenVignetteCard } from './components/CitizenVignetteCard';
 import { CivilizationAtlasModal } from './components/CivilizationAtlasModal';
+import { CivilizationDispatchCard } from './components/CivilizationDispatchCard';
 import { CrossroadsModal } from './components/CrossroadsModal';
 import { CustomGeneModal } from './components/CustomGeneModal';
 import { CyanobacteriaTakeoverOverlay } from './components/CyanobacteriaTakeoverOverlay';
 import { DecisionAftermathCard } from './components/DecisionAftermathCard';
 import { DivineCodexDrawer } from './components/DivineCodexDrawer';
-import { MicroDiveModal } from './components/MicroDiveModal';
+import { FinaleTourOverlay } from './components/FinaleTourOverlay';
 import {
-  MirrorEarthDock,
-  type AppStageMode,
+  GodControlDock,
   type EvolutionSpeed,
-} from './components/MirrorEarthDock';
-import { PlanetaryInspectorDrawer } from './components/PlanetaryInspectorDrawer';
+} from './components/GodControlDock';
+import { GodHandBar } from './components/GodHandBar';
+import { LiveNewsTicker } from './components/LiveNewsTicker';
+import { LiveOmenPopover } from './components/LiveOmenPopover';
+import { MicroDiveModal } from './components/MicroDiveModal';
 import { SpeculumMirrorModal } from './components/SpeculumMirrorModal';
+import { StoryTheatreCard } from './components/StoryTheatreCard';
 import { TitleHookOverlay } from './components/TitleHookOverlay';
-import { TwinEarthCompareBanner } from './components/TwinEarthCompareBanner';
+import {
+  INITIAL_FUN_PROGRESS,
+  SECRET_RECIPES,
+  buildCivilizationDispatch,
+  buildLiveNewsTickerHeadlines,
+  evaluateCosmicBounties,
+  evaluateMatchedRecipes,
+  resolveCreatorRank,
+  rollChaosRoulette,
+  type CivilizationDispatch,
+  type DispatchChoice,
+  type FunProgressState,
+  type RouletteSpinResult,
+  type SecretRecipe,
+} from './game/chaosFunEngine';
 import { runBaselineSimulation, runSimulation } from './engine/civBioEngine';
-import { BASE_GENES, PRESET_EXPERIMENTS } from './engine/geneCatalog';
+import { BASE_GENES, EPOCH_META, PRESET_EXPERIMENTS } from './engine/geneCatalog';
 import type {
-  EnzymeId,
   EpochNumber,
   GeneControlState,
   GeneNode,
   GodIntervention,
 } from './engine/types';
 import type { QwenMirrorEnrichment } from './engine/chaosMirrorEngine';
-import type { ContinentalRegionDef } from './globe/earthGeography';
-import {
-  MirrorEarthGlobeCanvas,
-  type GlobeLayerVisibility,
-  type ProjectedRegionPin,
-} from './globe/MirrorEarthGlobeCanvas';
-import {
-  buildPlanetaryState,
-  compareEarthZeroAndMirror,
-} from './globe/planetaryEvolutionModel';
 import { resolveArchProfile } from './scene/archStyleResolver';
 import {
   ATLAS_CATALOG_SLOTS,
@@ -54,9 +68,28 @@ import {
   type DiscoveredCivEntry,
 } from './scene/atlasStorage';
 import {
-  resolvePhenomenonProfile,
-  resolveTerrainTopology,
-} from './scene/terrainTopology';
+  buildCitizenVignette,
+  type CitizenVignette,
+  type ClickedSceneTarget,
+} from './scene/citizenVignetteModel';
+import {
+  applyGodHandInteraction,
+  buildLiveOmenForWorld,
+  createInitialLivingPulse,
+  getNextTimeOfDayMode,
+  resolveLiveOmenChoice,
+  type Floating3DWhisper,
+  type GodHandToolId,
+  type LiveOmenChoice,
+  type LiveOmenEvent,
+  type LivingWorldPulse,
+  type TimeOfDayMode,
+} from './scene/livingWorldLoop';
+import {
+  resolveMicroDiveScenario,
+  type MicroDiveChoice,
+  type MicroDiveScenario,
+} from './scene/microDiveModel';
 import { buildMorphogenesisTree } from './scene/morphogenesisTreeModel';
 import {
   buildDecisionAftermath,
@@ -66,11 +99,6 @@ import {
   type DecisionAftermath,
 } from './scene/narrativeTheatreModel';
 import {
-  resolveMicroDiveScenario,
-  type MicroDiveChoice,
-  type MicroDiveScenario,
-} from './scene/microDiveModel';
-import {
   buildSpeculumMirrorReport,
   createInitialTelemetry,
   resolveCyanobacteriaTakeover,
@@ -79,7 +107,21 @@ import {
   resolvePureAbsurdityEvent,
   type PlayerTelemetry,
 } from './scene/speculumMirrorModel';
-import { VoxelDioramaCanvas } from './scene/VoxelDioramaCanvas';
+import {
+  resolvePhenomenonProfile,
+  resolveTerrainTopology,
+} from './scene/terrainTopology';
+import {
+  VoxelDioramaCanvas,
+  type CameraPresetId,
+  type FocusPointCue,
+  type GodHandTriggerCue,
+  type MiracleCue,
+  type ProjectedAnchorPos,
+  type ProjectedLandmarkPin,
+  type VoxelHoverInfo,
+  type WorldAnchorSpec,
+} from './scene/VoxelDioramaCanvas';
 import { buildVoxelWorldModel } from './scene/voxelWorldBuilder';
 import {
   buildMirrorCacheKey,
@@ -92,14 +134,8 @@ import { soundFx } from './utils/soundFx';
 type GameState = 'title' | 'playing';
 
 const CUSTOM_GENES_STORAGE_KEY = 'civ_bio_custom_genes_v1';
+const FUN_PROGRESS_STORAGE_KEY = 'civ_bio_fun_progress_v1';
 const BASE_MS_PER_EPOCH = 6500;
-
-const PRANK_ENZYMES: EnzymeId[] = [
-  'iron_unifier',
-  'predator_usurper',
-  'purification_purge',
-  'enlightenment_breaker',
-];
 
 function loadSavedCustomGenes(): GeneNode[] {
   try {
@@ -109,6 +145,30 @@ function loadSavedCustomGenes(): GeneNode[] {
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
+  }
+}
+
+function loadFunProgress(): FunProgressState {
+  try {
+    const raw = localStorage.getItem(FUN_PROGRESS_STORAGE_KEY);
+    if (!raw) return { ...INITIAL_FUN_PROGRESS };
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return { ...INITIAL_FUN_PROGRESS };
+    return {
+      score: typeof parsed.score === 'number' ? parsed.score : 0,
+      combo: typeof parsed.combo === 'number' ? parsed.combo : 0,
+      bestCombo: typeof parsed.bestCombo === 'number' ? parsed.bestCombo : 0,
+      discoveredRecipeIds: Array.isArray(parsed.discoveredRecipeIds)
+        ? parsed.discoveredRecipeIds
+        : [],
+      claimedBountyIds: Array.isArray(parsed.claimedBountyIds) ? parsed.claimedBountyIds : [],
+      dispatchesResolved:
+        typeof parsed.dispatchesResolved === 'number' ? parsed.dispatchesResolved : 0,
+      rouletteSpins: typeof parsed.rouletteSpins === 'number' ? parsed.rouletteSpins : 0,
+      usedMirrorSplit: Boolean(parsed.usedMirrorSplit),
+    };
+  } catch {
+    return { ...INITIAL_FUN_PROGRESS };
   }
 }
 
@@ -124,7 +184,6 @@ function getInitialGameState(): GameState {
 
 export default function App() {
   const [gameState, setGameState] = useState<GameState>(getInitialGameState);
-  const [stageMode, setStageMode] = useState<AppStageMode>('globe');
   const [activePresetId, setActivePresetId] = useState<string>('baseline');
   const [customGenes, setCustomGenes] = useState<GeneNode[]>(() => loadSavedCustomGenes());
   const [presetExtraGenes, setPresetExtraGenes] = useState<GeneNode[]>([]);
@@ -135,6 +194,7 @@ export default function App() {
   const [isPlayingTimeline, setIsPlayingTimeline] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<EvolutionSpeed>(1);
   const [epochProgress, setEpochProgress] = useState<number>(0);
+  // Deterministic baseline mode enabled by default per CIV-BIO specification
   const [stochasticEnabled, setStochasticEnabled] = useState<boolean>(false);
   const [worldlineSeed, setWorldlineSeed] = useState<number>(4821);
   const [interventions, setInterventions] = useState<GodIntervention[]>([]);
@@ -142,19 +202,30 @@ export default function App() {
   const [showBaseline, setShowBaseline] = useState<boolean>(true);
   const [splitRatio, setSplitRatio] = useState<number>(0);
 
-  // Clean Observatory UI state (unobstructed center by default)
-  const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
+  // 3D Voxel Diorama Camera, Controls & HUD State
+  const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('isometric');
+  const [cameraPresetTrigger, setCameraPresetTrigger] = useState<number>(0);
   const [geneDrawerOpen, setGeneDrawerOpen] = useState<boolean>(false);
-  const [inspectorOpen, setInspectorOpen] = useState<boolean>(false);
-  const [selectedRegionId, setSelectedRegionId] = useState<ContinentalRegionDef['id'] | null>(null);
-  const [projectedRegions, setProjectedRegions] = useState<ProjectedRegionPin[]>([]);
-  const [layers, setLayers] = useState<GlobeLayerVisibility>({
-    arcs: true,
-    cityLights: true,
-    clouds: true,
-    regionPins: true,
-  });
+  const [theatreCollapsed, setTheatreCollapsed] = useState<boolean>(true);
+  const [finaleTourActive, setFinaleTourActive] = useState<boolean>(false);
+  const [finaleTourStage, setFinaleTourStage] = useState<number>(0);
+  const [hoverInfo, setHoverInfo] = useState<VoxelHoverInfo | null>(null);
+  const [selectedVignette, setSelectedVignette] = useState<CitizenVignette | null>(null);
+  const [projectedPins, setProjectedPins] = useState<ProjectedLandmarkPin[]>([]);
+  const [projectedAnchors, setProjectedAnchors] = useState<Record<string, ProjectedAnchorPos>>({});
+  const [focusPoint, setFocusPoint] = useState<FocusPointCue | null>(null);
+  const [miracleCue, setMiracleCue] = useState<MiracleCue | null>(null);
 
+  // God-Hand Tactile Loop + Live Omen + Floating 3D Whispers
+  const [godHandTool, setGodHandTool] = useState<GodHandToolId>('observe');
+  const [timeOfDayMode, setTimeOfDayMode] = useState<TimeOfDayMode>('dusk');
+  const [livingPulse, setLivingPulse] = useState<LivingWorldPulse>(() => createInitialLivingPulse());
+  const [godHandCue, setGodHandCue] = useState<GodHandTriggerCue | null>(null);
+  const [whispers, setWhispers] = useState<Floating3DWhisper[]>([]);
+  const [activeOmen, setActiveOmen] = useState<LiveOmenEvent | null>(null);
+  const [omenModalOpen, setOmenModalOpen] = useState<boolean>(false);
+
+  // Modals, Drawers & Audio
   const [llmConfigured, setLlmConfigured] = useState<boolean>(false);
   const [llmEnrichmentMap, setLlmEnrichmentMap] = useState<Record<string, QwenMirrorEnrichment>>({});
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
@@ -171,15 +242,40 @@ export default function App() {
   const [maxReachedEpoch, setMaxReachedEpoch] = useState<EpochNumber>(1);
   const [telemetry, setTelemetry] = useState<PlayerTelemetry>(() => createInitialTelemetry(false));
   const [activeMicroDive, setActiveMicroDive] = useState<MicroDiveScenario | null>(null);
-  const [completedMicroDiveEpochs, setCompletedMicroDiveEpochs] = useState<number[]>([]);
   const [mirrorReportOpen, setMirrorReportOpen] = useState<boolean>(false);
   const [cyanoAcknowledged, setCyanoAcknowledged] = useState<boolean>(false);
 
+  // High-Agency Fun Systems (Chaos Roulette, Reigns Dispatches, Secret Recipes, Bounties)
+  const [funProgress, setFunProgress] = useState<FunProgressState>(() => loadFunProgress());
+  const [rouletteVisible, setRouletteVisible] = useState<boolean>(false);
+  const [rouletteSpinning, setRouletteSpinning] = useState<boolean>(false);
+  const [lastRouletteResult, setLastRouletteResult] = useState<RouletteSpinResult | null>(null);
+  const [dispatchOpen, setDispatchOpen] = useState<boolean>(false);
+  const [activeDispatch, setActiveDispatch] = useState<CivilizationDispatch | null>(null);
+  const [resolvedDispatchChoice, setResolvedDispatchChoice] = useState<DispatchChoice | null>(null);
+  const [alchemyOpen, setAlchemyOpen] = useState<boolean>(false);
+  const [funToast, setFunToast] = useState<{
+    id: number;
+    tag: string;
+    title: string;
+    subtitle: string;
+    scoreBonus: number;
+  } | null>(null);
+
   const pulseSeqRef = useRef<number>(0);
   const crisisSeqRef = useRef<number>(0);
+  const miracleSeqRef = useRef<number>(0);
+  const focusSeqRef = useRef<number>(0);
+  const godHandSeqRef = useRef<number>(0);
   const prevArchStyleRef = useRef<string | null>(null);
   const lastCrisisIdRef = useRef<string | null>(null);
   const resumeAfterDilemmaRef = useRef<boolean>(false);
+  const isDraggingCurtainRef = useRef<boolean>(false);
+  const rouletteTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const lastRollIdRef = useRef<string | null>(null);
+  const dispatchSeqRef = useRef<number>(0);
+  const toastSeqRef = useRef<number>(0);
 
   useEffect(() => {
     document.body.dataset.state = gameState;
@@ -198,6 +294,21 @@ export default function App() {
     }
   }, [customGenes]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(FUN_PROGRESS_STORAGE_KEY, JSON.stringify(funProgress));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [funProgress]);
+
+  useEffect(() => {
+    return () => {
+      if (rouletteTimerRef.current) window.clearTimeout(rouletteTimerRef.current);
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
   const bumpPulse = useCallback(() => {
     pulseSeqRef.current += 1;
     setPulseKey(pulseSeqRef.current);
@@ -207,6 +318,14 @@ export default function App() {
     crisisSeqRef.current += 1;
     setCrisisShakeKey(crisisSeqRef.current);
   }, []);
+
+  const triggerMiracle = useCallback(
+    (kind: MiracleCue['kind'], accentHex: number) => {
+      miracleSeqRef.current += 1;
+      setMiracleCue({ seq: miracleSeqRef.current, kind, accentHex });
+    },
+    [],
+  );
 
   const allGenes = useMemo(() => {
     const map = new Map<string, GeneNode>();
@@ -285,17 +404,6 @@ export default function App() {
     ],
   );
 
-  const earth0Arch = useMemo(
-    () =>
-      resolveArchProfile({
-        run: baselineRun,
-        overrides: PRESET_EXPERIMENTS[0].overrides,
-        epoch: selectedEpoch,
-        isEarthZero: true,
-      }),
-    [baselineRun, selectedEpoch],
-  );
-
   const mirrorArch = useMemo(
     () =>
       resolveArchProfile({
@@ -307,70 +415,50 @@ export default function App() {
     [simulationRun, overrides, selectedEpoch],
   );
 
-  // Planetary Mirror Earth & Earth-0 Models
-  const earth0Planet = useMemo(
+  // Core 3D Voxel Floating Geological Slice Diorama Models (Earth 0 vs Mirror World)
+  const earth0World = useMemo(
     () =>
-      buildPlanetaryState({
+      buildVoxelWorldModel({
         run: baselineRun,
         overrides: PRESET_EXPERIMENTS[0].overrides,
         epoch: selectedEpoch,
-        civilizationName: '0 号现实地球',
-        archStyleId: earth0Arch.id,
-        archStyleLabel: earth0Arch.styleLabel,
         isEarthZero: true,
+        civilizationName: '0 号现实地球',
+        chaosMirror: null,
+        treeModel: null,
       }),
-    [baselineRun, selectedEpoch, earth0Arch],
+    [baselineRun, selectedEpoch],
   );
 
-  const mirrorPlanet = useMemo(
+  const mirrorWorld = useMemo(
     () =>
-      buildPlanetaryState({
+      buildVoxelWorldModel({
         run: simulationRun,
         overrides,
         epoch: selectedEpoch,
-        civilizationName: treeModel.culturalEvolution.displayCivilizationName,
-        archStyleId: mirrorArch.id,
-        archStyleLabel: mirrorArch.styleLabel,
         isEarthZero: false,
+        civilizationName: treeModel.culturalEvolution.displayCivilizationName,
+        chaosMirror: treeModel.chaosMirror,
+        treeModel,
       }),
-    [simulationRun, overrides, selectedEpoch, treeModel, mirrorArch],
+    [simulationRun, overrides, selectedEpoch, treeModel],
   );
-
-  const planetComparison = useMemo(
-    () => compareEarthZeroAndMirror(earth0Planet, mirrorPlanet, treeModel.chaosMirror),
-    [earth0Planet, mirrorPlanet, treeModel.chaosMirror],
-  );
-
-  // Surface Diorama models (lazily computed only when entering 地表微距 mode)
-  const earth0World = useMemo(() => {
-    if (stageMode !== 'diorama') return null;
-    return buildVoxelWorldModel({
-      run: baselineRun,
-      overrides: PRESET_EXPERIMENTS[0].overrides,
-      epoch: selectedEpoch,
-      isEarthZero: true,
-      civilizationName: '0 号现实地球',
-      chaosMirror: null,
-      treeModel: null,
-    });
-  }, [stageMode, baselineRun, selectedEpoch]);
-
-  const mirrorWorld = useMemo(() => {
-    if (stageMode !== 'diorama') return null;
-    return buildVoxelWorldModel({
-      run: simulationRun,
-      overrides,
-      epoch: selectedEpoch,
-      isEarthZero: false,
-      civilizationName: treeModel.culturalEvolution.displayCivilizationName,
-      chaosMirror: treeModel.chaosMirror,
-      treeModel,
-    });
-  }, [stageMode, simulationRun, overrides, selectedEpoch, treeModel]);
 
   const mirrorTopology = useMemo(
     () => resolveTerrainTopology(mirrorArch.id, false),
     [mirrorArch.id],
+  );
+
+  const mirrorPhenomenon = useMemo(
+    () =>
+      resolvePhenomenonProfile({
+        run: simulationRun,
+        overrides,
+        epoch: selectedEpoch,
+        archStyleId: mirrorArch.id,
+        isEarthZero: false,
+      }),
+    [simulationRun, overrides, selectedEpoch, mirrorArch.id],
   );
 
   const mirrorAudioProfile = useMemo(
@@ -394,7 +482,7 @@ export default function App() {
 
   const activeDilemma = useMemo(() => {
     if (gameState !== 'playing') return null;
-    if (activeMicroDive || mirrorReportOpen) return null;
+    if (activeMicroDive || mirrorReportOpen || finaleTourActive) return null;
     return resolveCrossroadsDilemma({
       simulation: simulationRun,
       epoch: selectedEpoch,
@@ -406,6 +494,7 @@ export default function App() {
     gameState,
     activeMicroDive,
     mirrorReportOpen,
+    finaleTourActive,
     simulationRun,
     selectedEpoch,
     overrides,
@@ -480,6 +569,52 @@ export default function App() {
     ],
   );
 
+  // Sync live omen when world or epoch shifts significantly
+  useEffect(() => {
+    if (gameState !== 'playing') {
+      setActiveOmen(null);
+      setOmenModalOpen(false);
+      return;
+    }
+    const omen = buildLiveOmenForWorld({
+      world: mirrorWorld,
+      run: simulationRun,
+      overrides,
+      epoch: selectedEpoch,
+      seed: worldlineSeed,
+    });
+    setActiveOmen(omen);
+    setOmenModalOpen(false);
+  }, [gameState, mirrorWorld, simulationRun, overrides, selectedEpoch, worldlineSeed]);
+
+  // Auto-expire floating 3D whispers cleanly
+  useEffect(() => {
+    if (whispers.length === 0) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setWhispers((prev) => prev.filter((w) => now - w.createdAt < w.durationMs));
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [whispers.length]);
+
+  const worldAnchors = useMemo<WorldAnchorSpec[]>(() => {
+    const list: WorldAnchorSpec[] = whispers.map((w) => ({
+      id: w.id,
+      x: w.worldPos.x,
+      y: w.worldPos.y,
+      z: w.worldPos.z,
+    }));
+    if (activeOmen) {
+      list.push({
+        id: activeOmen.id,
+        x: activeOmen.worldPos.x,
+        y: activeOmen.worldPos.y,
+        z: activeOmen.worldPos.z,
+      });
+    }
+    return list;
+  }, [whispers, activeOmen]);
+
   useEffect(() => {
     setMaxReachedEpoch((prev) => (selectedEpoch > prev ? selectedEpoch : prev));
   }, [selectedEpoch]);
@@ -488,8 +623,11 @@ export default function App() {
     if (cyanobacteria.active) {
       setGeneDrawerOpen(false);
       setIsPlayingTimeline(false);
+      if (godHandTool === 'meteor' || godHandTool === 'bless') {
+        setGodHandTool('observe');
+      }
     }
-  }, [cyanobacteria.active]);
+  }, [cyanobacteria.active, godHandTool]);
 
   useEffect(() => {
     if (!activeDilemma) {
@@ -558,6 +696,126 @@ export default function App() {
     prevArchStyleRef.current = mirrorArch.id;
   }, [mirrorAudioProfile, mirrorArch.id, gameState]);
 
+  const showFunToast = useCallback(
+    (tag: string, title: string, subtitle: string, scoreBonus: number) => {
+      toastSeqRef.current += 1;
+      setFunToast({ id: toastSeqRef.current, tag, title, subtitle, scoreBonus });
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => {
+        setFunToast(null);
+      }, 4200);
+    },
+    [],
+  );
+
+  // Evaluate live Secret Recipes, Cosmic Bounties, Creator Rank, and Breaking News Ticker
+  const matchedRecipes = useMemo(() => evaluateMatchedRecipes(overrides), [overrides]);
+  const creatorRank = useMemo(() => resolveCreatorRank(funProgress.score), [funProgress.score]);
+
+  const cosmicBounties = useMemo(
+    () =>
+      evaluateCosmicBounties({
+        simulation: simulationRun,
+        earthDivergence: treeModel.chaosMirror.metrics.earthDivergence,
+        progress: funProgress,
+        livingPulse,
+        customGenesCount: customGenes.length,
+      }),
+    [
+      simulationRun,
+      treeModel.chaosMirror.metrics.earthDivergence,
+      funProgress,
+      livingPulse,
+      customGenes.length,
+    ],
+  );
+
+  const liveNewsHeadlines = useMemo(
+    () =>
+      buildLiveNewsTickerHeadlines({
+        overrides,
+        simulation: simulationRun,
+        epoch: selectedEpoch,
+        civilizationName: treeModel.culturalEvolution.displayCivilizationName,
+        earthDivergence: treeModel.chaosMirror.metrics.earthDivergence,
+        livingPulse,
+        matchedRecipes,
+      }),
+    [
+      overrides,
+      simulationRun,
+      selectedEpoch,
+      treeModel.culturalEvolution.displayCivilizationName,
+      treeModel.chaosMirror.metrics.earthDivergence,
+      livingPulse,
+      matchedRecipes,
+    ],
+  );
+
+  // Track Mirror Split Curtain usage for Bounty
+  useEffect(() => {
+    if (gameState === 'playing' && splitRatio > 0.05 && splitRatio < 0.95 && !funProgress.usedMirrorSplit) {
+      setFunProgress((prev) => ({ ...prev, usedMirrorSplit: true }));
+    }
+  }, [gameState, splitRatio, funProgress.usedMirrorSplit]);
+
+  // Automatically unlock newly matched Secret Recipes
+  useEffect(() => {
+    if (gameState !== 'playing' || matchedRecipes.length === 0) return;
+    const newlyUnlocked = matchedRecipes.filter(
+      (r) => !funProgress.discoveredRecipeIds.includes(r.id),
+    );
+    if (newlyUnlocked.length === 0) return;
+
+    const bonus = newlyUnlocked.reduce((acc, r) => acc + r.rewardScore, 0);
+    setFunProgress((prev) => {
+      const merged = new Set(prev.discoveredRecipeIds);
+      for (const r of newlyUnlocked) merged.add(r.id);
+      const nextCombo = prev.combo + newlyUnlocked.length;
+      return {
+        ...prev,
+        score: prev.score + bonus,
+        combo: nextCombo,
+        bestCombo: Math.max(prev.bestCombo, nextCombo),
+        discoveredRecipeIds: Array.from(merged),
+      };
+    });
+    const lead = newlyUnlocked[0];
+    showFunToast('禁忌配方解锁', lead.title, lead.flavorHeadline, bonus);
+    soundFx.playCivSignature(mirrorAudioProfile);
+    triggerMiracle('epoch_bloom', 0xfbbf24);
+  }, [
+    gameState,
+    matchedRecipes,
+    funProgress.discoveredRecipeIds,
+    showFunToast,
+    mirrorAudioProfile,
+    triggerMiracle,
+  ]);
+
+  // Automatically claim newly completed Cosmic Bounties
+  useEffect(() => {
+    if (gameState !== 'playing') return;
+    const newlyCompleted = cosmicBounties.filter(
+      (b) => b.completed && !funProgress.claimedBountyIds.includes(b.id),
+    );
+    if (newlyCompleted.length === 0) return;
+
+    const bonus = newlyCompleted.reduce((acc, b) => acc + b.rewardScore, 0);
+    setFunProgress((prev) => {
+      const merged = new Set(prev.claimedBountyIds);
+      for (const b of newlyCompleted) merged.add(b.id);
+      return {
+        ...prev,
+        score: prev.score + bonus,
+        claimedBountyIds: Array.from(merged),
+      };
+    });
+    const lead = newlyCompleted[0];
+    showFunToast('造物悬赏达成', lead.title, lead.description, bonus);
+    soundFx.playBlessingSpark();
+  }, [gameState, cosmicBounties, funProgress.claimedBountyIds, showFunToast]);
+
   useEffect(() => {
     const controller = new AbortController();
     fetchMirrorLlmStatus(controller.signal).then((st) => {
@@ -624,6 +882,7 @@ export default function App() {
           }
           const next = (prev + 1) as EpochNumber;
           soundFx.playEpochAdvance(next);
+          triggerMiracle('epoch_bloom', 0xd9b166);
           bumpPulse();
           if (next >= 5) setIsPlayingTimeline(false);
           return next;
@@ -632,7 +891,7 @@ export default function App() {
     }, 80);
 
     return () => window.clearInterval(timer);
-  }, [gameState, isPlayingTimeline, activeDilemma, selectedEpoch, playbackSpeed, bumpPulse]);
+  }, [gameState, isPlayingTimeline, activeDilemma, selectedEpoch, playbackSpeed, bumpPulse, triggerMiracle]);
 
   const activePresetName =
     PRESET_EXPERIMENTS.find((p) => p.id === activePresetId)?.name ?? '镜像自由实验';
@@ -644,8 +903,8 @@ export default function App() {
     setInterventions([]);
     setResolvedDilemmaEpochs([]);
     setDecisionAftermath(null);
-    setCompletedMicroDiveEpochs([]);
     setActiveMicroDive(null);
+    setSelectedVignette(null);
     setCyanoAcknowledged(false);
     setMaxReachedEpoch(1);
     setTelemetry(createInitialTelemetry(timeLockEnabled));
@@ -653,6 +912,7 @@ export default function App() {
     setGameState('playing');
     setIsPlayingTimeline(true);
     setSplitRatio(0);
+    setFinaleTourActive(false);
     soundFx.setAmbientActive(soundEnabled);
     soundFx.playCivSignature(mirrorAudioProfile);
     bumpPulse();
@@ -668,20 +928,22 @@ export default function App() {
       setInterventions([]);
       setResolvedDilemmaEpochs([]);
       setDecisionAftermath(null);
-      setCompletedMicroDiveEpochs([]);
       setActiveMicroDive(null);
+      setSelectedVignette(null);
       setCyanoAcknowledged(false);
       setMaxReachedEpoch(1);
       setTelemetry(createInitialTelemetry(timeLockEnabled));
       setSelectedEpoch(1);
       setSplitRatio(0);
+      setFinaleTourActive(false);
       setGameState('playing');
       setIsPlayingTimeline(true);
       soundFx.setAmbientActive(soundEnabled);
       soundFx.playMutation();
+      triggerMiracle('singularity_beam', 0xd9b166);
       bumpPulse();
     },
-    [bumpPulse, soundEnabled, timeLockEnabled],
+    [bumpPulse, soundEnabled, timeLockEnabled, triggerMiracle],
   );
 
   const handleResetWorld = useCallback(() => {
@@ -691,12 +953,14 @@ export default function App() {
     setInterventions([]);
     setResolvedDilemmaEpochs([]);
     setDecisionAftermath(null);
-    setCompletedMicroDiveEpochs([]);
     setActiveMicroDive(null);
+    setSelectedVignette(null);
     setMirrorReportOpen(false);
     setCyanoAcknowledged(false);
+    setFinaleTourActive(false);
     setMaxReachedEpoch(1);
     setTelemetry(createInitialTelemetry(timeLockEnabled));
+    setLivingPulse(createInitialLivingPulse());
     setIsPlayingTimeline(false);
     setSelectedEpoch(5);
     setSplitRatio(0);
@@ -719,9 +983,11 @@ export default function App() {
         if (curr.mode === 'knocked_out') {
           nextOverrides[gene.id] = { mode: 'default' };
           soundFx.playToggle(true);
+          triggerMiracle('epoch_bloom', 0x2e9b87);
         } else {
           nextOverrides[gene.id] = { mode: 'knocked_out' };
           soundFx.playToggle(false);
+          triggerMiracle('knockout_fracture', 0xd9533f);
         }
       } else {
         if (curr.mode === 'injected') {
@@ -736,6 +1002,7 @@ export default function App() {
                 : 2;
           nextOverrides[gene.id] = { mode: 'injected', epoch: dropEpoch };
           soundFx.playMutation();
+          triggerMiracle('singularity_beam', 0x5eead4);
           isUtopiaInject =
             gene.id === 'superconductor' ||
             gene.id === 'pheromone_ore' ||
@@ -759,7 +1026,7 @@ export default function App() {
       setOverrides(nextOverrides);
       bumpPulse();
     },
-    [overrides, selectedEpoch, bumpPulse, cyanobacteria.active, absurdityEvent],
+    [overrides, selectedEpoch, bumpPulse, cyanobacteria.active, absurdityEvent, triggerMiracle],
   );
 
   const handleLoadPreset = useCallback(
@@ -772,18 +1039,20 @@ export default function App() {
       setInterventions([]);
       setResolvedDilemmaEpochs([]);
       setDecisionAftermath(null);
-      setCompletedMicroDiveEpochs([]);
       setActiveMicroDive(null);
+      setSelectedVignette(null);
       setMirrorReportOpen(false);
       setCyanoAcknowledged(false);
+      setFinaleTourActive(false);
       setMaxReachedEpoch(1);
       setTelemetry(createInitialTelemetry(timeLockEnabled));
       setSelectedEpoch(5);
       setIsPlayingTimeline(false);
       soundFx.playMutation();
+      triggerMiracle('singularity_beam', 0xd9b166);
       bumpPulse();
     },
-    [bumpPulse, timeLockEnabled],
+    [bumpPulse, timeLockEnabled, triggerMiracle],
   );
 
   const handleChooseCrossroads = useCallback(
@@ -846,6 +1115,7 @@ export default function App() {
         suspensionCount: prev.suspensionCount + (option.approachMode === 'non_hammer' ? 1 : 0),
       }));
       soundFx.playEnzymeFlip();
+      triggerMiracle('singularity_beam', 0xd9b166);
       bumpPulse();
     },
     [
@@ -859,6 +1129,7 @@ export default function App() {
       mirrorTopology.label,
       mirrorArch.styleLabel,
       bumpPulse,
+      triggerMiracle,
     ],
   );
 
@@ -899,7 +1170,6 @@ export default function App() {
 
   const handleStartMicroDive = useCallback(() => {
     setIsPlayingTimeline(false);
-    setInspectorOpen(false);
     setActiveMicroDive(
       resolveMicroDiveScenario({
         archStyleId: mirrorArch.id,
@@ -914,10 +1184,6 @@ export default function App() {
   const handleCompleteMicroDive = useCallback(
     (choice: MicroDiveChoice) => {
       if (!activeMicroDive) return;
-      const diveEpoch = activeMicroDive.epoch;
-      setCompletedMicroDiveEpochs((prev) =>
-        prev.includes(diveEpoch) ? prev : [...prev, diveEpoch],
-      );
       setActiveMicroDive(null);
       setTelemetry((prev) => ({
         ...prev,
@@ -941,50 +1207,11 @@ export default function App() {
     });
   }, []);
 
-  const handleRandomPrank = useCallback(() => {
-    setActivePresetId('custom');
-    setPresetExtraGenes([]);
-    setIsPlayingTimeline(false);
-    setResolvedDilemmaEpochs([]);
-    const basePool = BASE_GENES.filter((g) => g.category === 'base');
-    const mutationPool = BASE_GENES.filter((g) => g.category === 'mutation');
-    const roll = Math.random();
-    const nextOverrides: Record<string, GeneControlState> = {
-      ...PRESET_EXPERIMENTS[0].overrides,
-    };
-    setWorldlineSeed(1000 + Math.floor(Math.random() * 8999));
-
-    if (roll < 0.5) {
-      const shuffled = [...basePool].sort(() => Math.random() - 0.5);
-      const picked = shuffled.slice(0, Math.random() < 0.55 ? 1 : 2);
-      for (const g of picked) nextOverrides[g.id] = { mode: 'knocked_out' };
-      setOverrides(nextOverrides);
-      setInterventions([]);
-      soundFx.playToggle(false);
-    } else if (roll < 0.8) {
-      const pluckGene = basePool[Math.floor(Math.random() * basePool.length)];
-      const mutGene = mutationPool[Math.floor(Math.random() * mutationPool.length)];
-      nextOverrides[pluckGene.id] = { mode: 'knocked_out' };
-      nextOverrides[mutGene.id] = { mode: 'injected', epoch: Math.random() < 0.6 ? 2 : 1 };
-      setOverrides(nextOverrides);
-      setInterventions([]);
-      soundFx.playMutation();
-    } else {
-      const pluckGene = basePool[Math.floor(Math.random() * basePool.length)];
-      const ez = PRANK_ENZYMES[Math.floor(Math.random() * PRANK_ENZYMES.length)];
-      nextOverrides[pluckGene.id] = { mode: 'knocked_out' };
-      setOverrides(nextOverrides);
-      setInterventions([{ epoch: selectedEpoch, enzymeId: ez }]);
-      soundFx.playEnzymeFlip();
-    }
-    setSelectedEpoch(5);
-    bumpPulse();
-  }, [selectedEpoch, bumpPulse]);
-
   const handleTogglePlayTimeline = useCallback(() => {
     if (isPlayingTimeline) {
       setIsPlayingTimeline(false);
     } else {
+      setFinaleTourActive(false);
       if (selectedEpoch >= 5) {
         setSelectedEpoch(1);
         setResolvedDilemmaEpochs([]);
@@ -1004,9 +1231,10 @@ export default function App() {
       setDecisionAftermath(null);
       setSelectedEpoch(ep);
       soundFx.playEpochAdvance(ep);
+      triggerMiracle('epoch_bloom', 0xd9b166);
       bumpPulse();
     },
-    [bumpPulse, timeLockEnabled, maxReachedEpoch, selectedEpoch],
+    [bumpPulse, timeLockEnabled, maxReachedEpoch, selectedEpoch, triggerMiracle],
   );
 
   const handleStepEpoch = useCallback(
@@ -1021,12 +1249,13 @@ export default function App() {
         }
         if (next !== prev) {
           soundFx.playEpochAdvance(next);
+          triggerMiracle('epoch_bloom', 0xd9b166);
           bumpPulse();
         }
         return next;
       });
     },
-    [bumpPulse, timeLockEnabled],
+    [bumpPulse, timeLockEnabled, triggerMiracle],
   );
 
   const handleToggleStochastic = useCallback(() => {
@@ -1059,19 +1288,329 @@ export default function App() {
       setResolvedDilemmaEpochs([]);
       setSelectedEpoch(5);
       soundFx.playMutation();
+      triggerMiracle('singularity_beam', 0x5eead4);
       bumpPulse();
     },
-    [bumpPulse],
+    [bumpPulse, triggerMiracle],
   );
 
-  const handleSelectRegion = useCallback((regionId: ContinentalRegionDef['id']) => {
-    setSelectedRegionId(regionId);
-    setInspectorOpen(true);
-    soundFx.playScaleNote(0.6, 'click');
+  const handleSelectCameraPreset = useCallback((preset: CameraPresetId) => {
+    setFinaleTourActive(false);
+    setCameraPreset(preset);
+    setCameraPresetTrigger((v) => v + 1);
   }, []);
 
-  const handleToggleLayer = useCallback((key: keyof GlobeLayerVisibility) => {
-    setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
+  const handleToggleFinaleTour = useCallback(() => {
+    setFinaleTourActive((prev) => {
+      const next = !prev;
+      if (next) {
+        setIsPlayingTimeline(false);
+        setSelectedVignette(null);
+        setFinaleTourStage(0);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSelectSceneTarget = useCallback(
+    (target: ClickedSceneTarget | null) => {
+      if (!target) {
+        setSelectedVignette(null);
+        return;
+      }
+      const maxDebt = Math.max(
+        currentSnapshot.debts.eco,
+        currentSnapshot.debts.ali,
+        currentSnapshot.debts.cog,
+        currentSnapshot.debts.vio,
+      );
+      const knockedOutNames = allGenes
+        .filter((g) => g.category === 'base' && overrides[g.id]?.mode === 'knocked_out')
+        .map((g) => g.shortName);
+      const injectedNames = allGenes
+        .filter((g) => overrides[g.id]?.mode === 'injected')
+        .map((g) => g.shortName);
+
+      const vignette = buildCitizenVignette({
+        target,
+        archStyleId: mirrorArch.id,
+        topologyId: mirrorTopology.id,
+        epoch: selectedEpoch,
+        civilizationName: treeModel.culturalEvolution.displayCivilizationName,
+        hormones: currentSnapshot.hormones,
+        maxDebt,
+        knockedOutNames,
+        injectedNames,
+      });
+      setSelectedVignette(vignette);
+      soundFx.playScaleNote(0.65, 'click');
+    },
+    [
+      currentSnapshot,
+      allGenes,
+      overrides,
+      mirrorArch.id,
+      mirrorTopology.id,
+      selectedEpoch,
+      treeModel.culturalEvolution.displayCivilizationName,
+    ],
+  );
+
+  const handleFocusWorldPos = useCallback((pos: { x: number; y: number; z: number }) => {
+    focusSeqRef.current += 1;
+    setFocusPoint({ x: pos.x, y: pos.y, z: pos.z, seq: focusSeqRef.current });
+  }, []);
+
+  const handleGodHandAction = useCallback(
+    (action: {
+      tool: Exclude<GodHandToolId, 'observe'>;
+      worldPos: { x: number; y: number; z: number };
+    }) => {
+      godHandSeqRef.current += 1;
+      const seq = godHandSeqRef.current;
+      const result = applyGodHandInteraction({
+        tool: action.tool,
+        pulse: livingPulse,
+        world: mirrorWorld,
+        hitPoint: action.worldPos,
+        seq,
+        nowMs: Date.now(),
+      });
+      setLivingPulse(result.nextPulse);
+      setWhispers((prev) => [...prev.slice(-4), ...result.whispers]);
+      setGodHandCue({ seq, tool: action.tool, worldPos: action.worldPos });
+      setTelemetry((prev) => ({
+        ...prev,
+        hammerCount: prev.hammerCount + result.telemetryDelta.hammerDelta,
+        meteorStrikes: (prev.meteorStrikes ?? 0) + result.telemetryDelta.meteorDelta,
+        blessingSparks: (prev.blessingSparks ?? 0) + result.telemetryDelta.blessingDelta,
+        whispersHeard: (prev.whispersHeard ?? 0) + result.telemetryDelta.whisperDelta,
+      }));
+      if (action.tool === 'meteor') {
+        soundFx.playMeteorImpact();
+        bumpCrisisShake();
+      } else if (action.tool === 'bless') {
+        soundFx.playBlessingSpark();
+      } else {
+        soundFx.playWhisperSonar();
+      }
+    },
+    [livingPulse, mirrorWorld, bumpCrisisShake],
+  );
+
+  const handleSelectGodTool = useCallback(
+    (tool: GodHandToolId) => {
+      if (tool === 'whisper') {
+        handleGodHandAction({ tool: 'whisper', worldPos: { x: 0, y: 2.5, z: 0 } });
+        return;
+      }
+      setGodHandTool(tool);
+    },
+    [handleGodHandAction],
+  );
+
+  const handleChooseLiveOmen = useCallback(
+    (choice: LiveOmenChoice) => {
+      if (!activeOmen) return;
+      const resolved = resolveLiveOmenChoice(livingPulse, activeOmen, choice, Date.now());
+      setLivingPulse(resolved.nextPulse);
+      setWhispers((prev) => [...prev.slice(-4), resolved.whisper]);
+      setTelemetry((prev) => ({
+        ...prev,
+        hammerCount: prev.hammerCount + (resolved.isHammer ? 1 : 0),
+        suspensionCount: prev.suspensionCount + (resolved.isHammer ? 0 : 1),
+      }));
+      soundFx.playOmenChime(resolved.isHammer);
+      setOmenModalOpen(false);
+      setActiveOmen(null);
+    },
+    [activeOmen, livingPulse],
+  );
+
+  const handleCycleTimeOfDay = useCallback(() => {
+    setTimeOfDayMode((prev) => getNextTimeOfDayMode(prev));
+    soundFx.playScaleNote(0.55, 'click');
+  }, []);
+
+  const handleHoverMusicalHint = useCallback((normalizedPitch: number) => {
+    soundFx.playScaleNote(normalizedPitch, 'hover');
+  }, []);
+
+  // --- HIGH-AGENCY FUN LOOP HANDLERS ---
+  const handleSpinChaosRoulette = useCallback(() => {
+    if (cyanobacteria.active) return;
+    if (rouletteTimerRef.current) window.clearTimeout(rouletteTimerRef.current);
+
+    setRouletteVisible(true);
+    setRouletteSpinning(true);
+    setIsPlayingTimeline(false);
+    setDecisionAftermath(null);
+    setResolvedDilemmaEpochs([]);
+    setSelectedVignette(null);
+    setOmenModalOpen(false);
+    setDispatchOpen(false);
+    setAlchemyOpen(false);
+
+    // Tactile rapid mechanical ticks during 560ms reel spin
+    [0.25, 0.45, 0.65, 0.82].forEach((pitch, idx) => {
+      window.setTimeout(() => soundFx.playScaleNote(pitch, 'click'), idx * 115);
+    });
+
+    const nextSpinIdx = funProgress.rouletteSpins + 1;
+    const roll = rollChaosRoulette({
+      baseOverrides: PRESET_EXPERIMENTS[0].overrides,
+      allGenes,
+      spinIndex: nextSpinIdx,
+      lastRollId: lastRollIdRef.current,
+    });
+    lastRollIdRef.current = roll.id;
+
+    rouletteTimerRef.current = window.setTimeout(() => {
+      setPresetExtraGenes([]);
+      setActivePresetId('custom');
+      setOverrides(roll.overrides);
+      setInterventions([]);
+      setSelectedEpoch(roll.targetEpoch);
+      setLastRouletteResult(roll);
+      setRouletteSpinning(false);
+      setFunProgress((prev) => {
+        const nextCombo = prev.combo + 1;
+        return {
+          ...prev,
+          score: prev.score + 80,
+          combo: nextCombo,
+          bestCombo: Math.max(prev.bestCombo, nextCombo),
+          rouletteSpins: prev.rouletteSpins + 1,
+        };
+      });
+      setTelemetry((prev) => ({
+        ...prev,
+        totalGeneEdits: prev.totalGeneEdits + 2,
+      }));
+      soundFx.playMutation();
+      triggerMiracle('singularity_beam', 0xfbbf24);
+      bumpPulse();
+    }, 560);
+  }, [cyanobacteria.active, funProgress.rouletteSpins, allGenes, triggerMiracle, bumpPulse]);
+
+  const handleStartRoulette = useCallback(() => {
+    setGameState('playing');
+    setSplitRatio(0);
+    setFinaleTourActive(false);
+    soundFx.setAmbientActive(soundEnabled);
+    handleSpinChaosRoulette();
+  }, [soundEnabled, handleSpinChaosRoulette]);
+
+  const handleOpenDispatch = useCallback(() => {
+    setIsPlayingTimeline(false);
+    setOmenModalOpen(false);
+    setRouletteVisible(false);
+    setResolvedDispatchChoice(null);
+    dispatchSeqRef.current += 1;
+    const nextDispatch = buildCivilizationDispatch({
+      overrides,
+      simulation: simulationRun,
+      epoch: selectedEpoch,
+      archStyleId: mirrorArch.id,
+      dispatchIndex: dispatchSeqRef.current,
+    });
+    setActiveDispatch(nextDispatch);
+    setDispatchOpen(true);
+    soundFx.playScaleNote(0.7, 'click');
+  }, [overrides, simulationRun, selectedEpoch, mirrorArch.id]);
+
+  const handleChooseDispatch = useCallback(
+    (choice: DispatchChoice) => {
+      setResolvedDispatchChoice(choice);
+      if (choice.overridePatch) {
+        setActivePresetId('custom');
+        setOverrides((prev) => ({ ...prev, ...choice.overridePatch }));
+        bumpPulse();
+      }
+      handleGodHandAction({
+        tool: choice.godHandEffect,
+        worldPos: { x: 0, y: 2.6, z: 0 },
+      });
+      setLivingPulse((prev) => ({
+        ...prev,
+        harmony: Math.max(0, Math.min(100, prev.harmony + choice.harmonyDelta)),
+        tension: Math.max(0, Math.min(100, prev.tension + choice.tensionDelta)),
+      }));
+      setFunProgress((prev) => {
+        const nextCombo = prev.combo + 1;
+        return {
+          ...prev,
+          score: prev.score + choice.scoreDelta,
+          combo: nextCombo,
+          bestCombo: Math.max(prev.bestCombo, nextCombo),
+          dispatchesResolved: prev.dispatchesResolved + 1,
+        };
+      });
+    },
+    [bumpPulse, handleGodHandAction],
+  );
+
+  const handleNextDispatch = useCallback(() => {
+    setResolvedDispatchChoice(null);
+    dispatchSeqRef.current += 1;
+    const nextDispatch = buildCivilizationDispatch({
+      overrides,
+      simulation: simulationRun,
+      epoch: selectedEpoch,
+      archStyleId: mirrorArch.id,
+      dispatchIndex: dispatchSeqRef.current,
+    });
+    setActiveDispatch(nextDispatch);
+    soundFx.playScaleNote(0.78, 'click');
+  }, [overrides, simulationRun, selectedEpoch, mirrorArch.id]);
+
+  const handleApplyRecipe = useCallback(
+    (recipe: SecretRecipe) => {
+      if (cyanobacteria.active) return;
+      const nextOverrides: Record<string, GeneControlState> = {
+        ...PRESET_EXPERIMENTS[0].overrides,
+      };
+      for (const ko of recipe.requiredKnockouts) {
+        nextOverrides[ko] = { mode: 'knocked_out' };
+      }
+      for (const inj of recipe.requiredInjections) {
+        nextOverrides[inj] = { mode: 'injected', epoch: 2 };
+      }
+      if (recipe.minTotalEdits && recipe.requiredKnockouts.length === 0 && recipe.requiredInjections.length === 0) {
+        for (const ko of ['glass', 'rubber', 'steel', 'fossil', 'internet']) {
+          nextOverrides[ko] = { mode: 'knocked_out' };
+        }
+      }
+      setPresetExtraGenes([]);
+      setActivePresetId('custom');
+      setInterventions([]);
+      setResolvedDilemmaEpochs([]);
+      setOverrides(nextOverrides);
+      setSelectedEpoch(5);
+      setIsPlayingTimeline(false);
+      soundFx.playMutation();
+      triggerMiracle('singularity_beam', 0xd9b166);
+      bumpPulse();
+    },
+    [cyanobacteria.active, triggerMiracle, bumpPulse],
+  );
+
+  // Pointer drag for direct Brass Mirror Split Curtain handle on the 3D stage
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (!isDraggingCurtainRef.current) return;
+      const ratio = Math.max(0.04, Math.min(0.96, e.clientX / Math.max(1, window.innerWidth)));
+      setSplitRatio(ratio);
+    };
+    const onUp = () => {
+      isDraggingCurtainRef.current = false;
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
   }, []);
 
   // Keyboard shortcuts
@@ -1085,14 +1624,19 @@ export default function App() {
           target.tagName === 'SELECT');
 
       if (e.key === 'Escape') {
-        if (mirrorReportOpen) setMirrorReportOpen(false);
+        if (dispatchOpen) setDispatchOpen(false);
+        else if (alchemyOpen) setAlchemyOpen(false);
+        else if (rouletteVisible) setRouletteVisible(false);
+        else if (mirrorReportOpen) setMirrorReportOpen(false);
         else if (activeMicroDive) setActiveMicroDive(null);
         else if (activeDilemma) handleDismissCrossroads();
         else if (atlasOpen) setAtlasOpen(false);
         else if (customModalOpen) setCustomModalOpen(false);
         else if (codexOpen) setCodexOpen(false);
+        else if (omenModalOpen) setOmenModalOpen(false);
+        else if (finaleTourActive) setFinaleTourActive(false);
         else if (geneDrawerOpen) setGeneDrawerOpen(false);
-        else if (inspectorOpen) setInspectorOpen(false);
+        else if (selectedVignette) setSelectedVignette(null);
         return;
       }
 
@@ -1111,22 +1655,37 @@ export default function App() {
         atlasOpen ||
         activeDilemma ||
         mirrorReportOpen ||
-        activeMicroDive
+        activeMicroDive ||
+        dispatchOpen ||
+        alchemyOpen
       )
         return;
 
       if (e.key === ' ') {
         e.preventDefault();
         handleTogglePlayTimeline();
+      } else if (e.key === 'x' || e.key === 'X') {
+        handleSpinChaosRoulette();
+      } else if (e.key === 'd' || e.key === 'D') {
+        handleOpenDispatch();
       } else if (e.key === 'ArrowRight') {
         handleStepEpoch(1);
       } else if (e.key === 'ArrowLeft') {
         handleStepEpoch(-1);
       } else if (e.key === 'g' || e.key === 'G') {
-        setDockCollapsed(false);
         setGeneDrawerOpen((v) => !v);
-      } else if (e.key === 'h' || e.key === 'H') {
-        setDockCollapsed((v) => !v);
+      } else if (e.key === 'q' || e.key === 'Q') {
+        setGodHandTool('observe');
+      } else if ((e.key === 'w' || e.key === 'W') && !cyanobacteria.active) {
+        setGodHandTool('meteor');
+      } else if ((e.key === 'e' || e.key === 'E') && !cyanobacteria.active) {
+        setGodHandTool('bless');
+      } else if (e.key === 'f' || e.key === 'F') {
+        handleSelectGodTool('whisper');
+      } else if (e.key === 't' || e.key === 'T') {
+        handleCycleTimeOfDay();
+      } else if (e.key === 's' || e.key === 'S') {
+        setSplitRatio((prev) => (prev > 0.05 && prev < 0.95 ? 0 : 0.5));
       } else if (e.key === 'm' || e.key === 'M') {
         setSoundEnabled((v) => !v);
       } else if (e.key === 'r' || e.key === 'R') {
@@ -1145,98 +1704,206 @@ export default function App() {
     activeDilemma,
     mirrorReportOpen,
     activeMicroDive,
+    dispatchOpen,
+    alchemyOpen,
+    rouletteVisible,
+    omenModalOpen,
+    finaleTourActive,
     geneDrawerOpen,
-    inspectorOpen,
+    selectedVignette,
+    cyanobacteria.active,
     handleDismissCrossroads,
     handleStartBaseline,
     handleResetWorld,
     handleTogglePlayTimeline,
     handleSelectEpoch,
     handleStepEpoch,
+    handleSelectGodTool,
+    handleCycleTimeOfDay,
+    handleSpinChaosRoulette,
+    handleOpenDispatch,
   ]);
 
   const discoveredCount = Object.keys(discoveredAtlas).length;
-  const isGlobeStage = stageMode === 'globe' || stageMode === 'twin';
+  const isSplitActive = splitRatio > 0.02 && splitRatio < 0.98;
+  const chaosHeadline =
+    treeModel.chaosMirror.epochs[selectedEpoch - 1]?.events[0]?.name ?? null;
+  const omenAnchor = activeOmen ? projectedAnchors[activeOmen.id] : null;
 
   return (
     <div
       data-mimetic-theme={mimeticTheme.id}
-      data-stage-mode={stageMode}
-      className="relative w-screen h-screen overflow-hidden select-none bg-[#050914] text-[#F4EFE3]"
+      className="relative w-screen h-screen overflow-hidden select-none bg-[#080C16] text-[#F4EFE3]"
     >
-      {/* FULL-VIEWPORT 3D MIRROR EARTH PLANETARY STAGE (OR SURFACE DIORAMA) */}
+      {/* FULL-VIEWPORT 3D PROCEDURAL VOXEL FLOATING GEOLOGICAL SLICE DIORAMA */}
       <main
         data-arch-style={mirrorArch.id}
         data-epoch={selectedEpoch}
         className="relative w-full h-full overflow-hidden"
       >
-        {isGlobeStage ? (
-          <MirrorEarthGlobeCanvas
-            earth0Planet={earth0Planet}
-            mirrorPlanet={mirrorPlanet}
-            viewMode={stageMode === 'twin' ? 'twin' : 'globe'}
-            layers={layers}
-            selectedRegionId={selectedRegionId}
-            isTitleTour={gameState === 'title'}
-            isPlayingTimeline={isPlayingTimeline}
-            onSelectRegion={handleSelectRegion}
-            onProjectedRegions={setProjectedRegions}
-          />
-        ) : (
-          earth0World &&
-          mirrorWorld && (
-            <VoxelDioramaCanvas
-              earth0World={earth0World}
-              mirrorWorld={mirrorWorld}
-              splitRatio={splitRatio}
-              cameraPreset="isometric"
-              cameraPresetTrigger={0}
-              pulseKey={pulseKey}
-              isTitleTour={false}
-              crisisShakeKey={crisisShakeKey}
-            />
-          )
+        <VoxelDioramaCanvas
+          earth0World={earth0World}
+          mirrorWorld={mirrorWorld}
+          splitRatio={splitRatio}
+          cameraPreset={cameraPreset}
+          cameraPresetTrigger={cameraPresetTrigger}
+          pulseKey={pulseKey}
+          isTitleTour={gameState === 'title'}
+          crisisShakeKey={crisisShakeKey}
+          miracleCue={miracleCue}
+          focusPoint={focusPoint}
+          hasSelection={Boolean(selectedVignette)}
+          finaleTourActive={finaleTourActive}
+          godHandTool={godHandTool}
+          timeOfDayMode={timeOfDayMode}
+          godHandCue={godHandCue}
+          worldAnchors={worldAnchors}
+          onHoverInfo={setHoverInfo}
+          onSelectTarget={handleSelectSceneTarget}
+          onGodHandAction={handleGodHandAction}
+          onHoverMusicalHint={handleHoverMusicalHint}
+          onProjectedPins={setProjectedPins}
+          onProjectedAnchors={setProjectedAnchors}
+          onTourStageChange={setFinaleTourStage}
+          onTourSplitUpdate={setSplitRatio}
+          onTourEnd={() => setFinaleTourActive(false)}
+        />
+
+        {/* DRAGGABLE BRASS MIRROR SPLIT CURTAIN OVERLAY (0 号现实地球 ◄► 镜像世界) */}
+        {gameState === 'playing' && isSplitActive && (
+          <div
+            data-testid="mirror-curtain-overlay"
+            className="pointer-events-none fixed inset-y-0 z-10"
+            style={{ left: `${splitRatio * 100}%` }}
+          >
+            <div className="w-[1px] h-full bg-[#D9B166]/65" />
+            <div className="pointer-events-auto absolute top-[88px] -translate-x-1/2 flex items-center gap-1.5">
+              <span className="hidden sm:inline-block px-2 py-0.5 bg-[#08151B]/92 border border-[#5EEAD4]/45 text-[10px] font-mono text-[#99F6E4] whitespace-nowrap">
+                0 号现实地球
+              </span>
+              <button
+                type="button"
+                data-testid="brass-curtain-handle"
+                aria-label="左右拖动黄铜镜像光幕对比 0 号地球与镜像世界"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  isDraggingCurtainRef.current = true;
+                }}
+                className="px-2.5 py-1 bg-[#D9B166] hover:bg-[#E7C47D] text-[#090D16] font-mono text-[10px] font-semibold flex items-center gap-1 cursor-ew-resize whitespace-nowrap shadow-[0_6px_18px_rgba(0,0,0,0.45)]"
+              >
+                <SplitSquareHorizontal className="w-3 h-3" />
+                <span>{Math.round(splitRatio * 100)}%</span>
+              </button>
+              <span className="hidden sm:inline-block px-2 py-0.5 bg-[#121623]/92 border border-[#D9B166]/45 text-[10px] font-mono text-[#FDE68A] whitespace-nowrap">
+                {treeModel.culturalEvolution.displayCivilizationName}
+              </span>
+            </div>
+          </div>
         )}
 
-        {/* CLICKABLE 3D-PROJECTED CONTINENTAL REGION LABELS (Solo Globe Mode) */}
+        {/* PROJECTED 3D HERO LANDMARK & CHAOS MUTANT PINS */}
         {gameState === 'playing' &&
-          stageMode === 'globe' &&
-          layers.regionPins &&
-          projectedRegions.map((pin) => {
-            if (!pin.visible) return null;
-            const isSel = selectedRegionId === pin.id;
+          !finaleTourActive &&
+          projectedPins.map((pin) => (
+            <button
+              key={pin.id}
+              type="button"
+              data-testid={`landmark-pin-${pin.id}`}
+              onClick={() => {
+                const lm = mirrorWorld.landmarks.find((l) => l.id === pin.id);
+                if (!lm) return;
+                handleSelectSceneTarget({
+                  id: lm.id,
+                  title: lm.name,
+                  subtitle: lm.subtitle,
+                  layer: 'landmark',
+                  worldSide: 'mirror',
+                  isLandmark: true,
+                  isChaosMutant: lm.isChaosMutant,
+                  worldPos: {
+                    x: lm.gridX - 14 + 0.5,
+                    y: lm.baseY + 2.2,
+                    z: lm.gridZ - 14 + 0.5,
+                  },
+                });
+              }}
+              style={{ left: `${pin.x}px`, top: `${pin.y}px` }}
+              className={`absolute z-10 -translate-x-1/2 -translate-y-full px-2 py-0.5 border text-[10.5px] leading-tight transition-colors cursor-pointer whitespace-nowrap ${
+                pin.isChaosMutant
+                  ? 'bg-[#1F122B]/92 hover:bg-[#2F1B42] border-[#C084FC]/65 text-[#F3E8FF]'
+                  : 'bg-[#090F1D]/88 hover:bg-[#142038] border-[#D9B166]/45 text-[#FAF6EC]'
+              }`}
+            >
+              <span>{pin.label}</span>
+            </button>
+          ))}
+
+        {/* FLOATING 3D CITIZEN WHISPERS (Spawned by God-Hand Interactions) */}
+        {gameState === 'playing' &&
+          whispers.map((w) => {
+            const pos = projectedAnchors[w.id];
+            if (!pos || !pos.visible) return null;
+            const toneClass =
+              w.tone === 'alarm'
+                ? 'bg-[#2C1216]/94 border-[#F87171]/65 text-[#FEE2E2]'
+                : w.tone === 'wonder'
+                  ? 'bg-[#0F2426]/94 border-[#5EEAD4]/60 text-[#CCFBF1]'
+                  : 'bg-[#0B1220]/94 border-[#D9B166]/55 text-[#F4EFE3]';
             return (
-              <button
-                key={pin.id}
-                type="button"
-                data-testid={`globe-pin-${pin.id}`}
-                onClick={() => handleSelectRegion(pin.id)}
-                style={{ left: `${pin.x}px`, top: `${pin.y}px` }}
-                className={`absolute z-10 -translate-x-1/2 -translate-y-full px-2 py-0.5 border text-[11px] leading-tight transition-colors cursor-pointer whitespace-nowrap ${
-                  isSel
-                    ? 'bg-[#D9B166] border-[#FDE68A] text-[#090D16] font-semibold'
-                    : 'bg-[#080E1B]/88 hover:bg-[#131F36] border-[#F4EFE3]/24 text-[#FAF6EC]'
-                }`}
+              <div
+                key={w.id}
+                style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
+                className={`pointer-events-none fixed z-10 -translate-x-1/2 -translate-y-full max-w-[240px] px-2.5 py-1.5 border text-[11px] leading-snug shadow-[0_10px_28px_rgba(0,0,0,0.55)] ${toneClass}`}
               >
-                <span>{pin.shortName}</span>
-                <span className="hidden sm:inline ml-1.5 font-mono text-[10px] opacity-80">{pin.wonderName}</span>
-              </button>
+                <div className="text-[9.5px] font-mono opacity-75">{w.speaker}</div>
+                <div className="mt-0.5">{w.text}</div>
+              </div>
             );
           })}
 
-        {/* CLEAN TOP BAR: LEFT IDENTITY + VIEW SWITCHER, RIGHT COMPACT ACTIONS */}
+        {/* FLOATING 3D LIVE OMEN BEACON (Click to open LiveOmenPopover) */}
+        {gameState === 'playing' &&
+          activeOmen &&
+          !omenModalOpen &&
+          !finaleTourActive &&
+          omenAnchor?.visible && (
+            <button
+              type="button"
+              data-testid="live-omen-beacon"
+              onClick={() => setOmenModalOpen(true)}
+              style={{ left: `${omenAnchor.x}px`, top: `${omenAnchor.y}px` }}
+              className="fixed z-10 -translate-x-1/2 -translate-y-full px-2.5 py-1 bg-[#141A2B]/94 hover:bg-[#1E2740] border border-[#D9B166] text-[11px] text-[#FDE68A] flex items-center gap-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.6)] cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="w-3 h-3 text-[#D9B166]" />
+              <span>奇遇 · {activeOmen.title}</span>
+            </button>
+          )}
+
+        {gameState === 'playing' && omenModalOpen && activeOmen && (
+          <div className="fixed right-4 top-[76px] z-20">
+            <LiveOmenPopover
+              omen={activeOmen}
+              onChoose={handleChooseLiveOmen}
+              onDismiss={() => setOmenModalOpen(false)}
+            />
+          </div>
+        )}
+
+        {/* CLEAN TOP HUD: LEFT IDENTITY + COLLAPSIBLE THEATRE, CENTER GOD-HAND, RIGHT TOOLS */}
         {gameState === 'playing' && (
-          <header className="pointer-events-none fixed top-0 inset-x-0 z-20 px-3 sm:px-4 pt-3 sm:pt-3.5 flex items-start justify-between gap-2 sm:gap-4">
-            {/* TOP-LEFT: Planetary Identity & Stage Switcher */}
-            <div className="pointer-events-auto flex flex-col gap-2 min-w-0 max-w-[460px]">
+          <header className="pointer-events-none fixed top-0 inset-x-0 z-20 px-3 sm:px-4 pt-3 flex items-start justify-between gap-2 sm:gap-3">
+            {/* TOP-LEFT: Civilization Identity + Collapsible Causal Theatre */}
+            <div className="pointer-events-auto flex flex-col gap-2 min-w-0 max-w-[360px]">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono text-[#D9B166] cinema-text-halo">
-                  <span>E{selectedEpoch} · {mirrorPlanet.eraName}</span>
+                  <span>{EPOCH_META[selectedEpoch].short}</span>
+                  <span aria-hidden="true" className="opacity-40">·</span>
+                  <span className="text-[#CBD5E1]">{mirrorArch.styleLabel}</span>
                   <span aria-hidden="true" className="opacity-40">·</span>
                   <span className="text-[#94A3B8]">
                     偏离 0 号地球{' '}
                     <strong className="text-[#FDE68A] tabular-nums">
-                      {planetComparison.divergencePct}%
+                      {Math.round(treeModel.chaosMirror.metrics.earthDivergence)}%
                     </strong>
                   </span>
                 </div>
@@ -1245,97 +1912,72 @@ export default function App() {
                   className="mt-0.5 text-lg sm:text-2xl font-semibold text-[#FAF6EC] leading-tight truncate cinema-text-halo"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
-                  {mirrorPlanet.civilizationName}
+                  {treeModel.culturalEvolution.displayCivilizationName}
                 </h1>
-                <div className="mt-1 flex flex-wrap items-center gap-x-2 sm:gap-x-2.5 gap-y-0.5 text-[11px] sm:text-xs text-[#CBD5E1] cinema-text-halo">
-                  <span className="font-mono tabular-nums">
-                    人口 {mirrorPlanet.metrics.populationLabel}
-                  </span>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono text-[#CBD5E1] cinema-text-halo tabular-nums">
+                  <span>DOP {currentSnapshot.hormones.dop.toFixed(1)}</span>
                   <span aria-hidden="true" className="opacity-40">·</span>
-                  <span className="font-mono tabular-nums">
-                    气温 {mirrorPlanet.metrics.tempAnomalyLabel}
-                  </span>
+                  <span>OXY {currentSnapshot.hormones.oxy.toFixed(1)}</span>
                   <span aria-hidden="true" className="opacity-40">·</span>
-                  <span className="font-mono tabular-nums">
-                    互联 {mirrorPlanet.metrics.connectivityPct}%
-                  </span>
+                  <span>COR {currentSnapshot.hormones.cor.toFixed(1)}</span>
                   <span aria-hidden="true" className="hidden sm:inline opacity-40">·</span>
-                  <span className="hidden sm:inline font-mono tabular-nums text-[#7DD3FC]">
-                    K-{mirrorPlanet.metrics.kardashevIndex.toFixed(2)}
+                  <span className="hidden sm:inline text-[#FDE68A]" data-testid="creator-rank-hud">
+                    Lv.{creatorRank.level} {creatorRank.title} · {funProgress.score}分
                   </span>
                 </div>
               </div>
 
-              {/* Clean Segmented Stage Switcher: Mirror Earth | Twin Earths | Surface Diorama */}
-              <div
-                role="tablist"
-                aria-label="观察视角切换"
-                className="inline-flex items-center self-start bg-[#0A0F1A]/92 border border-[#F4EFE3]/14 p-0.5 text-[11px] sm:text-xs"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={stageMode === 'globe'}
-                  data-testid="mode-globe-btn"
-                  onClick={() => setStageMode('globe')}
-                  className={`px-2 sm:px-3 py-1.5 flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                    stageMode === 'globe'
-                      ? 'bg-[#D9B166] text-[#090D16] font-semibold'
-                      : 'text-[#A8B4C8] hover:text-[#FAF6EC]'
-                  }`}
-                >
-                  <Globe2 className="w-3.5 h-3.5" />
-                  <span>镜像地球</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={stageMode === 'twin'}
-                  data-testid="mode-twin-btn"
-                  onClick={() => setStageMode('twin')}
-                  className={`px-2 sm:px-3 py-1.5 flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                    stageMode === 'twin'
-                      ? 'bg-[#D9B166] text-[#090D16] font-semibold'
-                      : 'text-[#A8B4C8] hover:text-[#FAF6EC]'
-                  }`}
-                >
-                  <SplitSquareHorizontal className="w-3.5 h-3.5" />
-                  <span>双星对照</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={stageMode === 'diorama'}
-                  data-testid="mode-diorama-btn"
-                  onClick={() => setStageMode('diorama')}
-                  className={`px-2 sm:px-3 py-1.5 flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                    stageMode === 'diorama'
-                      ? 'bg-[#D9B166] text-[#090D16] font-semibold'
-                      : 'text-[#A8B4C8] hover:text-[#FAF6EC]'
-                  }`}
-                >
-                  <Box className="w-3.5 h-3.5" />
-                  <span>地表微距</span>
-                </button>
-              </div>
+              <StoryTheatreCard
+                packet={narrativePacket}
+                mesoPower={mesoPower}
+                absurdityEvent={absurdityEvent}
+                splitRatio={splitRatio}
+                collapsed={theatreCollapsed}
+                onToggleCollapsed={() => setTheatreCollapsed((v) => !v)}
+                onToggleSplitHalf={() =>
+                  setSplitRatio((prev) => (prev >= 0.42 && prev <= 0.58 ? 0 : 0.5))
+                }
+                onOpenAtlas={() => setAtlasOpen(true)}
+                onStartMicroDive={handleStartMicroDive}
+              />
             </div>
 
-            {/* TOP-RIGHT: Compact Single-Row Utility Bar */}
-            <div className="pointer-events-auto bg-[#0A0F1A]/92 border border-[#F4EFE3]/14 p-1 flex items-center gap-0.5 sm:gap-1 text-xs shrink-0">
+            {/* TOP-CENTER: Tactile God-Hand Bar & Time-of-Day Lighting (Desktop) */}
+            <div className="hidden xl:flex items-start justify-center pt-0.5">
+              <GodHandBar
+                activeTool={godHandTool}
+                timeOfDay={timeOfDayMode}
+                pulse={livingPulse}
+                lockedByCyano={cyanobacteria.active}
+                onSelectTool={handleSelectGodTool}
+                onCycleTimeOfDay={handleCycleTimeOfDay}
+              />
+            </div>
+
+            {/* TOP-RIGHT: Compact Observatory Action Bar */}
+            <div className="pointer-events-auto bg-[#0A0F1A]/92 border border-[#D9B166]/24 p-1 flex items-center gap-0.5 sm:gap-1 text-xs shrink-0">
               <button
                 type="button"
-                data-testid="open-inspector-btn"
-                onClick={() => setInspectorOpen((v) => !v)}
-                title="行星纪事与大洲档案"
-                aria-label="行星纪事与大洲档案"
-                className={`p-1.5 sm:px-2.5 sm:py-1.5 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                  inspectorOpen
-                    ? 'bg-[#D9B166] text-[#090D16] font-semibold'
-                    : 'text-[#E2E8F0] hover:bg-[#141F35]'
-                }`}
+                data-testid="open-codex-btn"
+                onClick={() => setCodexOpen(true)}
+                title="神明账本：6 维激素曲线、4 维熵债与变构酶解剖"
+                aria-label="神明账本"
+                className="p-1.5 sm:px-2.5 sm:py-1.5 text-[#E2E8F0] hover:bg-[#141F35] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <LayoutPanelLeft className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">行星纪事</span>
+                <BookOpenText className="w-3.5 h-3.5 text-[#D9B166]" />
+                <span className="hidden sm:inline">神明账本</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="open-custom-forge-btn"
+                onClick={() => setCustomModalOpen(true)}
+                title="造物工坊：自定义新物质 DNA 与物理属性"
+                aria-label="造物工坊"
+                className="p-1.5 sm:px-2.5 sm:py-1.5 text-[#E2E8F0] hover:bg-[#141F35] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Hammer className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                <span className="hidden md:inline">造物工坊</span>
               </button>
 
               <button
@@ -1343,7 +1985,7 @@ export default function App() {
                 data-testid="open-atlas-btn"
                 onClick={() => setAtlasOpen(true)}
                 className="hidden sm:flex px-2.5 py-1.5 text-[#E2E8F0] hover:bg-[#141F35] items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                title="查看已收录的平行文明图鉴"
+                title="查看已收录的 24 种建筑文明图鉴"
               >
                 <BookMarked className="w-3.5 h-3.5 text-[#D9B166]" />
                 <span>图鉴</span>
@@ -1360,11 +2002,11 @@ export default function App() {
                   setMirrorReportOpen(true);
                 }}
                 className="p-1.5 sm:px-2.5 sm:py-1.5 text-[#99F6E4] hover:bg-[#142530] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                title="翻转镜面：查看双页终局演化志与造物主镜像侧写"
+                title="翻转镜面：查看终局演化志与造物主镜像侧写"
                 aria-label="翻转镜面"
               >
                 <FlipHorizontal2 className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">翻转镜面</span>
+                <span className="hidden lg:inline">翻转镜面</span>
               </button>
 
               <button
@@ -1395,35 +2037,142 @@ export default function App() {
           </header>
         )}
 
-        {/* TWIN-EARTH SIDE-BY-SIDE LABELS & METRIC DELTA STRIP */}
-        {gameState === 'playing' && stageMode === 'twin' && (
-          <TwinEarthCompareBanner
-            earth0Planet={earth0Planet}
-            mirrorPlanet={mirrorPlanet}
-            comparison={planetComparison}
-            dockCollapsed={dockCollapsed}
+        {/* FLOATING RIGHT-SIDE COMPACT FUN ACTION STRIP (Chaos Roulette / Dispatches / Recipes & Bounties) */}
+        {gameState === 'playing' && !finaleTourActive && !omenModalOpen && (
+          <aside
+            data-testid="fun-action-strip"
+            className="pointer-events-auto fixed right-3 sm:right-4 top-[64px] z-20 flex flex-col gap-1.5"
+          >
+            <button
+              type="button"
+              data-testid="chaos-roulette-btn"
+              onClick={handleSpinChaosRoulette}
+              title="历史整活机：随机抽走或空投基石基因，一键重铸平行地球 [X]"
+              className="px-3 py-2 bg-[#D9B166] hover:bg-[#E7C47D] text-[#090D16] font-semibold text-xs flex items-center gap-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.52)] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Dices className={`w-3.5 h-3.5 shrink-0 ${rouletteSpinning ? 'animate-spin' : ''}`} />
+              <span>随机整活</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="open-dispatch-btn"
+              onClick={handleOpenDispatch}
+              title="文明急件：批阅来自当前异变世界的荒诞请示 [D]"
+              className="relative px-3 py-2 bg-[#0B1324]/95 hover:bg-[#152440] border border-[#5EEAD4]/55 text-[#99F6E4] font-medium text-xs flex items-center gap-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.48)] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <MailWarning className="w-3.5 h-3.5 shrink-0 text-[#5EEAD4]" />
+              <span>文明急件</span>
+              <span
+                aria-hidden="true"
+                className="w-1.5 h-1.5 bg-[#FBBF24] ml-0.5 shrink-0"
+              />
+            </button>
+
+            <button
+              type="button"
+              data-testid="open-alchemy-btn"
+              onClick={() => setAlchemyOpen(true)}
+              title="查看 12 大禁忌演化配方、6 大造物悬赏与造物主段位"
+              className="px-3 py-2 bg-[#0B1324]/95 hover:bg-[#152440] border border-[#D9B166]/45 text-[#FDE68A] font-medium text-xs flex items-center justify-between gap-2 shadow-[0_8px_22px_rgba(0,0,0,0.48)] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <span className="flex items-center gap-1.5">
+                <FlaskConical className="w-3.5 h-3.5 shrink-0 text-[#D9B166]" />
+                <span>配方悬赏</span>
+              </span>
+              <span className="font-mono text-[10.5px] text-[#CBD5E1] tabular-nums">
+                {funProgress.discoveredRecipeIds.length}/{SECRET_RECIPES.length}
+              </span>
+            </button>
+          </aside>
+        )}
+
+        {/* 3-REEL CHAOS ROULETTE OVERLAY BANNER */}
+        {gameState === 'playing' && (
+          <ChaosRouletteBanner
+            visible={rouletteVisible}
+            spinning={rouletteSpinning}
+            result={lastRouletteResult}
+            combo={funProgress.combo}
+            matchedRecipeTitle={
+              lastRouletteResult?.matchedRecipeId
+                ? (SECRET_RECIPES.find((r) => r.id === lastRouletteResult.matchedRecipeId)?.title ??
+                  null)
+                : null
+            }
+            onSpinAgain={handleSpinChaosRoulette}
+            onClose={() => setRouletteVisible(false)}
           />
         )}
 
-        {/* ON-DEMAND SLIDE-OVER PLANETARY INSPECTOR & REGIONAL CHRONICLE */}
+        {/* CELEBRATORY GOLDEN UNLOCK TOAST (New Secret Recipe or Cosmic Bounty) */}
+        {gameState === 'playing' && funToast && (
+          <div
+            data-testid="fun-celebration-toast"
+            className="pointer-events-none fixed bottom-[102px] left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-24px)] max-w-[440px] bg-[#16120A]/96 border border-[#FBBF24] px-4 py-2.5 shadow-[0_14px_40px_rgba(0,0,0,0.75)]"
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+              <span className="inline-flex items-center gap-1.5 text-[#FBBF24]">
+                <Award className="w-3.5 h-3.5" />
+                <span>{funToast.tag}</span>
+              </span>
+              <span className="text-[#5EEAD4] font-semibold">+{funToast.scoreBonus} 混沌积分</span>
+            </div>
+            <div
+              className="mt-0.5 text-sm font-semibold text-[#FAF6EC]"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              {funToast.title}
+            </div>
+            <div className="mt-0.5 text-[11px] text-[#CBD5E1] truncate">{funToast.subtitle}</div>
+          </div>
+        )}
+
+        {/* SUBTLE BOTTOM-LEFT HOVER INSPECTOR FOR 3D VOXEL BUILDINGS / MINERAL STRATA */}
+        {gameState === 'playing' && hoverInfo && !geneDrawerOpen && !finaleTourActive && (
+          <div
+            data-testid="voxel-hover-chip"
+            className="pointer-events-none fixed bottom-[98px] left-4 z-10 max-w-[320px] bg-[#090F1D]/92 border border-[#D9B166]/35 px-3 py-1.5 text-xs"
+          >
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[10px] text-[#D9B166]">
+                {hoverInfo.worldSide === 'earth0' ? '0 号地球' : '镜像世界'}
+              </span>
+              <span className="font-medium text-[#FAF6EC] truncate">{hoverInfo.title}</span>
+            </div>
+            <div className="text-[11px] text-[#A8B4C8] truncate mt-0.5">{hoverInfo.subtitle}</div>
+          </div>
+        )}
+
+        {/* COMPACT 1-LINE PARALLEL WORLD BREAKING NEWS TICKER */}
         {gameState === 'playing' && (
-          <PlanetaryInspectorDrawer
-            open={inspectorOpen}
-            mirrorPlanet={mirrorPlanet}
-            earth0Planet={earth0Planet}
-            comparison={planetComparison}
-            selectedRegionId={selectedRegionId}
-            narrativePacket={narrativePacket}
-            mesoPower={mesoPower}
-            absurdityEvent={absurdityEvent}
-            timeLockEnabled={timeLockEnabled}
-            onSelectRegion={(id) => setSelectedRegionId(id)}
-            onClose={() => setInspectorOpen(false)}
-            onOpenCodex={() => setCodexOpen(true)}
-            onOpenCustomForge={() => setCustomModalOpen(true)}
-            onStartMicroDive={handleStartMicroDive}
-            onRandomPrank={handleRandomPrank}
-            onToggleTimeLock={handleToggleTimeLock}
+          <LiveNewsTicker
+            headlines={liveNewsHeadlines}
+            hidden={geneDrawerOpen || finaleTourActive}
+          />
+        )}
+
+        {/* CLICKED 3D BUILDING / LANDMARK / STRATA CITIZEN VIGNETTE CARD */}
+        {gameState === 'playing' && (
+          <CitizenVignetteCard
+            vignette={selectedVignette}
+            onFocus={handleFocusWorldPos}
+            onClose={() => setSelectedVignette(null)}
+          />
+        )}
+
+        {/* 4-ACT CINEMA FINALE TOUR OVERLAY */}
+        {gameState === 'playing' && (
+          <FinaleTourOverlay
+            active={finaleTourActive}
+            stage={finaleTourStage}
+            civilizationName={treeModel.culturalEvolution.displayCivilizationName}
+            topologyLabel={mirrorTopology.label}
+            phenomenonLabel={mirrorPhenomenon.activeLabel}
+            epoch={selectedEpoch}
+            earthDivergence={treeModel.chaosMirror.metrics.earthDivergence}
+            chaosHeadline={chaosHeadline}
+            onExit={() => setFinaleTourActive(false)}
           />
         )}
 
@@ -1438,10 +2187,9 @@ export default function App() {
           />
         )}
 
-        {/* UNIFIED COLLAPSIBLE BOTTOM CONTROL DOCK + ON-DEMAND 34-GENE MATRIX */}
+        {/* SLEEK 52px BOTTOM CINEMA DOCK + SLIDE-UP 34-GENE MATRIX & MIRROR SPLIT SLIDER */}
         {gameState === 'playing' && (
-          <MirrorEarthDock
-            stageMode={stageMode}
+          <GodControlDock
             allGenes={allGenes}
             overrides={overrides}
             simulationRun={simulationRun}
@@ -1453,39 +2201,63 @@ export default function App() {
             stochasticEnabled={stochasticEnabled}
             worldlineSeed={worldlineSeed}
             splitRatio={splitRatio}
-            layers={layers}
-            dockCollapsed={dockCollapsed}
+            cameraPreset={cameraPreset}
             geneDrawerOpen={geneDrawerOpen}
+            finaleTourActive={finaleTourActive}
             timeLockEnabled={timeLockEnabled}
             maxReachedEpoch={maxReachedEpoch}
             controlsLockedByCyano={cyanobacteria.active}
-            onToggleDockCollapsed={() => setDockCollapsed((v) => !v)}
+            onToggleTimeLock={handleToggleTimeLock}
             onToggleGeneDrawer={() => setGeneDrawerOpen((v) => !v)}
+            onToggleFinaleTour={handleToggleFinaleTour}
             onSelectEpoch={handleSelectEpoch}
             onStepEpoch={handleStepEpoch}
             onTogglePlayTimeline={handleTogglePlayTimeline}
             onChangePlaybackSpeed={setPlaybackSpeed}
             onChangeSplitRatio={setSplitRatio}
-            onToggleLayer={handleToggleLayer}
             onPluckOrDropGene={handlePluckOrDropGene}
             onLoadPreset={handleLoadPreset}
             onToggleStochastic={handleToggleStochastic}
             onRerollWorldline={handleRerollWorldline}
+            onSelectCameraPreset={handleSelectCameraPreset}
           />
         )}
       </main>
 
-      {/* TITLE OVERLAY OVER LIVE ROTATING 3D MIRROR EARTH */}
+      {/* TITLE OVERLAY FLOATING OVER LIVE 3D VOXEL FLOATING GEOLOGICAL ISLAND */}
       {gameState === 'title' && (
         <TitleHookOverlay
           discoveredCount={discoveredCount}
           totalCatalogCount={ATLAS_CATALOG_SLOTS.length}
           onStartBaseline={handleStartBaseline}
+          onStartRoulette={handleStartRoulette}
           onLaunchMystery={handleLaunchMystery}
         />
       )}
 
-      {/* DEEP SIMULATION MODALS (ON DEMAND) */}
+      {/* REIGNS-STYLE CIVILIZATION DISPATCH & SECRET RECIPES / BOUNTIES DRAWER */}
+      <CivilizationDispatchCard
+        open={dispatchOpen}
+        dispatch={activeDispatch}
+        resolvedChoice={resolvedDispatchChoice}
+        combo={funProgress.combo}
+        onChoose={handleChooseDispatch}
+        onNextDispatch={handleNextDispatch}
+        onClose={() => setDispatchOpen(false)}
+      />
+
+      <AlchemyBountyDrawer
+        open={alchemyOpen}
+        progress={funProgress}
+        rank={creatorRank}
+        bounties={cosmicBounties}
+        activeMatchedIds={matchedRecipes.map((r) => r.id)}
+        onApplyRecipe={handleApplyRecipe}
+        onSpinRoulette={handleSpinChaosRoulette}
+        onClose={() => setAlchemyOpen(false)}
+      />
+
+      {/* DEEP SIMULATION MODALS & CODEX DRAWER (ON DEMAND) */}
       <MicroDiveModal
         scenario={activeMicroDive}
         onCompleteChoice={handleCompleteMicroDive}

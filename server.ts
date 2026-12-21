@@ -106,7 +106,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/mirror/evolve', async (req, res) => {
+  app.post(['/api/qwen-mirror', '/api/mirror/evolve'], async (req, res) => {
     const clientIp = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
     if (!checkMirrorRateLimit(clientIp)) {
       res.status(429).json({

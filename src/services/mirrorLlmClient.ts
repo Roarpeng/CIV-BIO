@@ -91,7 +91,7 @@ export async function requestMirrorLlmEnrichment(params: {
   }));
 
   try {
-    const res = await fetch('/api/mirror/evolve', {
+    const res = await fetch('/api/qwen-mirror', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
