@@ -160,6 +160,49 @@ export function resolveMimeticTheme(args: {
   };
 }
 
+const GENE_SHORT_LABELS: Record<string, string> = {
+  ceramic: '陶器',
+  agriculture: '农耕',
+  wheel: '轮轴',
+  writing: '文字',
+  copper: '铜缆',
+  glass: '玻璃',
+  willow: '柳树叶',
+  steel: '钢铁',
+  paper: '纸印',
+  crystal: '水晶',
+  gunpowder: '火药',
+  compass: '指南针',
+  clockwork: '钟表',
+  steam: '蒸汽机',
+  fossil: '煤油',
+  rubber: '橡胶',
+  electricity: '电网',
+  nitrogen: '化肥',
+  coldchain: '冷链',
+  antibiotics: '医药',
+  polymer: '树脂',
+  nuclear: '核能',
+  silicon: '硅片',
+  spaceflight: '航天',
+  internet: '互联网',
+  crispr: '基因编辑',
+  ai_neural: '人工智能',
+  quantum: '量子计算',
+  biocompute: '生物计算',
+  fusion: '核聚变',
+  aviation: '航空器',
+  radio_telegraph: '无线电',
+  superconductor: '室温超导',
+  abs_weapon: '绝对武力',
+  cyanobacteria_core: '蓝藻引擎',
+  pheromone_ore: '信息素矿',
+  memory_crystal: '记忆结晶',
+  bio_luminescence: '荧光菌',
+  zero_friction_fluid: '超滑流体',
+  bio_resin: '自愈树脂',
+};
+
 /**
  * L3 Meso-Power Distribution Layer (Blindspot #2):
  * Computes who monopolizes core material/compute/energy, who becomes redundant, and the real zero-sum tension.
@@ -176,6 +219,14 @@ export function resolveMesoPowerProfile(args: {
   const isInj = (id: string) =>
     overrides[id]?.mode === 'injected' && (overrides[id]?.epoch ?? 1) <= epoch;
 
+  // 地理分布垄断/平权开关：显式覆盖时直接改变中观权力张力与垄断叙事
+  const monopolizedIds = Object.entries(overrides)
+    .filter(([, ov]) => ov.distribution === 'monopoly' && ov.mode !== 'knocked_out')
+    .map(([id]) => id);
+  const uniformedIds = Object.entries(overrides)
+    .filter(([, ov]) => ov.distribution === 'uniform' && ov.mode !== 'knocked_out')
+    .map(([id]) => id);
+
   const tension = Math.round(
     Math.min(
       98,
@@ -183,10 +234,38 @@ export function resolveMesoPowerProfile(args: {
         18,
         snap.debts.ali * 0.45 +
           snap.debts.vio * 0.25 +
-          Math.abs(snap.hormones.cor - snap.hormones.ser) * 0.55,
+          Math.abs(snap.hormones.cor - snap.hormones.ser) * 0.55 +
+          monopolizedIds.length * 10 -
+          uniformedIds.length * 5,
       ),
     ),
   );
+
+  if (monopolizedIds.length > 0) {
+    const labelList = monopolizedIds
+      .slice(0, 3)
+      .map((id) => GENE_SHORT_LABELS[id] ?? id)
+      .join('、');
+    return {
+      monopolizer: `单点垄断寡头（${labelList}${monopolizedIds.length > 3 ? ` 等 ${monopolizedIds.length} 项` : ''}）`,
+      redundantGroup: '被切断核心原料通道的底层作坊与无产市民',
+      zeroSumTension: Math.max(76, tension),
+      conflictTruth: `你亲手把「${labelList}」设为地理单点垄断。这不是效率误解，而是赤裸裸的矿脉/接口卡脖子定价权博弈。`,
+    };
+  }
+
+  if (uniformedIds.length >= 2 && archStyleId !== 'iron_obsidian_fortress') {
+    const labelList = uniformedIds
+      .slice(0, 3)
+      .map((id) => GENE_SHORT_LABELS[id] ?? id)
+      .join('、');
+    return {
+      monopolizer: `去中心化公地（${labelList} 均已平权开放）`,
+      redundantGroup: '依赖资源稀缺与信息黑盒寻租的旧式垄断行会',
+      zeroSumTension: Math.max(18, tension),
+      conflictTruth: `多点均匀分布削平了寡头壁垒，但也会让大型跨区域协同动员变得更依赖漫长的多方协商。`,
+    };
+  }
 
   if (isInj('cyanobacteria_core') && epoch >= 4) {
     return {

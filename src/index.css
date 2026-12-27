@@ -68,9 +68,17 @@
 
 /* === SPECULUM Material-Mimetic UI Overrides (UI physically mutates with world DNA) === */
 [data-mimetic-theme="no-glass"] .cinema-panel {
-  background-color: rgba(22, 17, 12, 0.94);
-  border-color: rgba(217, 155, 56, 0.52);
-  box-shadow: inset 0 0 0 1px rgba(181, 132, 60, 0.22), 0 16px 38px rgba(8, 5, 2, 0.65);
+  background-color: #16110C;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(217, 155, 56, 0.03) 0px,
+    rgba(217, 155, 56, 0.03) 2px,
+    transparent 2px,
+    transparent 8px
+  );
+  border-width: 2px;
+  border-color: rgba(217, 155, 56, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(181, 132, 60, 0.28), 0 16px 38px rgba(8, 5, 2, 0.72);
 }
 
 [data-mimetic-theme="no-rubber"] * {
@@ -79,21 +87,37 @@
 }
 
 [data-mimetic-theme="no-rubber"] .cinema-panel {
-  background-color: rgba(12, 17, 24, 0.95);
-  border-color: rgba(148, 178, 206, 0.48);
-  box-shadow: inset 0 1px 0 rgba(203, 213, 225, 0.16), 0 14px 32px rgba(3, 6, 12, 0.62);
+  background-color: #0C1118;
+  border-color: rgba(148, 178, 206, 0.62);
+  box-shadow:
+    inset 0 0 0 1px rgba(203, 213, 225, 0.14),
+    inset 0 2px 0 rgba(148, 178, 206, 0.3),
+    0 14px 32px rgba(3, 6, 12, 0.7);
+}
+
+@keyframes biolumPulse {
+  0%, 100% {
+    box-shadow: 0 0 18px rgba(45, 212, 191, 0.14), 0 14px 36px rgba(2, 10, 12, 0.68);
+  }
+  50% {
+    box-shadow: 0 0 28px rgba(45, 212, 191, 0.28), 0 14px 36px rgba(2, 10, 12, 0.68);
+  }
 }
 
 [data-mimetic-theme="biolum"] .cinema-panel {
-  background-color: rgba(6, 20, 23, 0.93);
-  border-color: rgba(56, 232, 212, 0.44);
-  box-shadow: 0 0 22px rgba(45, 212, 191, 0.12), 0 14px 36px rgba(2, 10, 12, 0.65);
+  background-color: rgba(6, 20, 23, 0.95);
+  border-color: rgba(56, 232, 212, 0.56);
+  animation: biolumPulse 4.2s ease-in-out infinite;
 }
 
 [data-mimetic-theme="purity"] .cinema-panel {
-  background-color: rgba(24, 10, 14, 0.95);
-  border-color: rgba(244, 63, 94, 0.56);
-  box-shadow: inset 0 0 0 1px rgba(250, 246, 236, 0.12), 0 16px 40px rgba(12, 3, 6, 0.72);
+  background-color: #19090D;
+  border-color: rgba(244, 63, 94, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(250, 246, 236, 0.18), 0 16px 40px rgba(12, 3, 6, 0.78);
+}
+
+[data-mimetic-theme="purity"] header h1 {
+  color: #FFE4E6;
 }
 
 .cinema-text-halo {

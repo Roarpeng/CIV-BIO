@@ -55,6 +55,7 @@ interface GodControlDockProps {
   onChangePlaybackSpeed: (speed: EvolutionSpeed) => void;
   onChangeSplitRatio: (ratio: number) => void;
   onPluckOrDropGene: (gene: GeneNode) => void;
+  onCycleGeneDistribution?: (gene: GeneNode) => void;
   onLoadPreset: (presetId: string) => void;
   onToggleStochastic: () => void;
   onRerollWorldline: () => void;
@@ -110,6 +111,7 @@ export function GodControlDock({
   onChangePlaybackSpeed,
   onChangeSplitRatio,
   onPluckOrDropGene,
+  onCycleGeneDistribution,
   onLoadPreset,
   onToggleStochastic,
   onRerollWorldline,
@@ -249,7 +251,9 @@ export function GodControlDock({
               className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-11 xl:grid-cols-12 gap-1.5 max-h-[152px] overflow-y-auto pr-0.5"
             >
               {sortedGenes.map((gene) => {
-                const ov = overrides[gene.id]?.mode ?? 'default';
+                const ovObj = overrides[gene.id];
+                const ov = ovObj?.mode ?? 'default';
+                const dist = ovObj?.distribution;
                 const isKnockedOut = ov === 'knocked_out';
                 const isInjected = ov === 'injected';
                 const isActive = !isKnockedOut && (activeSet.has(gene.id) || isInjected);
@@ -287,38 +291,70 @@ export function GodControlDock({
                 }
 
                 return (
-                  <button
+                  <div
                     key={gene.id}
-                    type="button"
-                    data-testid={`gene-tile-${gene.id}`}
+                    className={`group relative border transition-colors flex flex-col justify-between min-h-[42px] ${tileStyle}`}
                     onMouseEnter={() => setHoveredGeneId(gene.id)}
                     onMouseLeave={() => setHoveredGeneId((curr) => (curr === gene.id ? null : curr))}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      onPluckOrDropGene(gene);
-                    }}
-                    className={`relative pl-2 pr-1.5 py-1 border text-left transition-colors cursor-pointer flex flex-col justify-between min-h-[42px] ${tileStyle}`}
-                    title={`${gene.name}（${yearShort}）— ${hist?.voxelHint ?? gene.description}`}
                   >
                     <span className={`absolute left-0 top-0 bottom-0 w-[3px] ${accentBar}`} />
-                    <div className="flex items-center justify-between gap-1">
-                      <span
-                        className={`text-[11px] font-medium truncate leading-tight ${
-                          isKnockedOut ? 'line-through decoration-[#F87171]' : ''
+                    <button
+                      type="button"
+                      data-testid={`gene-tile-${gene.id}`}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onPluckOrDropGene(gene);
+                      }}
+                      className="w-full h-full pl-2 pr-1.5 py-1 text-left cursor-pointer flex flex-col justify-between"
+                      title={`${gene.name}（${yearShort}）— ${hist?.voxelHint ?? gene.description}`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span
+                          className={`text-[11px] font-medium truncate leading-tight ${
+                            isKnockedOut ? 'line-through decoration-[#F87171]' : ''
+                          }`}
+                        >
+                          {gene.shortName}
+                        </span>
+                        <span className="text-[9px] font-mono opacity-65 shrink-0">
+                          E{gene.origin_epoch}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1 mt-0.5 pr-7">
+                        <span className="text-[9px] font-mono opacity-80 truncate">
+                          {statusTag || yearShort}
+                        </span>
+                      </div>
+                    </button>
+
+                    {!isKnockedOut && onCycleGeneDistribution && (
+                      <button
+                        type="button"
+                        data-testid={`gene-dist-${gene.id}`}
+                        title={
+                          dist === 'monopoly'
+                            ? '当前：单点寡头垄断（点击切换为均匀平权）'
+                            : dist === 'uniform'
+                              ? '当前：均匀平权开放（点击恢复默认）'
+                              : '点击切换地理分布：默认 → 寡头垄断 → 均匀平权'
+                        }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.currentTarget.blur();
+                          onCycleGeneDistribution(gene);
+                        }}
+                        className={`absolute right-1 bottom-0.5 px-1 py-[1px] text-[8.5px] font-mono border leading-none cursor-pointer transition-opacity ${
+                          dist === 'monopoly'
+                            ? 'opacity-100 bg-[#3B1217] border-[#D9533F] text-[#FCA5A5]'
+                            : dist === 'uniform'
+                              ? 'opacity-100 bg-[#0B2624] border-[#2E9B87] text-[#99F6E4]'
+                              : 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-[#0B101B] border-[#D9B166]/35 text-[#CBD5E1] hover:border-[#D9B166]'
                         }`}
                       >
-                        {gene.shortName}
-                      </span>
-                      <span className="text-[9px] font-mono opacity-65 shrink-0">
-                        E{gene.origin_epoch}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-1 mt-0.5">
-                      <span className="text-[9px] font-mono opacity-80 truncate">
-                        {statusTag || yearShort}
-                      </span>
-                    </div>
-                  </button>
+                        {dist === 'monopoly' ? '寡头' : dist === 'uniform' ? '平权' : '分布'}
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>

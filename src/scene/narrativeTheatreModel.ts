@@ -209,6 +209,14 @@ export const MYSTERY_EXPERIMENTS: MysteryExperimentMeta[] = [
     eraTag: '注入 · 信息素矿',
     startEpoch: 1,
   },
+  {
+    presetId: 'bio-resin-eden',
+    shortTitle: '自愈伊甸',
+    hookQuestion: '假如建筑与器物都能像植物一样自己愈合？',
+    hookSubtitle: 'E2 注入生物自愈合发酵树脂——告别一次性消耗与高碳烟囱，会走向共生还是停滞？',
+    eraTag: '注入 · 自愈树脂',
+    startEpoch: 1,
+  },
 ];
 
 export function getMysteryExperimentMeta(presetId: string): MysteryExperimentMeta {

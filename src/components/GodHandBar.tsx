@@ -156,13 +156,13 @@ export function GodHandBar({
       {/* Clean Static Living Pulse Readout */}
       <div
         data-testid="living-pulse-readout"
-        className="hidden md:flex items-center gap-2 px-1.5 font-mono text-[10px]"
+        className="hidden 2xl:flex items-center gap-2 px-1.5 font-mono text-[10px] whitespace-nowrap shrink-0 tabular-nums"
         title="实时孤岛文明脉动：神迹互动会直接影响城邦共鸣与地壳张力"
       >
-        <span className="text-[#5EEAD4]">共鸣 {pulse.harmony}</span>
-        <span className="text-[#FCA5A5]">张力 {pulse.tension}</span>
+        <span className="text-[#5EEAD4] whitespace-nowrap">共鸣 {pulse.harmony}</span>
+        <span className="text-[#FCA5A5] whitespace-nowrap">张力 {pulse.tension}</span>
         {pulse.resonanceStreak >= 2 && (
-          <span className="text-[#FDE68A]">×{pulse.resonanceStreak}</span>
+          <span className="text-[#FDE68A] whitespace-nowrap">×{pulse.resonanceStreak}</span>
         )}
       </div>
     </div>

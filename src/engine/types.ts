@@ -103,9 +103,9 @@ export interface GeneNode {
 }
 
 export type GeneControlState =
-  | { mode: 'default' }
-  | { mode: 'knocked_out' }
-  | { mode: 'injected'; epoch: EpochNumber };
+  | { mode: 'default'; distribution?: 'uniform' | 'monopoly' }
+  | { mode: 'knocked_out'; distribution?: 'uniform' | 'monopoly' }
+  | { mode: 'injected'; epoch: EpochNumber; distribution?: 'uniform' | 'monopoly' };
 
 export type EpigeneticGeneStatus =
   | 'active'
@@ -243,9 +243,19 @@ export interface EpochSnapshot {
   causalHeadline: string;
 }
 
+export interface MortalRipple {
+  stance: 'empathy' | 'utilitarian';
+  oxyDelta: number;
+  corDelta: number;
+  serDelta: number;
+  aliDelta: number;
+  note: string;
+}
+
 export interface GodIntervention {
   epoch: EpochNumber;
   enzymeId?: EnzymeId;
+  mortalRipple?: MortalRipple;
 }
 
 export interface SimulationConfig {

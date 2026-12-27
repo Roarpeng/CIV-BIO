@@ -1525,6 +1525,90 @@ class CivilizationSoundEngine {
     this.playBellPartials(f1 * 1.5, [[1, 0.9], [2.0, 0.3]], 0.85, 0.028, 0);
     this.playBellPartials(f2 * 1.5, [[1, 0.85], [2.0, 0.25]], 0.95, 0.026, 0.14);
   }
+
+  /** Dramatic courtroom gavel strike when entering the final Mirror Verdict */
+  public playGavelStrike() {
+    if (!this.ensureContext()) return;
+    this.playFilteredVoice({
+      freq: 145,
+      endFreq: 48,
+      duration: 0.28,
+      attack: 0.004,
+      type: 'triangle',
+      gainPeak: 0.18,
+      filterHz: 420,
+    });
+    this.playNoiseBurst({
+      duration: 0.14,
+      filterType: 'bandpass',
+      filterHz: 620,
+      filterQ: 2.2,
+      gainPeak: 0.09,
+      attack: 0.003,
+    });
+    this.playBellPartials(196, [[1, 0.7], [1.5, 0.35], [2.4, 0.15]], 1.4, 0.036, 0.02);
+  }
+
+  /** Crisp typewriter double-tick when the Mirror Narrator exposes the player */
+  public playMirrorQuip() {
+    if (!this.ensureContext()) return;
+    this.playFilteredVoice({
+      freq: 780,
+      endFreq: 660,
+      duration: 0.055,
+      attack: 0.003,
+      type: 'square',
+      gainPeak: 0.018,
+      filterHz: 1800,
+    });
+    this.playFilteredVoice({
+      freq: 520,
+      endFreq: 410,
+      duration: 0.07,
+      attack: 0.003,
+      type: 'triangle',
+      gainPeak: 0.024,
+      filterHz: 1400,
+      delay: 0.065,
+    });
+  }
+
+  /** Reigns-style card swipe + wax stamp thud */
+  public playCardSwipe(dir: 'left' | 'right') {
+    if (!this.ensureContext()) return;
+    this.playNoiseBurst({
+      duration: 0.11,
+      filterType: 'highpass',
+      filterHz: dir === 'left' ? 1100 : 1600,
+      filterQ: 1.4,
+      gainPeak: 0.045,
+      attack: 0.008,
+    });
+    this.playFilteredVoice({
+      freq: dir === 'left' ? 175 : 220,
+      endFreq: 72,
+      duration: 0.16,
+      attack: 0.004,
+      type: 'sine',
+      gainPeak: 0.085,
+      filterHz: 480,
+      delay: 0.06,
+    });
+  }
+
+  /** Grand verdict fanfare chord scaled to ending rarity */
+  public playEndingFanfare(rarity: 'EX' | 'UR' | 'SSR' | 'R') {
+    if (!this.ensureContext()) return;
+    const notes =
+      rarity === 'EX'
+        ? [220, 329.63, 415.3, 493.88, 659.25]
+        : rarity === 'UR'
+          ? [233.08, 293.66, 349.23, 466.16]
+          : [196, 233.08, 293.66, 392];
+    notes.forEach((hz, idx) => {
+      this.playBellPartials(hz, [[1, 0.85], [2.0, 0.22]], 2.1, 0.032, idx * 0.09);
+    });
+  }
 }
 
 export const soundFx = new CivilizationSoundEngine();

@@ -6,15 +6,21 @@ import {
   Dices,
   FlaskConical,
   FlipHorizontal2,
+  Gavel,
+  GitBranch,
+  Globe,
   Hammer,
   MailWarning,
   RotateCcw,
   Sparkles,
   SplitSquareHorizontal,
+  Sprout,
+  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { AlchemyBountyDrawer } from './components/AlchemyBountyDrawer';
+import { BoomerangVerdictBanner } from './components/BoomerangVerdictBanner';
 import { ChaosRouletteBanner } from './components/ChaosRouletteBanner';
 import { CitizenVignetteCard } from './components/CitizenVignetteCard';
 import { CivilizationAtlasModal } from './components/CivilizationAtlasModal';
@@ -25,17 +31,93 @@ import { CyanobacteriaTakeoverOverlay } from './components/CyanobacteriaTakeover
 import { DecisionAftermathCard } from './components/DecisionAftermathCard';
 import { DivineCodexDrawer } from './components/DivineCodexDrawer';
 import { FinaleTourOverlay } from './components/FinaleTourOverlay';
-import {
-  GodControlDock,
-  type EvolutionSpeed,
-} from './components/GodControlDock';
-import { GodHandBar } from './components/GodHandBar';
-import { LiveNewsTicker } from './components/LiveNewsTicker';
+import type { EvolutionSpeed } from './components/GodControlDock';
 import { LiveOmenPopover } from './components/LiveOmenPopover';
+import { ExperiencerHUD } from './components/experiencer/ExperiencerHUD';
+import { CausalSeedsWebLens } from './components/lenses/CausalSeedsWebLens';
+import { GenomeParadigmLens } from './components/lenses/GenomeParadigmLens';
+import { LineageMirrorLens } from './components/lenses/LineageMirrorLens';
+import {
+  adaptCivLmPlayerBias,
+  buildInitialSituation,
+  CIV_LM_VOCAB,
+  compileNaturalPromptToWorldAction,
+  loadCivLmPlayerBias,
+  runCivLmForward,
+  type CivLmEventRecord,
+  type CivLmInferenceResult,
+  type CompiledSituationChoice,
+} from './engine/civLmEngine';
+import { LivingSeedsDrawer } from './components/LivingSeedsDrawer';
 import { MicroDiveModal } from './components/MicroDiveModal';
+import { MirrorWebModal } from './components/MirrorWebModal';
+import { ParticipantForgeModal } from './components/ParticipantForgeModal';
+import { EpochCommandFooter } from './components/shell/EpochCommandFooter';
+import { LiveNerveRail, type LiveFeedEntry } from './components/shell/LiveNerveRail';
+import { ObservatoryTopBar, type ObservatoryLens } from './components/shell/ObservatoryTopBar';
+import { SovereignProtocolModal } from './components/SovereignProtocolModal';
 import { SpeculumMirrorModal } from './components/SpeculumMirrorModal';
-import { StoryTheatreCard } from './components/StoryTheatreCard';
 import { TitleHookOverlay } from './components/TitleHookOverlay';
+import { TrialRunModal } from './components/TrialRunModal';
+import {
+  buildDynamicInventionSeed,
+  buildFiveGenLineage,
+  createInitialSeedEcosystem,
+  deriveSeedSurfaceMemories,
+  getSeedCounts,
+  interactWithSeed,
+  nourishAndEvolveSeeds,
+  PARADIGM_TRACKS,
+  plantSeedFromChoice,
+  type LivingEventSeed,
+  type ParadigmTrackId,
+  type ParticipantPersona,
+  type SeedNutrientKind,
+} from './engine/livingSeedEngine';
+import {
+  createInitialMirrorWeb,
+  deriveWebPhysicsModifier,
+  getKindnessRegime,
+  recordMortalMemory,
+  recordPixelKindness,
+  recordPixelTrauma,
+  recordWebMutation,
+  type MirrorWorldWebState,
+} from './engine/mirrorWebEngine';
+import {
+  encodeWorkshopShareCode,
+  type WorkshopSharePayload,
+} from './game/workshopShareCode';
+import {
+  getLocaleStrings,
+  loadAppLocale,
+  saveAppLocale,
+  type AppLocale,
+} from './i18n/locale';
+import { unlockSteamAchievement } from './services/steamBridge';
+import {
+  evaluateMirrorComment,
+  type MirrorCommentResult,
+  type MirrorTriggerEvent,
+  type VerdictEvidenceItem,
+} from './game/mirrorNarratorEngine';
+import {
+  advanceTrialEpoch,
+  canAdvanceTrialEpoch,
+  createTrialRunState,
+  getTrialScenario,
+  markTrialDispatchResolved,
+  type TrialRunState,
+  type TrialScenario,
+} from './game/trialRunEngine';
+import {
+  computePsychRadar,
+  loadUnlockedEndings,
+  resolveVerdictEnding,
+  saveUnlockedEnding,
+  VERDICT_ENDINGS,
+  type UnlockedEndingEntry,
+} from './game/verdictEndings';
 import {
   INITIAL_FUN_PROGRESS,
   SECRET_RECIPES,
@@ -44,6 +126,7 @@ import {
   evaluateCosmicBounties,
   evaluateMatchedRecipes,
   resolveCreatorRank,
+  resolveFeverTier,
   rollChaosRoulette,
   type CivilizationDispatch,
   type DispatchChoice,
@@ -172,6 +255,10 @@ function loadFunProgress(): FunProgressState {
   }
 }
 
+function treeModelPlaceholderTitle(presetId: string): string {
+  return PRESET_EXPERIMENTS.find((p) => p.id === presetId)?.name.slice(0, 24) ?? '自定义镜像挑战';
+}
+
 function getInitialGameState(): GameState {
   if (typeof window !== 'undefined') {
     const params = new URLSearchParams(window.location.search);
@@ -254,6 +341,50 @@ export default function App() {
   const [activeDispatch, setActiveDispatch] = useState<CivilizationDispatch | null>(null);
   const [resolvedDispatchChoice, setResolvedDispatchChoice] = useState<DispatchChoice | null>(null);
   const [alchemyOpen, setAlchemyOpen] = useState<boolean>(false);
+  const [sovereignOpen, setSovereignOpen] = useState<boolean>(false);
+  const [finaleBannerDismissed, setFinaleBannerDismissed] = useState<boolean>(false);
+  const [usedNlForge, setUsedNlForge] = useState<boolean>(false);
+
+  // Steam-Grade Trial Run, Live Savage Mirror Narrator, Evidence Log & 12-Ending Wall
+  const [trialModalOpen, setTrialModalOpen] = useState<boolean>(false);
+  const [trialModalTab, setTrialModalTab] = useState<'scenarios' | 'endings'>('scenarios');
+  const [trialState, setTrialState] = useState<TrialRunState | null>(null);
+  const [mirrorComment, setMirrorComment] = useState<(MirrorCommentResult & { id: number }) | null>(null);
+  const [evidenceLog, setEvidenceLog] = useState<VerdictEvidenceItem[]>([]);
+  const [unlockedEndings, setUnlockedEndings] = useState<Record<string, UnlockedEndingEntry>>(() =>
+    loadUnlockedEndings(),
+  );
+  const [mirrorWeb, setMirrorWeb] = useState<MirrorWorldWebState>(() => createInitialMirrorWeb());
+  const [webModalOpen, setWebModalOpen] = useState<boolean>(false);
+  const [participant, setParticipant] = useState<ParticipantPersona | null>(null);
+  const [activeParadigmId, setActiveParadigmId] = useState<ParadigmTrackId>('earth0_baseline');
+  const [livingSeeds, setLivingSeeds] = useState<LivingEventSeed[]>(() =>
+    createInitialSeedEcosystem(null, 'earth0_baseline'),
+  );
+  const [participantModalOpen, setParticipantModalOpen] = useState<boolean>(false);
+  const [seedsDrawerOpen, setSeedsDrawerOpen] = useState<boolean>(false);
+  const [activeBoomerangSeed, setActiveBoomerangSeed] = useState<LivingEventSeed | null>(null);
+  const [backlashHighlight, setBacklashHighlight] = useState<string | null>(null);
+  const [activeLens, setActiveLens] = useState<ObservatoryLens>('world');
+  const [uiMode, setUiMode] = useState<'experiencer' | 'god_observatory'>('experiencer');
+  const [civLmHistory, setCivLmHistory] = useState<CivLmEventRecord[]>([
+    { epoch: 1, token: 'ERA_E1', label: '第一代·拓荒' },
+  ]);
+  const [civLmBias, setCivLmBias] = useState<number[]>(() => loadCivLmPlayerBias());
+  const [lastCivLmInference, setLastCivLmInference] = useState<CivLmInferenceResult | null>(null);
+  const [promptBusy, setPromptBusy] = useState<boolean>(false);
+  const [currentSituation, setCurrentSituation] = useState<{
+    headline: string;
+    narrative: string;
+    choices: CompiledSituationChoice[];
+  }>(() => buildInitialSituation(1, '无名观测者', '0号基准'));
+  const [nerveRailOpen, setNerveRailOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+  );
+  const [liveFeed, setLiveFeed] = useState<LiveFeedEntry[]>([]);
+  const [hormoneDeltas, setHormoneDeltas] = useState<Partial<Record<'dop' | 'oxy' | 'cor' | 'adr' | 'ser' | 'mel', number>>>({});
+  const prevHormonesRef = useRef<Record<'dop' | 'oxy' | 'cor' | 'adr' | 'ser' | 'mel', number> | null>(null);
+  const [locale, setLocale] = useState<AppLocale>(() => loadAppLocale());
   const [funToast, setFunToast] = useState<{
     id: number;
     tag: string;
@@ -276,6 +407,12 @@ export default function App() {
   const lastRollIdRef = useRef<string | null>(null);
   const dispatchSeqRef = useRef<number>(0);
   const toastSeqRef = useRef<number>(0);
+  const e3AutoDiveDoneRef = useRef<boolean>(false);
+  const prepSecAccRef = useRef<number>(0);
+  const runStartMsRef = useRef<number>(Date.now());
+  const microDiveOpenedAtRef = useRef<number>(Date.now());
+  const mirrorSeqRef = useRef<number>(0);
+  const mirrorTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     document.body.dataset.state = gameState;
@@ -306,6 +443,7 @@ export default function App() {
     return () => {
       if (rouletteTimerRef.current) window.clearTimeout(rouletteTimerRef.current);
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      if (mirrorTimerRef.current) window.clearTimeout(mirrorTimerRef.current);
     };
   }, []);
 
@@ -327,6 +465,42 @@ export default function App() {
     [],
   );
 
+  const emitMirrorComment = useCallback(
+    (event: MirrorTriggerEvent, epochOverride?: EpochNumber) => {
+      mirrorSeqRef.current += 1;
+      const elapsedSec = Math.max(0, (Date.now() - runStartMsRef.current) / 1000);
+      const res = evaluateMirrorComment(event, {
+        epoch: epochOverride ?? selectedEpoch,
+        elapsedSec,
+        seq: mirrorSeqRef.current,
+      });
+      setMirrorComment({ ...res, id: mirrorSeqRef.current });
+      setLiveFeed((prev) => [
+        {
+          id: mirrorSeqRef.current,
+          tag: res.tag,
+          text: res.quip,
+          tone:
+            event.kind === 'seed_mutated' || event.kind === 'seed_backlash'
+              ? 'mutation'
+              : res.tone,
+          epoch: epochOverride ?? selectedEpoch,
+          elapsedSec: Math.round(elapsedSec),
+        },
+        ...prev.slice(0, 29),
+      ]);
+      if (res.evidence) {
+        setEvidenceLog((prev) => [...prev.slice(-24), res.evidence!]);
+      }
+      soundFx.playMirrorQuip();
+      if (mirrorTimerRef.current) window.clearTimeout(mirrorTimerRef.current);
+      mirrorTimerRef.current = window.setTimeout(() => {
+        setMirrorComment(null);
+      }, 5600);
+    },
+    [selectedEpoch],
+  );
+
   const allGenes = useMemo(() => {
     const map = new Map<string, GeneNode>();
     for (const g of BASE_GENES) map.set(g.id, g);
@@ -337,17 +511,33 @@ export default function App() {
 
   const baselineRun = useMemo(() => runBaselineSimulation(5), []);
 
-  const simulationRun = useMemo(
+  const simulationRun = useMemo(() => {
+    const webMod = deriveWebPhysicsModifier(mirrorWeb);
+    const mergedInterventions = webMod
+      ? [...interventions, { epoch: selectedEpoch, mortalRipple: webMod }]
+      : interventions;
+    return runSimulation({
+      genes: allGenes,
+      overrides,
+      interventions: mergedInterventions,
+      maxEpoch: 5,
+      stochastic: stochasticEnabled,
+      seed: worldlineSeed,
+    });
+  }, [allGenes, overrides, interventions, stochasticEnabled, worldlineSeed, mirrorWeb, selectedEpoch]);
+
+  const kindnessRegime = useMemo(() => getKindnessRegime(mirrorWeb), [mirrorWeb]);
+  const localeStrings = useMemo(() => getLocaleStrings(locale), [locale]);
+  const currentShareCode = useMemo(
     () =>
-      runSimulation({
-        genes: allGenes,
-        overrides,
-        interventions,
-        maxEpoch: 5,
-        stochastic: stochasticEnabled,
+      encodeWorkshopShareCode({
+        title: treeModelPlaceholderTitle(activePresetId),
         seed: worldlineSeed,
+        stochasticEnabled,
+        overrides,
+        customGenes,
       }),
-    [allGenes, overrides, interventions, stochasticEnabled, worldlineSeed],
+    [activePresetId, worldlineSeed, stochasticEnabled, overrides, customGenes],
   );
 
   const baseTreeModel = useMemo(
@@ -708,9 +898,56 @@ export default function App() {
     [],
   );
 
-  // Evaluate live Secret Recipes, Cosmic Bounties, Creator Rank, and Breaking News Ticker
+  // Evaluate live Secret Recipes, Cosmic Bounties, Creator Rank, Fever Multiplier, and Breaking News Ticker
   const matchedRecipes = useMemo(() => evaluateMatchedRecipes(overrides), [overrides]);
   const creatorRank = useMemo(() => resolveCreatorRank(funProgress.score), [funProgress.score]);
+  const feverTier = useMemo(() => resolveFeverTier(funProgress.combo), [funProgress.combo]);
+
+  const psychRadar = useMemo(
+    () =>
+      computePsychRadar({
+        telemetry,
+        funProgress,
+        overrides,
+      }),
+    [telemetry, funProgress, overrides],
+  );
+
+  const verdictEnding = useMemo(
+    () =>
+      resolveVerdictEnding({
+        telemetry,
+        funProgress,
+        overrides,
+        simulation: simulationRun,
+        cyanobacteriaActive: cyanobacteria.active,
+        radar: psychRadar,
+      }),
+    [telemetry, funProgress, overrides, simulationRun, cyanobacteria.active, psychRadar],
+  );
+
+  // Persist newly unlocked verdict ending whenever courtroom opens (+ Steamworks bridge)
+  useEffect(() => {
+    if (!mirrorReportOpen) return;
+    unlockSteamAchievement(verdictEnding.id);
+    setUnlockedEndings((prev) =>
+      saveUnlockedEnding(prev, {
+        endingId: verdictEnding.id,
+        unlockedAt: Date.now(),
+        civilizationName: treeModel.culturalEvolution.displayCivilizationName,
+        earthDivergence: treeModel.chaosMirror.metrics.earthDivergence,
+      }),
+    );
+  }, [
+    mirrorReportOpen,
+    verdictEnding.id,
+    treeModel.culturalEvolution.displayCivilizationName,
+    treeModel.chaosMirror.metrics.earthDivergence,
+  ]);
+  const hasMonopolyOverride = useMemo(
+    () => Object.values(overrides).some((ov) => ov.distribution === 'monopoly' && ov.mode !== 'knocked_out'),
+    [overrides],
+  );
 
   const cosmicBounties = useMemo(
     () =>
@@ -720,6 +957,8 @@ export default function App() {
         progress: funProgress,
         livingPulse,
         customGenesCount: customGenes.length,
+        microDivesCompleted: telemetry.microDivesCompleted,
+        hasMonopolyOrNlGene: hasMonopolyOverride || usedNlForge,
       }),
     [
       simulationRun,
@@ -727,6 +966,9 @@ export default function App() {
       funProgress,
       livingPulse,
       customGenes.length,
+      telemetry.microDivesCompleted,
+      hasMonopolyOverride,
+      usedNlForge,
     ],
   );
 
@@ -856,9 +1098,29 @@ export default function App() {
     baseTreeModel.culturalEvolution.displayCivilizationName,
   ]);
 
-  // Era-by-era playback timer
+  // Real prepSeconds telemetry tracker (Blindspot #6: Infinite Prep Sanctuary)
   useEffect(() => {
-    if (gameState !== 'playing' || !isPlayingTimeline || activeDilemma) {
+    if (gameState !== 'playing') return;
+    const isPreparing =
+      geneDrawerOpen || codexOpen || atlasOpen || customModalOpen || !isPlayingTimeline;
+    if (!isPreparing) return;
+
+    const timer = window.setInterval(() => {
+      prepSecAccRef.current += 5;
+      setTelemetry((prev) => ({ ...prev, prepSeconds: prev.prepSeconds + 5 }));
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [gameState, geneDrawerOpen, codexOpen, atlasOpen, customModalOpen, isPlayingTimeline]);
+
+  // Era-by-era playback timer (with E3 automatic mortal Micro-Dive climax in live timeline run)
+  useEffect(() => {
+    if (
+      gameState !== 'playing' ||
+      !isPlayingTimeline ||
+      activeDilemma ||
+      activeMicroDive ||
+      sovereignOpen
+    ) {
       setEpochProgress(0);
       return;
     }
@@ -884,6 +1146,19 @@ export default function App() {
           soundFx.playEpochAdvance(next);
           triggerMiracle('epoch_bloom', 0xd9b166);
           bumpPulse();
+          if (next === 3 && !e3AutoDiveDoneRef.current && !cyanobacteria.active) {
+            e3AutoDiveDoneRef.current = true;
+            setIsPlayingTimeline(false);
+            setActiveMicroDive(
+              resolveMicroDiveScenario({
+                archStyleId: mirrorArch.id,
+                overrides,
+                epoch: 3,
+                mesoPower,
+                simulation: simulationRun,
+              }),
+            );
+          }
           if (next >= 5) setIsPlayingTimeline(false);
           return next;
         });
@@ -891,12 +1166,68 @@ export default function App() {
     }, 80);
 
     return () => window.clearInterval(timer);
-  }, [gameState, isPlayingTimeline, activeDilemma, selectedEpoch, playbackSpeed, bumpPulse, triggerMiracle]);
+  }, [
+    gameState,
+    isPlayingTimeline,
+    activeDilemma,
+    activeMicroDive,
+    sovereignOpen,
+    selectedEpoch,
+    playbackSpeed,
+    bumpPulse,
+    triggerMiracle,
+    cyanobacteria.active,
+    mirrorArch.id,
+    overrides,
+    mesoPower,
+    simulationRun,
+  ]);
 
   const activePresetName =
     PRESET_EXPERIMENTS.find((p) => p.id === activePresetId)?.name ?? '镜像自由实验';
 
+  const handleStartTrialScenario = useCallback(
+    (scenario: TrialScenario) => {
+      setTrialModalOpen(false);
+      setActivePresetId('custom');
+      setPresetExtraGenes([]);
+      setOverrides({ ...scenario.overrides });
+      setInterventions([]);
+      setResolvedDilemmaEpochs([]);
+      setDecisionAftermath(null);
+      setActiveMicroDive(null);
+      setSelectedVignette(null);
+      setMirrorReportOpen(false);
+      setCyanoAcknowledged(false);
+      setFinaleBannerDismissed(false);
+      setEvidenceLog([]);
+      setMirrorWeb(createInitialMirrorWeb());
+      e3AutoDiveDoneRef.current = false;
+      runStartMsRef.current = Date.now();
+      setStochasticEnabled(scenario.stochasticEnabled);
+      setTimeLockEnabled(scenario.timeLockEnabled);
+      setMaxReachedEpoch(1);
+      setSelectedEpoch(1);
+      setTelemetry(createInitialTelemetry(scenario.timeLockEnabled));
+      setLivingPulse(createInitialLivingPulse());
+      setTrialState(createTrialRunState(scenario.id));
+      setGameState('playing');
+      setIsPlayingTimeline(false);
+      setSplitRatio(0);
+      setFinaleTourActive(false);
+      soundFx.setAmbientActive(soundEnabled);
+      soundFx.playGavelStrike();
+      triggerMiracle('singularity_beam', 0xd9b166);
+      emitMirrorComment({ kind: 'trial_start', scenarioTitle: scenario.title }, 1);
+      bumpPulse();
+    },
+    [soundEnabled, triggerMiracle, emitMirrorComment, bumpPulse],
+  );
+
   const handleStartBaseline = useCallback(() => {
+    setTrialState(null);
+    setEvidenceLog([]);
+    runStartMsRef.current = Date.now();
     setActivePresetId('baseline');
     setPresetExtraGenes([]);
     setOverrides({ ...PRESET_EXPERIMENTS[0].overrides });
@@ -906,6 +1237,8 @@ export default function App() {
     setActiveMicroDive(null);
     setSelectedVignette(null);
     setCyanoAcknowledged(false);
+    setFinaleBannerDismissed(false);
+    e3AutoDiveDoneRef.current = false;
     setMaxReachedEpoch(1);
     setTelemetry(createInitialTelemetry(timeLockEnabled));
     setSelectedEpoch(1);
@@ -946,6 +1279,495 @@ export default function App() {
     [bumpPulse, soundEnabled, timeLockEnabled, triggerMiracle],
   );
 
+  const seedCounts = useMemo(() => getSeedCounts(livingSeeds), [livingSeeds]);
+  const fiveGenLineage = useMemo(
+    () => buildFiveGenLineage(participant, livingSeeds, selectedEpoch, activeParadigmId),
+    [participant, livingSeeds, selectedEpoch, activeParadigmId],
+  );
+  const mergedSurfaceMemories = useMemo(
+    () => [...mirrorWeb.memories, ...deriveSeedSurfaceMemories(livingSeeds)],
+    [mirrorWeb.memories, livingSeeds],
+  );
+
+  // Track real-time hormone delta pulses for Live Nerve Rail
+  useEffect(() => {
+    const curr = currentSnapshot.hormones;
+    const prev = prevHormonesRef.current;
+    if (prev) {
+      const nextDeltas: Partial<Record<'dop' | 'oxy' | 'cor' | 'adr' | 'ser' | 'mel', number>> = {};
+      (['dop', 'oxy', 'cor', 'adr', 'ser', 'mel'] as const).forEach((k) => {
+        const diff = curr[k] - prev[k];
+        if (Math.abs(diff) >= 0.4) nextDeltas[k] = diff;
+      });
+      if (Object.keys(nextDeltas).length > 0) {
+        setHormoneDeltas(nextDeltas);
+      }
+    }
+    prevHormonesRef.current = { ...curr };
+  }, [currentSnapshot.hormones]);
+
+  const evolveLivingSeeds = useCallback(
+    (nutrient: { kind: SeedNutrientKind; intensity?: number; note?: string; epoch?: EpochNumber }) => {
+      setLivingSeeds((prev) => {
+        const res = nourishAndEvolveSeeds(
+          prev,
+          { ...nutrient, epoch: nutrient.epoch ?? selectedEpoch },
+          {
+            paradigmId: activeParadigmId,
+            worldlineSeed,
+            hormoneVolatility: Math.min(1, Math.abs(livingPulse.tension - livingPulse.harmony) / 100),
+          },
+        );
+        if (res.newlyMutated.length > 0 && res.spawnedMutants.length > 0) {
+          const parent = res.newlyMutated[0];
+          const child = res.spawnedMutants[0];
+          emitMirrorComment(
+            {
+              kind: 'seed_mutated',
+              parentTitle: parent.title,
+              mutantTitle: child.title,
+              axisLabel: PARADIGM_TRACKS[activeParadigmId].mutationProfile.mutantDAxisLabel,
+            },
+            nutrient.epoch ?? selectedEpoch,
+          );
+          triggerMiracle('singularity_beam', 0xc084fc);
+          showFunToast(
+            '随机跨轴突变爆发',
+            `${parent.title} ⚡ ${child.title}`,
+            '生长偏离了原始图纸，新的未知子种已接入温床！',
+            160,
+          );
+        }
+        if (res.backlashEvents.length > 0) {
+          const bl = res.backlashEvents[0];
+          if (bl.revivedGeneId) {
+            const revivedId = bl.revivedGeneId;
+            setOverrides((ov) => ({
+              ...ov,
+              [revivedId]: { mode: 'injected', epoch: nutrient.epoch ?? selectedEpoch, distribution: 'monopoly' },
+            }));
+          }
+          setBacklashHighlight(`${bl.mutantTitle} ↩ ${bl.revivedTitle}`);
+          emitMirrorComment(
+            { kind: 'seed_backlash', mutantTitle: bl.mutantTitle, revivedTitle: bl.revivedTitle },
+            nutrient.epoch ?? selectedEpoch,
+          );
+          triggerMiracle('epoch_bloom', 0xfbbf24);
+          showFunToast('演化反扑命中 A′', bl.revivedTitle, bl.detail, 260);
+        }
+        if (res.contagionPairs.length > 0) {
+          const pair = res.contagionPairs[0];
+          emitMirrorComment(
+            { kind: 'seed_rot_contagion', fromTitle: pair.fromTitle, toTitle: pair.toTitle },
+            nutrient.epoch ?? selectedEpoch,
+          );
+          bumpCrisisShake();
+        }
+        if (res.newlyBloomed.length > 0) {
+          const bloomed = res.newlyBloomed[0];
+          setActiveBoomerangSeed((cur) => cur ?? bloomed);
+        }
+        return res.seeds;
+      });
+    },
+    [
+      selectedEpoch,
+      activeParadigmId,
+      worldlineSeed,
+      livingPulse.tension,
+      livingPulse.harmony,
+      emitMirrorComment,
+      triggerMiracle,
+      showFunToast,
+      bumpCrisisShake,
+    ],
+  );
+
+  const handleApplyParadigm = useCallback(
+    (paradigmId: ParadigmTrackId, personaOverride?: ParticipantPersona | null) => {
+      const meta = PARADIGM_TRACKS[paradigmId];
+      setActiveParadigmId(paradigmId);
+      setActivePresetId(paradigmId === 'earth0_baseline' ? 'baseline' : 'custom');
+      setOverrides({
+        ...PRESET_EXPERIMENTS[0].overrides,
+        ...meta.recommendedOverrides,
+      });
+      setLivingSeeds(createInitialSeedEcosystem(personaOverride ?? participant, paradigmId));
+      setBacklashHighlight(null);
+      setActiveBoomerangSeed(null);
+      setMirrorWeb(createInitialMirrorWeb());
+      setSelectedEpoch(5);
+      soundFx.playMutation();
+      triggerMiracle('singularity_beam', parseInt(meta.accentHex.replace('#', ''), 16) || 0xd9b166);
+      showFunToast(
+        `已切换：${meta.axisLabel}`,
+        meta.shortName,
+        `规则生效：${meta.physicsBadge}`,
+        140,
+      );
+      bumpPulse();
+    },
+    [participant, triggerMiracle, showFunToast, bumpPulse],
+  );
+
+  const handleConfirmParticipant = useCallback(
+    (persona: ParticipantPersona, applyOverrides: boolean) => {
+      setParticipant(persona);
+      setParticipantModalOpen(false);
+      setGameState('playing');
+      setUiMode('experiencer');
+      setActiveLens('world');
+      if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+        setNerveRailOpen(true);
+      }
+      soundFx.setAmbientActive(soundEnabled);
+      const pShort = PARADIGM_TRACKS[persona.paradigm].shortName;
+      setCurrentSituation(buildInitialSituation(1, `${persona.surname}元`, pShort));
+      setCivLmHistory([
+        { epoch: 1, token: 'ERA_E1', label: '第一代·拓荒' },
+        ...(persona.paradigm === 'chemical_wetware' || persona.paradigm === 'photonic_compute'
+          ? [{ epoch: 1 as EpochNumber, token: 'KO_SILICON' as const, label: '禁硅片' }]
+          : persona.paradigm === 'oral_crystal'
+            ? [{ epoch: 1 as EpochNumber, token: 'KO_PAPER' as const, label: '禁造纸' }]
+            : persona.paradigm === 'pneumatic_grid'
+              ? [{ epoch: 1 as EpochNumber, token: 'KO_FOSSIL' as const, label: '禁化石燃料' }]
+              : persona.paradigm === 'phage_symbiosis'
+                ? [{ epoch: 1 as EpochNumber, token: 'KO_ANTIBIOTICS' as const, label: '禁抗生素' }]
+                : []),
+      ]);
+      if (applyOverrides) {
+        handleApplyParadigm(persona.paradigm, persona);
+        setSelectedEpoch(1);
+      } else {
+        setActiveParadigmId(persona.paradigm);
+        setLivingSeeds(createInitialSeedEcosystem(persona, persona.paradigm));
+        setSelectedEpoch(1);
+      }
+      emitMirrorComment(
+        {
+          kind: 'trial_start',
+          scenarioTitle: `${persona.name} · ${pShort}`,
+        },
+        1,
+      );
+    },
+    [soundEnabled, handleApplyParadigm, emitMirrorComment],
+  );
+
+  const runCivLmTurn = useCallback(
+    async (rawPrompt: string) => {
+      const prompt = rawPrompt.trim();
+      if (!prompt || promptBusy) return;
+      setPromptBusy(true);
+
+      const compiled = compileNaturalPromptToWorldAction(prompt, {
+        epoch: selectedEpoch,
+        actorName: participant?.name ?? '无名观测者',
+      });
+
+      // 1. Apply compiled real physics gene overrides
+      if (Object.keys(compiled.genePatch).length > 0) {
+        setActivePresetId('custom');
+        setOverrides((prev) => ({ ...prev, ...compiled.genePatch }));
+      }
+
+      // 2. Plant dynamic rebellious seed if applicable
+      if (compiled.customSeed) {
+        const cs = compiled.customSeed;
+        setLivingSeeds((prev) =>
+          plantSeedFromChoice(prev, {
+            epoch: selectedEpoch,
+            title: cs.title,
+            originChoice: cs.originChoice,
+            historicalEcho: cs.historicalEcho,
+            futureFruitTitle: cs.futureFruitTitle,
+            futureFruitDetail: cs.futureFruitDetail,
+            nutrientBias: compiled.nutrientKind === 'neglect' ? 'growth' : compiled.nutrientKind,
+            customSeed: compiled.isKnockout
+              ? buildDynamicInventionSeed(
+                  compiled.isKnockout.geneId,
+                  compiled.isKnockout.shortName,
+                  selectedEpoch,
+                  prev.length,
+                )
+              : undefined,
+          }),
+        );
+      }
+
+      // 3. Append tokens to CIV-LM sequence & execute real Causal Multi-Head Self-Attention forward pass
+      const newRecords: CivLmEventRecord[] = compiled.tokens.map((tok) => ({
+        epoch: selectedEpoch,
+        token: tok,
+        label: CIV_LM_VOCAB[tok].label,
+      }));
+      const nextHistory = [...civLmHistory, ...newRecords].slice(-16);
+      const turbulence = Math.min(1, Math.abs(livingPulse.tension - livingPulse.harmony) / 100 + 0.25);
+      const inference = runCivLmForward(nextHistory, {
+        turbulence,
+        playerBias: civLmBias,
+        seed: worldlineSeed + nextHistory.length * 13,
+      });
+
+      // Record outcome token back into sequence (autoregressive loop!)
+      const finalHistory: CivLmEventRecord[] = [
+        ...nextHistory,
+        { epoch: selectedEpoch, token: inference.sampledOutcome, label: inference.outcomeLabel },
+      ].slice(-16);
+      setCivLmHistory(finalHistory);
+      setLastCivLmInference(inference);
+
+      // Online Hebbian player-bias adaptation
+      const dominantActionTok = compiled.tokens[compiled.tokens.length - 1] ?? 'ACT_EXPLORE';
+      setCivLmBias((prev) => adaptCivLmPlayerBias(prev, dominantActionTok));
+
+      // 4. Drive 3D visuals, citizen whispers, living seeds, and live narrator feed
+      triggerMiracle(compiled.visualCue.miracleKind, compiled.visualCue.accentHex);
+      const nowMs = Date.now();
+      setWhispers((prev) => [
+        ...prev.slice(-2),
+        ...compiled.citizenWhispers.slice(0, 3).map((txt, idx) => ({
+          id: `civlm_w_${nowMs}_${idx}`,
+          text: txt,
+          speaker: `街区住民·${['工匠', '摊贩', '学徒'][idx] ?? '路人'}`,
+          tone: compiled.nutrientKind === 'stress' ? ('alarm' as const) : ('wonder' as const),
+          worldPos: {
+            x: (idx - 1) * 3.8,
+            y: 3.1 + idx * 0.4,
+            z: idx === 1 ? -2.2 : 2.2,
+          },
+          createdAt: nowMs,
+          durationMs: 6500,
+        })),
+      ]);
+      evolveLivingSeeds({
+        kind: compiled.nutrientKind,
+        intensity: 20,
+        epoch: selectedEpoch,
+        note: compiled.sceneHeadline,
+      });
+      setCurrentSituation({
+        headline: compiled.sceneHeadline,
+        narrative: compiled.sceneNarrative,
+        choices: compiled.nextChoices,
+      });
+      setLiveFeed((prev) => [
+        {
+          id: Date.now(),
+          tag: `CIV-LM · ${inference.outcomeLabel}`,
+          text: `${compiled.sceneHeadline} — ${inference.attributionSummary}`,
+          tone:
+            inference.sampledOutcome === 'OUT_MUTATE_D' ||
+            inference.sampledOutcome === 'OUT_BACKLASH_A'
+              ? 'mutation'
+              : inference.sampledOutcome === 'OUT_ROT_CONTAGION'
+                ? 'savage'
+                : 'respect',
+          epoch: selectedEpoch,
+          elapsedSec: Math.round(Math.max(0, (Date.now() - runStartMsRef.current) / 1000)),
+        },
+        ...prev.slice(0, 29),
+      ]);
+      soundFx.playMutation();
+      bumpPulse();
+
+      // 5. Optional backend /api/world/act LLM narrative polish (silent 200 fallback when offline)
+      try {
+        const resp = await fetch('/api/world/act', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt,
+            epoch: selectedEpoch,
+            personaName: participant?.name ?? '无名观测者',
+            profession: participant?.profession ?? '自由探索者',
+            paradigmName: PARADIGM_TRACKS[activeParadigmId].name,
+            sampledOutcome: inference.outcomeLabel,
+            topAttribution: inference.attributionSummary,
+          }),
+        });
+        if (resp.ok) {
+          const data = (await resp.json()) as {
+            mode?: string;
+            enrichment?: {
+              sceneHeadline?: string;
+              sceneNarrative?: string;
+              citizenWhispers?: string[];
+              nextChoices?: CompiledSituationChoice[];
+            } | null;
+          };
+          if (data.mode === 'llm_live' && data.enrichment?.sceneHeadline) {
+            setCurrentSituation({
+              headline: data.enrichment.sceneHeadline,
+              narrative: data.enrichment.sceneNarrative || compiled.sceneNarrative,
+              choices:
+                data.enrichment.nextChoices && data.enrichment.nextChoices.length > 0
+                  ? data.enrichment.nextChoices
+                  : compiled.nextChoices,
+            });
+          }
+        }
+      } catch {
+        // Offline local CIV-LM already applied cleanly
+      } finally {
+        setPromptBusy(false);
+      }
+    },
+    [
+      promptBusy,
+      selectedEpoch,
+      participant,
+      civLmHistory,
+      civLmBias,
+      livingPulse.tension,
+      livingPulse.harmony,
+      worldlineSeed,
+      activeParadigmId,
+      triggerMiracle,
+      evolveLivingSeeds,
+      bumpPulse,
+    ],
+  );
+
+  const handleAdvanceExperiencerGen = useCallback(() => {
+    if (selectedEpoch >= 5) {
+      setUiMode('god_observatory');
+      setActiveLens('mirror');
+      return;
+    }
+    const nextEp = (selectedEpoch + 1) as EpochNumber;
+    setIsPlayingTimeline(false);
+    setSelectedEpoch(nextEp);
+    soundFx.playEpochAdvance(nextEp);
+    triggerMiracle('epoch_bloom', 0xd9b166);
+    evolveLivingSeeds({ kind: 'neglect', epoch: nextEp });
+    bumpPulse();
+    const nextGen = buildFiveGenLineage(participant, livingSeeds, nextEp, activeParadigmId)[nextEp - 1];
+    setCurrentSituation({
+      headline: `第 ${nextEp} 代 · ${nextGen.memberName} 接过接力棒`,
+      narrative: `${nextGen.fateSummary} 先祖留下的种子正在地下蠢蠢欲动，现在轮到你决定下一步。`,
+      choices: [
+        {
+          id: `gen_${nextEp}_fix`,
+          label: '翻开旧账，主动修复先祖隐患',
+          prompt: '公开历史档案并真实扶助受影响的普通居民',
+          tone: 'kind',
+        },
+        {
+          id: `gen_${nextEp}_delay`,
+          label: '维持体面，继续拖到下一代',
+          prompt: '走捷径粉饰太平，把隐患继续往后推',
+          tone: 'shortcut',
+        },
+        {
+          id: `gen_${nextEp}_mut`,
+          label: '彻底颠覆旧路，豪赌未知异轨',
+          prompt: '废掉现有硅片体系，大胆推动全新生物异轨实验',
+          tone: 'bold',
+        },
+      ],
+    });
+  }, [selectedEpoch, triggerMiracle, evolveLivingSeeds, bumpPulse, participant, livingSeeds, activeParadigmId]);
+
+  const handleInteractSeed = useCallback(
+    (seedId: string, action: 'detonate' | 'nourish' | 'quarantine') => {
+      setLivingSeeds((prev) => {
+        const res = interactWithSeed(prev, seedId, action, {
+          paradigmId: activeParadigmId,
+          epoch: selectedEpoch,
+        });
+        if (!res.target) return prev;
+        if (action === 'quarantine') {
+          soundFx.playBlessingSpark();
+          showFunToast('隔离净化生效', res.target.title, '腐败传染链已切断，地表转为金缮护盾', 80);
+        } else if (action === 'nourish') {
+          soundFx.playScaleNote(0.72, 'click');
+          if (res.target.stage === 'bloomed') {
+            setActiveBoomerangSeed(res.target);
+          }
+          if (res.backlashEvent?.revivedGeneId) {
+            const revivedId = res.backlashEvent.revivedGeneId;
+            setOverrides((ov) => ({
+              ...ov,
+              [revivedId]: { mode: 'injected', epoch: selectedEpoch, distribution: 'monopoly' },
+            }));
+            setBacklashHighlight(`${res.backlashEvent.mutantTitle} ↩ ${res.backlashEvent.revivedTitle}`);
+            emitMirrorComment({
+              kind: 'seed_backlash',
+              mutantTitle: res.backlashEvent.mutantTitle,
+              revivedTitle: res.backlashEvent.revivedTitle,
+            });
+            triggerMiracle('epoch_bloom', 0xfbbf24);
+          }
+        } else if (action === 'detonate') {
+          soundFx.playMeteorImpact();
+          if (res.spawnedMutant) {
+            triggerMiracle('singularity_beam', 0xc084fc);
+            emitMirrorComment({
+              kind: 'seed_mutated',
+              parentTitle: res.target.title,
+              mutantTitle: res.spawnedMutant.title,
+              axisLabel: PARADIGM_TRACKS[activeParadigmId].mutationProfile.mutantDAxisLabel,
+            });
+            showFunToast(
+              '强行引爆 → 随机突变 D',
+              `${res.target.title} ⚡ ${res.spawnedMutant.title}`,
+              '继续引爆突变体 D，看看被你删除的 A 会如何杀回来！',
+              180,
+            );
+          } else {
+            if (res.backlashEvent) {
+              if (res.backlashEvent.revivedGeneId) {
+                const revivedId = res.backlashEvent.revivedGeneId;
+                setOverrides((ov) => ({
+                  ...ov,
+                  [revivedId]: { mode: 'injected', epoch: selectedEpoch, distribution: 'monopoly' },
+                }));
+              }
+              setBacklashHighlight(`${res.backlashEvent.mutantTitle} ↩ ${res.backlashEvent.revivedTitle}`);
+              emitMirrorComment({
+                kind: 'seed_backlash',
+                mutantTitle: res.backlashEvent.mutantTitle,
+                revivedTitle: res.backlashEvent.revivedTitle,
+              });
+              triggerMiracle('epoch_bloom', 0xfbbf24);
+            }
+            setActiveBoomerangSeed(res.target);
+          }
+        }
+        return res.seeds;
+      });
+    },
+    [activeParadigmId, selectedEpoch, showFunToast, emitMirrorComment, triggerMiracle],
+  );
+
+  const handleResolveBoomerangChoice = useCallback(
+    (seed: LivingEventSeed, brokeCycle: boolean) => {
+      if (brokeCycle) {
+        setLivingPulse((prev) => ({
+          ...prev,
+          harmony: Math.min(100, prev.harmony + 8),
+          tension: Math.max(0, prev.tension - 6),
+        }));
+        setFunProgress((prev) => ({ ...prev, score: prev.score + 180 }));
+        soundFx.playBlessingSpark();
+      } else {
+        setLivingPulse((prev) => ({
+          ...prev,
+          tension: Math.min(100, prev.tension + 10),
+        }));
+        soundFx.playMeteorImpact();
+        bumpCrisisShake();
+      }
+      evolveLivingSeeds({
+        kind: brokeCycle ? 'empathy' : 'hypocrisy',
+        intensity: 18,
+        note: brokeCycle ? `在「${seed.title}」打破轮回` : `在「${seed.title}」重蹈覆辙`,
+      });
+    },
+    [bumpCrisisShake, evolveLivingSeeds],
+  );
+
   const handleResetWorld = useCallback(() => {
     setActivePresetId('baseline');
     setPresetExtraGenes([]);
@@ -958,6 +1780,12 @@ export default function App() {
     setMirrorReportOpen(false);
     setCyanoAcknowledged(false);
     setFinaleTourActive(false);
+    setFinaleBannerDismissed(false);
+    setActiveParadigmId('earth0_baseline');
+    setLivingSeeds(createInitialSeedEcosystem(participant, 'earth0_baseline'));
+    setActiveBoomerangSeed(null);
+    setBacklashHighlight(null);
+    e3AutoDiveDoneRef.current = false;
     setMaxReachedEpoch(1);
     setTelemetry(createInitialTelemetry(timeLockEnabled));
     setLivingPulse(createInitialLivingPulse());
@@ -966,7 +1794,7 @@ export default function App() {
     setSplitRatio(0);
     soundFx.playReset();
     bumpPulse();
-  }, [bumpPulse, timeLockEnabled]);
+  }, [bumpPulse, timeLockEnabled, participant]);
 
   const handlePluckOrDropGene = useCallback(
     (gene: GeneNode) => {
@@ -1024,9 +1852,120 @@ export default function App() {
       }
 
       setOverrides(nextOverrides);
+      if (absurdityEvent) {
+        emitMirrorComment({ kind: 'absurdity_meddle' });
+      } else if (gene.category === 'base' && nextOverrides[gene.id]?.mode === 'knocked_out') {
+        emitMirrorComment({ kind: 'gene_knockout', geneId: gene.id, geneName: gene.shortName });
+        setMirrorWeb((prev) =>
+          recordWebMutation(prev, {
+            epoch: selectedEpoch,
+            geneId: gene.id,
+            label: `删·${gene.shortName}`,
+            detail: `抽走「${gene.shortName}」，迫使后续纪元重构代偿工艺。`,
+            isKnockout: true,
+          }),
+        );
+        setLivingSeeds((prev) =>
+          plantSeedFromChoice(prev, {
+            epoch: selectedEpoch,
+            title: `叛逆种·缺${gene.shortName}`,
+            originChoice: `敲除了「${gene.shortName}」`,
+            historicalEcho: `绕开「${gene.shortName}」后，需求压强将催生替代路径甚至随机突变反扑。`,
+            futureFruitTitle: `异形「${gene.shortName}」复辟`,
+            futureFruitDetail: `被删除的旧物可能在突变后杀回。`,
+            nutrientBias: 'paradigm',
+            customSeed: buildDynamicInventionSeed(gene.id, gene.shortName, selectedEpoch, prev.length),
+          }),
+        );
+        evolveLivingSeeds({ kind: 'paradigm', intensity: 16, note: `敲除 ${gene.shortName}` });
+      } else if (nextOverrides[gene.id]?.mode === 'injected') {
+        emitMirrorComment({ kind: 'gene_inject', geneId: gene.id, geneName: gene.shortName });
+        setMirrorWeb((prev) =>
+          recordWebMutation(prev, {
+            epoch: selectedEpoch,
+            geneId: gene.id,
+            label: `注·${gene.shortName}`,
+            detail: `向 E${selectedEpoch} 空投「${gene.shortName}」，改写底层演化势能。`,
+          }),
+        );
+        evolveLivingSeeds({ kind: 'growth', intensity: 18, note: `空投 ${gene.shortName}` });
+      }
       bumpPulse();
     },
-    [overrides, selectedEpoch, bumpPulse, cyanobacteria.active, absurdityEvent, triggerMiracle],
+    [overrides, selectedEpoch, bumpPulse, cyanobacteria.active, absurdityEvent, triggerMiracle, emitMirrorComment, evolveLivingSeeds],
+  );
+
+  const handleCycleGeneDistribution = useCallback(
+    (gene: GeneNode) => {
+      if (cyanobacteria.active) return;
+      const curr = overrides[gene.id] ?? { mode: 'default' };
+      if (curr.mode === 'knocked_out') return;
+      const nextDist: 'monopoly' | 'uniform' | undefined =
+        curr.distribution === 'monopoly'
+          ? 'uniform'
+          : curr.distribution === 'uniform'
+            ? undefined
+            : 'monopoly';
+      setActivePresetId('custom');
+      setOverrides((prev) => ({
+        ...prev,
+        [gene.id]: nextDist ? { ...curr, distribution: nextDist } : { ...curr, distribution: undefined },
+      }));
+      setTelemetry((prev) => ({
+        ...prev,
+        totalGeneEdits: prev.totalGeneEdits + 1,
+        hammerCount: prev.hammerCount + (nextDist === 'monopoly' ? 1 : 0),
+        suspensionCount: prev.suspensionCount + (nextDist === 'uniform' ? 1 : 0),
+      }));
+      const scoreBonus = Math.round(60 * feverTier.multiplier);
+      setFunProgress((prev) => {
+        const nextCombo = prev.combo + 1;
+        return {
+          ...prev,
+          score: prev.score + scoreBonus,
+          combo: nextCombo,
+          bestCombo: Math.max(prev.bestCombo, nextCombo),
+        };
+      });
+      showFunToast(
+        nextDist === 'monopoly' ? '寡头垄断生效' : nextDist === 'uniform' ? '平权开放生效' : '恢复自然分布',
+        `「${gene.shortName}」地理分布已改写`,
+        nextDist === 'monopoly'
+          ? '核心通道集中于单点寡头，零和博弈张力飙升！'
+          : nextDist === 'uniform'
+            ? '去中心化公地打开，可验证度与共情缓释提升！'
+            : '已退回历史自然丰度分布。',
+        scoreBonus,
+      );
+      soundFx.playToggle(nextDist !== 'monopoly');
+      if (nextDist === 'monopoly') {
+        emitMirrorComment({ kind: 'gene_monopoly', geneId: gene.id, geneName: gene.shortName });
+        setMirrorWeb((prev) =>
+          recordWebMutation(prev, {
+            epoch: selectedEpoch,
+            geneId: gene.id,
+            label: `寡头·${gene.shortName}`,
+            detail: `将「${gene.shortName}」锁入单点寡头垄断通道，拉高零和博弈张力。`,
+            isMonopoly: true,
+          }),
+        );
+        evolveLivingSeeds({ kind: 'stress', intensity: 18, note: `寡头锁定 ${gene.shortName}` });
+      } else if (nextDist === 'uniform') {
+        emitMirrorComment({ kind: 'gene_uniform', geneId: gene.id, geneName: gene.shortName });
+        setMirrorWeb((prev) =>
+          recordWebMutation(prev, {
+            epoch: selectedEpoch,
+            geneId: gene.id,
+            label: `平权·${gene.shortName}`,
+            detail: `将「${gene.shortName}」均匀平权开放，提升真友善韧带。`,
+            isUniform: true,
+          }),
+        );
+        evolveLivingSeeds({ kind: 'empathy', intensity: 16, note: `平权开放 ${gene.shortName}` });
+      }
+      bumpPulse();
+    },
+    [cyanobacteria.active, overrides, feverTier.multiplier, showFunToast, bumpPulse, emitMirrorComment, evolveLivingSeeds],
   );
 
   const handleLoadPreset = useCallback(
@@ -1170,6 +2109,7 @@ export default function App() {
 
   const handleStartMicroDive = useCallback(() => {
     setIsPlayingTimeline(false);
+    microDiveOpenedAtRef.current = Date.now();
     setActiveMicroDive(
       resolveMicroDiveScenario({
         archStyleId: mirrorArch.id,
@@ -1184,7 +2124,52 @@ export default function App() {
   const handleCompleteMicroDive = useCallback(
     (choice: MicroDiveChoice) => {
       if (!activeMicroDive) return;
+      const diveEpoch = activeMicroDive.epoch;
+      const hesitationSec = Math.max(0.2, (Date.now() - microDiveOpenedAtRef.current) / 1000);
       setActiveMicroDive(null);
+
+      // 蝴蝶效应真实物理回写到第一性原理引擎
+      const ripple =
+        choice.stance === 'empathy'
+          ? {
+              stance: 'empathy' as const,
+              oxyDelta: 6,
+              corDelta: -3,
+              serDelta: 4,
+              aliDelta: -4,
+              note: `${activeMicroDive.personaName}：${choice.butterflyEffectNote}`,
+            }
+          : {
+              stance: 'utilitarian' as const,
+              oxyDelta: -5,
+              corDelta: 6,
+              serDelta: -4,
+              aliDelta: 5,
+              note: `${activeMicroDive.personaName}：${choice.butterflyEffectNote}`,
+            };
+
+      setInterventions((prev) => [
+        ...prev,
+        {
+          epoch: diveEpoch,
+          mortalRipple: ripple,
+        },
+      ]);
+      setLivingPulse((prev) => ({
+        ...prev,
+        harmony: Math.max(0, Math.min(100, prev.harmony + (choice.stance === 'empathy' ? 10 : -5))),
+        tension: Math.max(0, Math.min(100, prev.tension + (choice.stance === 'empathy' ? -6 : 9))),
+      }));
+      const scoreBonus = Math.round(140 * feverTier.multiplier);
+      setFunProgress((prev) => {
+        const nextCombo = prev.combo + 1;
+        return {
+          ...prev,
+          score: prev.score + scoreBonus,
+          combo: nextCombo,
+          bestCombo: Math.max(prev.bestCombo, nextCombo),
+        };
+      });
       setTelemetry((prev) => ({
         ...prev,
         microDivesCompleted: prev.microDivesCompleted + 1,
@@ -1192,10 +2177,37 @@ export default function App() {
           prev.microDiveUtilitarian + (choice.stance === 'utilitarian' ? 1 : 0),
         microDiveEmpathy: prev.microDiveEmpathy + (choice.stance === 'empathy' ? 1 : 0),
       }));
+      showFunToast(
+        '肉身蝴蝶回响已写入引擎',
+        choice.stance === 'empathy' ? '护住了具体活人的温度' : '为宏观大局折算了个体',
+        choice.butterflyEffectNote,
+        scoreBonus,
+      );
       soundFx.playToggle(choice.stance === 'empathy');
+      emitMirrorComment(
+        choice.stance === 'utilitarian'
+          ? { kind: 'micro_dive_utilitarian', personaName: activeMicroDive.personaName, hesitationSec }
+          : { kind: 'micro_dive_empathy', personaName: activeMicroDive.personaName, hesitationSec },
+        diveEpoch,
+      );
+      setMirrorWeb((prev) =>
+        recordMortalMemory(prev, {
+          epoch: diveEpoch,
+          personaName: activeMicroDive.personaName,
+          stance: choice.stance,
+          note: choice.butterflyEffectNote,
+          priorBlessings: telemetry.blessingSparks ?? 0,
+        }),
+      );
+      evolveLivingSeeds({
+        kind: choice.stance === 'empathy' ? 'empathy' : 'stress',
+        intensity: 20,
+        epoch: diveEpoch,
+        note: `肉身抉择：${activeMicroDive.personaName}`,
+      });
       bumpPulse();
     },
-    [activeMicroDive, bumpPulse],
+    [activeMicroDive, bumpPulse, feverTier.multiplier, showFunToast, emitMirrorComment, telemetry.blessingSparks, evolveLivingSeeds],
   );
 
   const handleToggleTimeLock = useCallback(() => {
@@ -1225,16 +2237,19 @@ export default function App() {
     (ep: EpochNumber) => {
       if (timeLockEnabled && ep < maxReachedEpoch) return;
       if (ep < selectedEpoch) {
-        setTelemetry((prev) => ({ ...prev, undoAttempts: prev.undoAttempts + 1 }));
+        const nextUndos = telemetry.undoAttempts + 1;
+        setTelemetry((prev) => ({ ...prev, undoAttempts: nextUndos }));
+        emitMirrorComment({ kind: 'epoch_undo', totalUndos: nextUndos }, ep);
       }
       setIsPlayingTimeline(false);
       setDecisionAftermath(null);
       setSelectedEpoch(ep);
       soundFx.playEpochAdvance(ep);
       triggerMiracle('epoch_bloom', 0xd9b166);
+      evolveLivingSeeds({ kind: 'neglect', epoch: ep });
       bumpPulse();
     },
-    [bumpPulse, timeLockEnabled, maxReachedEpoch, selectedEpoch, triggerMiracle],
+    [bumpPulse, timeLockEnabled, maxReachedEpoch, selectedEpoch, triggerMiracle, emitMirrorComment, evolveLivingSeeds],
   );
 
   const handleStepEpoch = useCallback(
@@ -1278,20 +2293,32 @@ export default function App() {
   }, [bumpPulse]);
 
   const handleCreateCustomGene = useCallback(
-    (gene: GeneNode, injectEpoch: EpochNumber) => {
+    (gene: GeneNode, injectEpoch: EpochNumber, usedNaturalLanguage = false) => {
       setCustomGenes((prev) => [...prev.filter((g) => g.id !== gene.id), gene]);
       setOverrides((prev) => ({
         ...prev,
         [gene.id]: { mode: 'injected', epoch: injectEpoch },
       }));
+      if (usedNaturalLanguage) setUsedNlForge(true);
+      const scoreBonus = Math.round(180 * feverTier.multiplier);
+      setFunProgress((prev) => {
+        const nextCombo = prev.combo + 1;
+        return {
+          ...prev,
+          score: prev.score + scoreBonus,
+          combo: nextCombo,
+          bestCombo: Math.max(prev.bestCombo, nextCombo),
+        };
+      });
       setActivePresetId('custom');
       setResolvedDilemmaEpochs([]);
       setSelectedEpoch(5);
+      showFunToast('新物质 DNA 已注入', gene.shortName, '物理约束已写入第一性原理引擎！', scoreBonus);
       soundFx.playMutation();
       triggerMiracle('singularity_beam', 0x5eead4);
       bumpPulse();
     },
-    [bumpPulse, triggerMiracle],
+    [bumpPulse, triggerMiracle, feverTier.multiplier, showFunToast],
   );
 
   const handleSelectCameraPreset = useCallback((preset: CameraPresetId) => {
@@ -1386,16 +2413,51 @@ export default function App() {
         blessingSparks: (prev.blessingSparks ?? 0) + result.telemetryDelta.blessingDelta,
         whispersHeard: (prev.whispersHeard ?? 0) + result.telemetryDelta.whisperDelta,
       }));
+      const godBonus = Math.round((action.tool === 'whisper' ? 25 : 40) * feverTier.multiplier);
+      setFunProgress((prev) => ({
+        ...prev,
+        score: prev.score + godBonus,
+      }));
       if (action.tool === 'meteor') {
         soundFx.playMeteorImpact();
         bumpCrisisShake();
+        emitMirrorComment({ kind: 'meteor_strike', totalStrikes: (telemetry.meteorStrikes ?? 0) + 1 });
+        setMirrorWeb((prev) =>
+          recordPixelTrauma(prev, {
+            epoch: selectedEpoch,
+            label: `陨石坑 #${(telemetry.meteorStrikes ?? 0) + 1}`,
+            detail: '高空震荡在地壳刻下焦痕伤疤，静待金缮或反噬。',
+            worldPos: action.worldPos,
+          }),
+        );
+        evolveLivingSeeds({ kind: 'stress', intensity: 18, note: '陨石震荡' });
       } else if (action.tool === 'bless') {
         soundFx.playBlessingSpark();
+        emitMirrorComment({
+          kind: 'blessing_spark',
+          totalBlessings: (telemetry.blessingSparks ?? 0) + 1,
+          totalStrikes: telemetry.meteorStrikes ?? 0,
+        });
+        setMirrorWeb((prev) =>
+          recordPixelKindness(prev, {
+            epoch: selectedEpoch,
+            citizenName: `街区住民 E${selectedEpoch}`,
+            buildingTitle: '微光落点',
+            worldPos: action.worldPos,
+            isAuthentic: (telemetry.meteorStrikes ?? 0) === 0,
+          }),
+        );
+        evolveLivingSeeds({
+          kind: (telemetry.meteorStrikes ?? 0) === 0 ? 'empathy' : 'hypocrisy',
+          intensity: 16,
+          note: (telemetry.meteorStrikes ?? 0) === 0 ? '纯真微光' : '砸完再赐福',
+        });
       } else {
         soundFx.playWhisperSonar();
+        emitMirrorComment({ kind: 'whisper_sonar', totalWhispers: (telemetry.whispersHeard ?? 0) + 1 });
       }
     },
-    [livingPulse, mirrorWorld, bumpCrisisShake],
+    [livingPulse, mirrorWorld, bumpCrisisShake, emitMirrorComment, telemetry.meteorStrikes, telemetry.blessingSparks, telemetry.whispersHeard, selectedEpoch, evolveLivingSeeds],
   );
 
   const handleSelectGodTool = useCallback(
@@ -1473,11 +2535,12 @@ export default function App() {
       setSelectedEpoch(roll.targetEpoch);
       setLastRouletteResult(roll);
       setRouletteSpinning(false);
+      const rolledBonus = Math.round(80 * feverTier.multiplier);
       setFunProgress((prev) => {
         const nextCombo = prev.combo + 1;
         return {
           ...prev,
-          score: prev.score + 80,
+          score: prev.score + rolledBonus,
           combo: nextCombo,
           bestCombo: Math.max(prev.bestCombo, nextCombo),
           rouletteSpins: prev.rouletteSpins + 1,
@@ -1488,10 +2551,11 @@ export default function App() {
         totalGeneEdits: prev.totalGeneEdits + 2,
       }));
       soundFx.playMutation();
+      emitMirrorComment({ kind: 'roulette_spin', spins: nextSpinIdx, headline: roll.headline }, roll.targetEpoch);
       triggerMiracle('singularity_beam', 0xfbbf24);
       bumpPulse();
     }, 560);
-  }, [cyanobacteria.active, funProgress.rouletteSpins, allGenes, triggerMiracle, bumpPulse]);
+  }, [cyanobacteria.active, funProgress.rouletteSpins, allGenes, triggerMiracle, bumpPulse, emitMirrorComment]);
 
   const handleStartRoulette = useCallback(() => {
     setGameState('playing');
@@ -1513,11 +2577,12 @@ export default function App() {
       epoch: selectedEpoch,
       archStyleId: mirrorArch.id,
       dispatchIndex: dispatchSeqRef.current,
+      mirrorWeb,
     });
     setActiveDispatch(nextDispatch);
     setDispatchOpen(true);
     soundFx.playScaleNote(0.7, 'click');
-  }, [overrides, simulationRun, selectedEpoch, mirrorArch.id]);
+  }, [overrides, simulationRun, selectedEpoch, mirrorArch.id, mirrorWeb]);
 
   const handleChooseDispatch = useCallback(
     (choice: DispatchChoice) => {
@@ -1536,19 +2601,62 @@ export default function App() {
         harmony: Math.max(0, Math.min(100, prev.harmony + choice.harmonyDelta)),
         tension: Math.max(0, Math.min(100, prev.tension + choice.tensionDelta)),
       }));
+      const dispatchBonus = Math.round(choice.scoreDelta * feverTier.multiplier);
       setFunProgress((prev) => {
         const nextCombo = prev.combo + 1;
         return {
           ...prev,
-          score: prev.score + choice.scoreDelta,
+          score: prev.score + dispatchBonus,
           combo: nextCombo,
           bestCombo: Math.max(prev.bestCombo, nextCombo),
           dispatchesResolved: prev.dispatchesResolved + 1,
         };
       });
+      if (trialState?.active && !trialState.completed) {
+        setTrialState((prev) => (prev ? markTrialDispatchResolved(prev) : prev));
+      }
+      if (activeDispatch) {
+        emitMirrorComment(
+          choice.stance === 'radical'
+            ? { kind: 'dispatch_radical', title: activeDispatch.title, tag: choice.tag }
+            : { kind: 'dispatch_clever', title: activeDispatch.title, tag: choice.tag },
+        );
+        evolveLivingSeeds({
+          kind: choice.stance === 'radical' ? 'stress' : 'empathy',
+          intensity: 20,
+          note: `急件批示：${choice.tag}`,
+        });
+      }
     },
-    [bumpPulse, handleGodHandAction],
+    [bumpPulse, handleGodHandAction, feverTier.multiplier, trialState, activeDispatch, emitMirrorComment, evolveLivingSeeds],
   );
+
+  const handleAdvanceTrial = useCallback(() => {
+    if (!trialState) return;
+    const { nextState, shouldTriggerMicroDive, shouldOpenVerdict } = advanceTrialEpoch(trialState);
+    setTrialState(nextState);
+    if (shouldOpenVerdict) {
+      setIsPlayingTimeline(false);
+      setActiveLens('mirror');
+      return;
+    }
+    setSelectedEpoch(nextState.currentEpoch);
+    soundFx.playEpochAdvance(nextState.currentEpoch);
+    triggerMiracle('epoch_bloom', 0xd9b166);
+    bumpPulse();
+    if (shouldTriggerMicroDive && !cyanobacteria.active) {
+      microDiveOpenedAtRef.current = Date.now();
+      setActiveMicroDive(
+        resolveMicroDiveScenario({
+          archStyleId: mirrorArch.id,
+          overrides,
+          epoch: nextState.currentEpoch,
+          mesoPower,
+          simulation: simulationRun,
+        }),
+      );
+    }
+  }, [trialState, triggerMiracle, bumpPulse, cyanobacteria.active, mirrorArch.id, overrides, mesoPower, simulationRun]);
 
   const handleNextDispatch = useCallback(() => {
     setResolvedDispatchChoice(null);
@@ -1559,10 +2667,99 @@ export default function App() {
       epoch: selectedEpoch,
       archStyleId: mirrorArch.id,
       dispatchIndex: dispatchSeqRef.current,
+      mirrorWeb,
     });
     setActiveDispatch(nextDispatch);
     soundFx.playScaleNote(0.78, 'click');
-  }, [overrides, simulationRun, selectedEpoch, mirrorArch.id]);
+  }, [overrides, simulationRun, selectedEpoch, mirrorArch.id, mirrorWeb]);
+
+  const handleToggleLocale = useCallback(() => {
+    setLocale((prev) => {
+      const next: AppLocale = prev === 'zh' ? 'en' : 'zh';
+      saveAppLocale(next);
+      return next;
+    });
+  }, []);
+
+  const handleImportSharePayload = useCallback(
+    (payload: WorkshopSharePayload) => {
+      setTrialModalOpen(false);
+      setActivePresetId('custom');
+      if (payload.customGenes && payload.customGenes.length > 0) {
+        setCustomGenes((prev) => {
+          const map = new Map(prev.map((g) => [g.id, g]));
+          for (const g of payload.customGenes!) map.set(g.id, g);
+          return Array.from(map.values());
+        });
+      }
+      setOverrides({ ...payload.overrides });
+      setWorldlineSeed(payload.seed);
+      setStochasticEnabled(payload.stochasticEnabled);
+      setMirrorWeb(createInitialMirrorWeb());
+      setSelectedEpoch(5);
+      setGameState('playing');
+      showFunToast('创意工坊世界已载入', payload.title, `种子 #${payload.seed} 已即时渲染`, 120);
+      soundFx.playMutation();
+      bumpPulse();
+    },
+    [showFunToast, bumpPulse],
+  );
+
+  const handlePixelKindness = useCallback(
+    (vignette: CitizenVignette) => {
+      setMirrorWeb((prev) =>
+        recordPixelKindness(prev, {
+          epoch: selectedEpoch,
+          citizenName: vignette.speaker,
+          buildingTitle: vignette.title,
+          worldPos: vignette.worldPos,
+          isAuthentic: true,
+        }),
+      );
+      setLivingPulse((prev) => ({
+        ...prev,
+        harmony: Math.min(100, prev.harmony + 8),
+        tension: Math.max(0, prev.tension - 5),
+      }));
+      setTelemetry((prev) => ({ ...prev, suspensionCount: prev.suspensionCount + 1 }));
+      const bonus = Math.round(90 * feverTier.multiplier);
+      setFunProgress((prev) => ({ ...prev, score: prev.score + bonus, combo: prev.combo + 1 }));
+      showFunToast('像素级真友善已刻入', vignette.speaker, '已在该 3D 建筑种下微光灯标并接入因果网', bonus);
+      evolveLivingSeeds({ kind: 'empathy', intensity: 18, note: `扶助 ${vignette.speaker}` });
+      soundFx.playBlessingSpark();
+      setSelectedVignette(null);
+    },
+    [selectedEpoch, feverTier.multiplier, showFunToast, evolveLivingSeeds],
+  );
+
+  const handlePixelCrackdown = useCallback(
+    (vignette: CitizenVignette) => {
+      setMirrorWeb((prev) =>
+        recordPixelTrauma(prev, {
+          epoch: selectedEpoch,
+          label: `整顿·${vignette.title}`,
+          detail: `对「${vignette.speaker}」所在街区挥下铁腕，留下永久焦痕。`,
+          worldPos: vignette.worldPos,
+        }),
+      );
+      setLivingPulse((prev) => ({
+        ...prev,
+        harmony: Math.max(0, prev.harmony - 8),
+        tension: Math.min(100, prev.tension + 10),
+      }));
+      setTelemetry((prev) => ({
+        ...prev,
+        hammerCount: prev.hammerCount + 1,
+        meteorStrikes: (prev.meteorStrikes ?? 0) + 1,
+      }));
+      emitMirrorComment({ kind: 'meteor_strike', totalStrikes: (telemetry.meteorStrikes ?? 0) + 1 });
+      evolveLivingSeeds({ kind: 'stress', intensity: 22, note: `整顿 ${vignette.title}` });
+      soundFx.playMeteorImpact();
+      bumpCrisisShake();
+      setSelectedVignette(null);
+    },
+    [selectedEpoch, telemetry.meteorStrikes, emitMirrorComment, bumpCrisisShake, evolveLivingSeeds],
+  );
 
   const handleApplyRecipe = useCallback(
     (recipe: SecretRecipe) => {
@@ -1624,7 +2821,10 @@ export default function App() {
           target.tagName === 'SELECT');
 
       if (e.key === 'Escape') {
-        if (dispatchOpen) setDispatchOpen(false);
+        if (webModalOpen) setWebModalOpen(false);
+        else if (trialModalOpen) setTrialModalOpen(false);
+        else if (sovereignOpen) setSovereignOpen(false);
+        else if (dispatchOpen) setDispatchOpen(false);
         else if (alchemyOpen) setAlchemyOpen(false);
         else if (rouletteVisible) setRouletteVisible(false);
         else if (mirrorReportOpen) setMirrorReportOpen(false);
@@ -1657,7 +2857,10 @@ export default function App() {
         mirrorReportOpen ||
         activeMicroDive ||
         dispatchOpen ||
-        alchemyOpen
+        alchemyOpen ||
+        sovereignOpen ||
+        trialModalOpen ||
+        webModalOpen
       )
         return;
 
@@ -1673,7 +2876,7 @@ export default function App() {
       } else if (e.key === 'ArrowLeft') {
         handleStepEpoch(-1);
       } else if (e.key === 'g' || e.key === 'G') {
-        setGeneDrawerOpen((v) => !v);
+        setActiveLens((prev) => (prev === 'genome' ? 'world' : 'genome'));
       } else if (e.key === 'q' || e.key === 'Q') {
         setGodHandTool('observe');
       } else if ((e.key === 'w' || e.key === 'W') && !cyanobacteria.active) {
@@ -1690,8 +2893,16 @@ export default function App() {
         setSoundEnabled((v) => !v);
       } else if (e.key === 'r' || e.key === 'R') {
         handleResetWorld();
-      } else if (e.key >= '1' && e.key <= '5') {
-        handleSelectEpoch(Number(e.key) as EpochNumber);
+      } else if (e.key === '1') {
+        setActiveLens('world');
+      } else if (e.key === '2') {
+        setActiveLens('web');
+      } else if (e.key === '3') {
+        setActiveLens('genome');
+      } else if (e.key === '4') {
+        setActiveLens('mirror');
+      } else if (e.key === 'Escape' && activeLens !== 'world') {
+        setActiveLens('world');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1706,9 +2917,13 @@ export default function App() {
     activeMicroDive,
     dispatchOpen,
     alchemyOpen,
+    sovereignOpen,
+    trialModalOpen,
+    webModalOpen,
     rouletteVisible,
     omenModalOpen,
     finaleTourActive,
+    activeLens,
     geneDrawerOpen,
     selectedVignette,
     cyanobacteria.active,
@@ -1733,14 +2948,68 @@ export default function App() {
   return (
     <div
       data-mimetic-theme={mimeticTheme.id}
-      className="relative w-screen h-screen overflow-hidden select-none bg-[#080C16] text-[#F4EFE3]"
+      className="relative w-screen h-screen overflow-hidden select-none bg-[#080C16] text-[#F4EFE3] flex flex-col"
     >
-      {/* FULL-VIEWPORT 3D PROCEDURAL VOXEL FLOATING GEOLOGICAL SLICE DIORAMA */}
-      <main
-        data-arch-style={mirrorArch.id}
-        data-epoch={selectedEpoch}
-        className="relative w-full h-full overflow-hidden"
-      >
+      {/* PURITY REGIME ATMOSPHERE STRIP */}
+      {gameState === 'playing' && mimeticTheme.id === 'purity' && (
+        <div
+          data-testid="purity-regime-strip"
+          className="pointer-events-none shrink-0 h-[20px] z-30 bg-[#7F1D1D]/92 border-b border-[#FDA4AF]/45 flex items-center justify-center text-[10px] font-mono tracking-[0.22em] text-[#FFE4E6]"
+        >
+          纯洁仪轨审查中 · 情绪杂质与异见已被系统过滤
+        </div>
+      )}
+
+      {/* SPATIAL OBSERVATORY TOP BAR (48px) — Shown in God Observatory Mode */}
+      {gameState === 'playing' && uiMode === 'god_observatory' && (
+        <ObservatoryTopBar
+          activeLens={activeLens}
+          participant={participant}
+          civilizationName={treeModel.culturalEvolution.displayCivilizationName}
+          earthDivergence={treeModel.chaosMirror.metrics.earthDivergence}
+          mimeticThemeId={mimeticTheme.id}
+          mimeticThemeLabel={mimeticTheme.label}
+          epochNumber={selectedEpoch}
+          rottingCount={seedCounts.rotting}
+          mutatedCount={seedCounts.mutated}
+          nerveRailOpen={nerveRailOpen}
+          soundEnabled={soundEnabled}
+          locale={locale}
+          discoveredCount={discoveredCount}
+          totalCatalogCount={ATLAS_CATALOG_SLOTS.length}
+          onSelectLens={setActiveLens}
+          onOpenParticipantForge={() => setParticipantModalOpen(true)}
+          onToggleNerveRail={() => setNerveRailOpen((v) => !v)}
+          onToggleLocale={handleToggleLocale}
+          onToggleSound={() => setSoundEnabled((v) => !v)}
+          onResetWorld={handleResetWorld}
+          onReturnExperiencer={() => {
+            setActiveLens('world');
+            setUiMode('experiencer');
+          }}
+          onOpenTrialModal={() => {
+            setIsPlayingTimeline(false);
+            setTrialModalTab('scenarios');
+            setTrialModalOpen(true);
+          }}
+          onOpenSovereign={() => {
+            setIsPlayingTimeline(false);
+            setSovereignOpen(true);
+          }}
+          onOpenCodex={() => setCodexOpen(true)}
+          onOpenAtlas={() => setAtlasOpen(true)}
+          onOpenCustomForge={() => setCustomModalOpen(true)}
+        />
+      )}
+
+      {/* MIDDLE WORKSPACE: [MAIN PERSISTENT 3D + ACTIVE LENS] + [LIVE NERVE RAIL] */}
+      <div className="flex-1 min-h-0 flex relative overflow-hidden">
+        {/* MAIN LENS STAGE (75%+ viewport area, persistent Three.js canvas underneath) */}
+        <main
+          data-arch-style={mirrorArch.id}
+          data-epoch={selectedEpoch}
+          className="relative flex-1 min-w-0 h-full overflow-hidden"
+        >
         <VoxelDioramaCanvas
           earth0World={earth0World}
           mirrorWorld={mirrorWorld}
@@ -1758,6 +3027,8 @@ export default function App() {
           timeOfDayMode={timeOfDayMode}
           godHandCue={godHandCue}
           worldAnchors={worldAnchors}
+          surfaceMemories={mergedSurfaceMemories}
+          kindnessRegime={kindnessRegime}
           onHoverInfo={setHoverInfo}
           onSelectTarget={handleSelectSceneTarget}
           onGodHandAction={handleGodHandAction}
@@ -1889,204 +3160,6 @@ export default function App() {
           </div>
         )}
 
-        {/* CLEAN TOP HUD: LEFT IDENTITY + COLLAPSIBLE THEATRE, CENTER GOD-HAND, RIGHT TOOLS */}
-        {gameState === 'playing' && (
-          <header className="pointer-events-none fixed top-0 inset-x-0 z-20 px-3 sm:px-4 pt-3 flex items-start justify-between gap-2 sm:gap-3">
-            {/* TOP-LEFT: Civilization Identity + Collapsible Causal Theatre */}
-            <div className="pointer-events-auto flex flex-col gap-2 min-w-0 max-w-[360px]">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono text-[#D9B166] cinema-text-halo">
-                  <span>{EPOCH_META[selectedEpoch].short}</span>
-                  <span aria-hidden="true" className="opacity-40">·</span>
-                  <span className="text-[#CBD5E1]">{mirrorArch.styleLabel}</span>
-                  <span aria-hidden="true" className="opacity-40">·</span>
-                  <span className="text-[#94A3B8]">
-                    偏离 0 号地球{' '}
-                    <strong className="text-[#FDE68A] tabular-nums">
-                      {Math.round(treeModel.chaosMirror.metrics.earthDivergence)}%
-                    </strong>
-                  </span>
-                </div>
-                <h1
-                  data-testid="civ-title"
-                  className="mt-0.5 text-lg sm:text-2xl font-semibold text-[#FAF6EC] leading-tight truncate cinema-text-halo"
-                  style={{ fontFamily: 'var(--font-display)' }}
-                >
-                  {treeModel.culturalEvolution.displayCivilizationName}
-                </h1>
-                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono text-[#CBD5E1] cinema-text-halo tabular-nums">
-                  <span>DOP {currentSnapshot.hormones.dop.toFixed(1)}</span>
-                  <span aria-hidden="true" className="opacity-40">·</span>
-                  <span>OXY {currentSnapshot.hormones.oxy.toFixed(1)}</span>
-                  <span aria-hidden="true" className="opacity-40">·</span>
-                  <span>COR {currentSnapshot.hormones.cor.toFixed(1)}</span>
-                  <span aria-hidden="true" className="hidden sm:inline opacity-40">·</span>
-                  <span className="hidden sm:inline text-[#FDE68A]" data-testid="creator-rank-hud">
-                    Lv.{creatorRank.level} {creatorRank.title} · {funProgress.score}分
-                  </span>
-                </div>
-              </div>
-
-              <StoryTheatreCard
-                packet={narrativePacket}
-                mesoPower={mesoPower}
-                absurdityEvent={absurdityEvent}
-                splitRatio={splitRatio}
-                collapsed={theatreCollapsed}
-                onToggleCollapsed={() => setTheatreCollapsed((v) => !v)}
-                onToggleSplitHalf={() =>
-                  setSplitRatio((prev) => (prev >= 0.42 && prev <= 0.58 ? 0 : 0.5))
-                }
-                onOpenAtlas={() => setAtlasOpen(true)}
-                onStartMicroDive={handleStartMicroDive}
-              />
-            </div>
-
-            {/* TOP-CENTER: Tactile God-Hand Bar & Time-of-Day Lighting (Desktop) */}
-            <div className="hidden xl:flex items-start justify-center pt-0.5">
-              <GodHandBar
-                activeTool={godHandTool}
-                timeOfDay={timeOfDayMode}
-                pulse={livingPulse}
-                lockedByCyano={cyanobacteria.active}
-                onSelectTool={handleSelectGodTool}
-                onCycleTimeOfDay={handleCycleTimeOfDay}
-              />
-            </div>
-
-            {/* TOP-RIGHT: Compact Observatory Action Bar */}
-            <div className="pointer-events-auto bg-[#0A0F1A]/92 border border-[#D9B166]/24 p-1 flex items-center gap-0.5 sm:gap-1 text-xs shrink-0">
-              <button
-                type="button"
-                data-testid="open-codex-btn"
-                onClick={() => setCodexOpen(true)}
-                title="神明账本：6 维激素曲线、4 维熵债与变构酶解剖"
-                aria-label="神明账本"
-                className="p-1.5 sm:px-2.5 sm:py-1.5 text-[#E2E8F0] hover:bg-[#141F35] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <BookOpenText className="w-3.5 h-3.5 text-[#D9B166]" />
-                <span className="hidden sm:inline">神明账本</span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="open-custom-forge-btn"
-                onClick={() => setCustomModalOpen(true)}
-                title="造物工坊：自定义新物质 DNA 与物理属性"
-                aria-label="造物工坊"
-                className="p-1.5 sm:px-2.5 sm:py-1.5 text-[#E2E8F0] hover:bg-[#141F35] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Hammer className="w-3.5 h-3.5 text-[#5EEAD4]" />
-                <span className="hidden md:inline">造物工坊</span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="open-atlas-btn"
-                onClick={() => setAtlasOpen(true)}
-                className="hidden sm:flex px-2.5 py-1.5 text-[#E2E8F0] hover:bg-[#141F35] items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                title="查看已收录的 24 种建筑文明图鉴"
-              >
-                <BookMarked className="w-3.5 h-3.5 text-[#D9B166]" />
-                <span>图鉴</span>
-                <span className="font-mono tabular-nums text-[11px] text-[#94A3B8]">
-                  {discoveredCount}/{ATLAS_CATALOG_SLOTS.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="open-mirror-report-btn"
-                onClick={() => {
-                  setIsPlayingTimeline(false);
-                  setMirrorReportOpen(true);
-                }}
-                className="p-1.5 sm:px-2.5 sm:py-1.5 text-[#99F6E4] hover:bg-[#142530] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                title="翻转镜面：查看终局演化志与造物主镜像侧写"
-                aria-label="翻转镜面"
-              >
-                <FlipHorizontal2 className="w-3.5 h-3.5" />
-                <span className="hidden lg:inline">翻转镜面</span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="mute-btn"
-                onClick={() => setSoundEnabled((v) => !v)}
-                aria-label={soundEnabled ? '关闭文明声景' : '开启文明声景'}
-                className="p-1.5 text-[#94A3B8] hover:text-[#FAF6EC] transition-colors cursor-pointer"
-              >
-                {soundEnabled ? (
-                  <Volume2 className="w-3.5 h-3.5 text-[#D9B166]" />
-                ) : (
-                  <VolumeX className="w-3.5 h-3.5" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                data-testid="reset-world-btn"
-                onClick={handleResetWorld}
-                aria-label="重置为 0 号现实地球"
-                title="重置为 0 号现实地球 [R]"
-                className="p-1.5 text-[#94A3B8] hover:text-[#FAF6EC] transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </header>
-        )}
-
-        {/* FLOATING RIGHT-SIDE COMPACT FUN ACTION STRIP (Chaos Roulette / Dispatches / Recipes & Bounties) */}
-        {gameState === 'playing' && !finaleTourActive && !omenModalOpen && (
-          <aside
-            data-testid="fun-action-strip"
-            className="pointer-events-auto fixed right-3 sm:right-4 top-[64px] z-20 flex flex-col gap-1.5"
-          >
-            <button
-              type="button"
-              data-testid="chaos-roulette-btn"
-              onClick={handleSpinChaosRoulette}
-              title="历史整活机：随机抽走或空投基石基因，一键重铸平行地球 [X]"
-              className="px-3 py-2 bg-[#D9B166] hover:bg-[#E7C47D] text-[#090D16] font-semibold text-xs flex items-center gap-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.52)] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Dices className={`w-3.5 h-3.5 shrink-0 ${rouletteSpinning ? 'animate-spin' : ''}`} />
-              <span>随机整活</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="open-dispatch-btn"
-              onClick={handleOpenDispatch}
-              title="文明急件：批阅来自当前异变世界的荒诞请示 [D]"
-              className="relative px-3 py-2 bg-[#0B1324]/95 hover:bg-[#152440] border border-[#5EEAD4]/55 text-[#99F6E4] font-medium text-xs flex items-center gap-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.48)] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <MailWarning className="w-3.5 h-3.5 shrink-0 text-[#5EEAD4]" />
-              <span>文明急件</span>
-              <span
-                aria-hidden="true"
-                className="w-1.5 h-1.5 bg-[#FBBF24] ml-0.5 shrink-0"
-              />
-            </button>
-
-            <button
-              type="button"
-              data-testid="open-alchemy-btn"
-              onClick={() => setAlchemyOpen(true)}
-              title="查看 12 大禁忌演化配方、6 大造物悬赏与造物主段位"
-              className="px-3 py-2 bg-[#0B1324]/95 hover:bg-[#152440] border border-[#D9B166]/45 text-[#FDE68A] font-medium text-xs flex items-center justify-between gap-2 shadow-[0_8px_22px_rgba(0,0,0,0.48)] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <span className="flex items-center gap-1.5">
-                <FlaskConical className="w-3.5 h-3.5 shrink-0 text-[#D9B166]" />
-                <span>配方悬赏</span>
-              </span>
-              <span className="font-mono text-[10.5px] text-[#CBD5E1] tabular-nums">
-                {funProgress.discoveredRecipeIds.length}/{SECRET_RECIPES.length}
-              </span>
-            </button>
-          </aside>
-        )}
-
         {/* 3-REEL CHAOS ROULETTE OVERLAY BANNER */}
         {gameState === 'playing' && (
           <ChaosRouletteBanner
@@ -2109,7 +3182,7 @@ export default function App() {
         {gameState === 'playing' && funToast && (
           <div
             data-testid="fun-celebration-toast"
-            className="pointer-events-none fixed bottom-[102px] left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-24px)] max-w-[440px] bg-[#16120A]/96 border border-[#FBBF24] px-4 py-2.5 shadow-[0_14px_40px_rgba(0,0,0,0.75)]"
+            className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-24px)] max-w-[440px] bg-[#16120A]/96 border border-[#FBBF24] px-4 py-2.5 shadow-[0_14px_40px_rgba(0,0,0,0.75)]"
           >
             <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
               <span className="inline-flex items-center gap-1.5 text-[#FBBF24]">
@@ -2129,10 +3202,10 @@ export default function App() {
         )}
 
         {/* SUBTLE BOTTOM-LEFT HOVER INSPECTOR FOR 3D VOXEL BUILDINGS / MINERAL STRATA */}
-        {gameState === 'playing' && hoverInfo && !geneDrawerOpen && !finaleTourActive && (
+        {gameState === 'playing' && activeLens === 'world' && hoverInfo && !finaleTourActive && (
           <div
             data-testid="voxel-hover-chip"
-            className="pointer-events-none fixed bottom-[98px] left-4 z-10 max-w-[320px] bg-[#090F1D]/92 border border-[#D9B166]/35 px-3 py-1.5 text-xs"
+            className="pointer-events-none hidden sm:block absolute bottom-3 left-3 z-10 max-w-[320px] bg-[#090F1D]/92 border border-[#D9B166]/35 px-3 py-1.5 text-xs"
           >
             <div className="flex items-center gap-2">
               <span className="font-mono text-[10px] text-[#D9B166]">
@@ -2144,19 +3217,94 @@ export default function App() {
           </div>
         )}
 
-        {/* COMPACT 1-LINE PARALLEL WORLD BREAKING NEWS TICKER */}
-        {gameState === 'playing' && (
-          <LiveNewsTicker
-            headlines={liveNewsHeadlines}
-            hidden={geneDrawerOpen || finaleTourActive}
-          />
-        )}
+        {/* ACTIVE TRIAL RUN STEPPER BAR */}
+        {gameState === 'playing' &&
+          uiMode === 'god_observatory' &&
+          trialState?.active &&
+          !trialState.completed &&
+          !mirrorComment &&
+          !rouletteVisible &&
+          !mirrorReportOpen &&
+          !activeMicroDive && (
+            <div
+              data-testid="trial-hud-bar"
+              className="pointer-events-auto absolute top-3 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-24px)] bg-[#0E1424]/96 border border-[#D9B166]/70 px-3 py-1.5 flex items-center gap-2.5 text-[11px] shadow-[0_12px_32px_rgba(0,0,0,0.65)] whitespace-nowrap"
+            >
+              <Gavel className="w-3.5 h-3.5 text-[#D9B166] shrink-0" />
+              <span className="text-[#FDE68A] font-medium hidden sm:inline">
+                {getTrialScenario(trialState.scenarioId).title}
+              </span>
+              <span className="font-mono text-[#CBD5E1]">
+                E{trialState.currentEpoch}/5
+              </span>
+              {!canAdvanceTrialEpoch(trialState) ? (
+                <button
+                  type="button"
+                  data-testid="trial-open-dispatch-btn"
+                  onClick={handleOpenDispatch}
+                  className="px-2.5 py-1 bg-[#5EEAD4] hover:bg-[#99F6E4] text-[#071412] font-semibold cursor-pointer"
+                >
+                  拍板 E{trialState.currentEpoch} 请愿牌
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="trial-advance-epoch-btn"
+                  onClick={handleAdvanceTrial}
+                  className="px-2.5 py-1 bg-[#D9B166] hover:bg-[#E7C47D] text-[#090D16] font-semibold cursor-pointer"
+                >
+                  {trialState.currentEpoch >= 5
+                    ? '敲响终局法槌！'
+                    : `推进至 E${trialState.currentEpoch + 1} →`}
+                </button>
+              )}
+            </div>
+          )}
+
+        {/* E5 CAMPAIGN FINALE CLIMAX BANNER (Soft invitation to flip the mirror) */}
+        {gameState === 'playing' &&
+          uiMode === 'god_observatory' &&
+          selectedEpoch === 5 &&
+          !trialState?.active &&
+          !mirrorComment &&
+          !finaleBannerDismissed &&
+          !mirrorReportOpen &&
+          !finaleTourActive &&
+          !rouletteVisible &&
+          !activeDilemma &&
+          !activeMicroDive && (
+            <div
+              data-testid="e5-finale-banner"
+              className="pointer-events-auto absolute top-3 left-1/2 -translate-x-1/2 z-10 hidden sm:flex items-center gap-2.5 px-3.5 py-1.5 bg-[#0D1322]/94 border border-[#D9B166]/65 text-[11px] shadow-[0_10px_28px_rgba(0,0,0,0.55)] whitespace-nowrap"
+            >
+              <span className="text-[#FDE68A] font-mono">E5 终局已至</span>
+              <span className="text-[#CBD5E1]">五纪元演化已显影，翻转镜面查看你的造物主侧写</span>
+              <button
+                type="button"
+                data-testid="e5-flip-mirror-cta"
+                onClick={() => setActiveLens("mirror")}
+                className="px-2.5 py-1 bg-[#D9B166] hover:bg-[#E7C47D] text-[#090D16] font-semibold cursor-pointer"
+              >
+                翻转镜面
+              </button>
+              <button
+                type="button"
+                aria-label="收起终局提示"
+                onClick={() => setFinaleBannerDismissed(true)}
+                className="text-[#94A3B8] hover:text-[#FAF6EC] cursor-pointer px-1"
+              >
+                ×
+              </button>
+            </div>
+          )}
 
         {/* CLICKED 3D BUILDING / LANDMARK / STRATA CITIZEN VIGNETTE CARD */}
         {gameState === 'playing' && (
           <CitizenVignetteCard
             vignette={selectedVignette}
             onFocus={handleFocusWorldPos}
+            onPixelKindness={handlePixelKindness}
+            onPixelCrackdown={handlePixelCrackdown}
             onClose={() => setSelectedVignette(null)}
           />
         )}
@@ -2187,50 +3335,171 @@ export default function App() {
           />
         )}
 
-        {/* SLEEK 52px BOTTOM CINEMA DOCK + SLIDE-UP 34-GENE MATRIX & MIRROR SPLIT SLIDER */}
-        {gameState === 'playing' && (
-          <GodControlDock
+        {/* DEFAULT MODE: EXPERIENCER 3D LIVING STAGE (3-Second Onboarding + CIV-LM Attention Ribbon + Free Prompt) */}
+        {gameState === 'playing' && uiMode === 'experiencer' && (
+          <ExperiencerHUD
+            participant={participant}
+            currentGen={fiveGenLineage[selectedEpoch - 1] ?? fiveGenLineage[0]}
+            epoch={selectedEpoch}
+            orderScore={currentSnapshot.hormones.cor}
+            heartScore={currentSnapshot.hormones.oxy}
+            mutationScore={treeModel.chaosMirror.metrics.earthDivergence}
+            orderDelta={hormoneDeltas.cor ?? 0}
+            heartDelta={hormoneDeltas.oxy ?? 0}
+            mutationDelta={seedCounts.mutated * 12}
+            situation={currentSituation}
+            lastInference={lastCivLmInference}
+            seeds={livingSeeds}
+            godHandTool={godHandTool}
+            promptBusy={promptBusy}
+            controlsLockedByCyano={cyanobacteria.active}
+            onSubmitPrompt={(p) => {
+              void runCivLmTurn(p);
+            }}
+            onPickChoice={(ch) => {
+              void runCivLmTurn(ch.prompt);
+            }}
+            onRollSurprise={handleSpinChaosRoulette}
+            onInteractSeed={handleInteractSeed}
+            onSelectGodTool={handleSelectGodTool}
+            onAdvanceGeneration={handleAdvanceExperiencerGen}
+            onOpenParticipantForge={() => setParticipantModalOpen(true)}
+            onOpenMirrorVerdict={() => {
+              setUiMode('god_observatory');
+              setActiveLens('mirror');
+            }}
+            onEnterGodMode={() => setUiMode('god_observatory')}
+          />
+        )}
+
+        {/* FULL-SCREEN INTERACTIVE WORLD LENSES (God Observatory Mode) */}
+        {gameState === 'playing' && uiMode === 'god_observatory' && activeLens === 'web' && (
+          <CausalSeedsWebLens
+            seeds={livingSeeds}
+            mirrorWeb={mirrorWeb}
+            onInteractSeed={handleInteractSeed}
+            onOpenParticipantForge={() => setParticipantModalOpen(true)}
+          />
+        )}
+
+        {gameState === 'playing' && uiMode === 'god_observatory' && activeLens === 'genome' && (
+          <GenomeParadigmLens
             allGenes={allGenes}
             overrides={overrides}
-            simulationRun={simulationRun}
-            selectedEpoch={selectedEpoch}
-            activePresetId={activePresetId}
-            isPlayingTimeline={isPlayingTimeline}
-            playbackSpeed={playbackSpeed}
-            epochProgress={epochProgress}
-            stochasticEnabled={stochasticEnabled}
-            worldlineSeed={worldlineSeed}
-            splitRatio={splitRatio}
-            cameraPreset={cameraPreset}
-            geneDrawerOpen={geneDrawerOpen}
-            finaleTourActive={finaleTourActive}
-            timeLockEnabled={timeLockEnabled}
-            maxReachedEpoch={maxReachedEpoch}
-            controlsLockedByCyano={cyanobacteria.active}
-            onToggleTimeLock={handleToggleTimeLock}
-            onToggleGeneDrawer={() => setGeneDrawerOpen((v) => !v)}
-            onToggleFinaleTour={handleToggleFinaleTour}
-            onSelectEpoch={handleSelectEpoch}
-            onStepEpoch={handleStepEpoch}
-            onTogglePlayTimeline={handleTogglePlayTimeline}
-            onChangePlaybackSpeed={setPlaybackSpeed}
-            onChangeSplitRatio={setSplitRatio}
-            onPluckOrDropGene={handlePluckOrDropGene}
-            onLoadPreset={handleLoadPreset}
-            onToggleStochastic={handleToggleStochastic}
-            onRerollWorldline={handleRerollWorldline}
-            onSelectCameraPreset={handleSelectCameraPreset}
+            snapshot={currentSnapshot}
+            activeParadigmId={activeParadigmId}
+            mesoPower={mesoPower}
+            lockedByCyano={cyanobacteria.active}
+            onSelectParadigm={(id) => handleApplyParadigm(id)}
+            onToggleGene={handlePluckOrDropGene}
+            onCycleGeneDistribution={handleCycleGeneDistribution}
+            onOpenCustomForge={() => setCustomModalOpen(true)}
+            onOpenAlchemy={() => setAlchemyOpen(true)}
+          />
+        )}
+
+        {gameState === 'playing' && uiMode === 'god_observatory' && activeLens === 'mirror' && (
+          <LineageMirrorLens
+            report={mirrorReport}
+            verdictEnding={verdictEnding}
+            psychRadar={psychRadar}
+            evidenceLog={evidenceLog}
+            unlockedEndings={unlockedEndings}
+            participant={participant}
+            activeParadigmId={activeParadigmId}
+            livingSeeds={livingSeeds}
+            backlashHighlight={backlashHighlight}
+            currentEpoch={selectedEpoch}
+            authenticKindness={mirrorWeb.authenticKindness}
+            performativeKindness={mirrorWeb.performativeKindness}
+            score={funProgress.score}
+            rankLabel={`Lv.${creatorRank.level} ${creatorRank.title}`}
+            onOpenParticipantForge={() => setParticipantModalOpen(true)}
+            onRestartRun={handleResetWorld}
           />
         )}
       </main>
+
+      {/* RIGHT COLLAPSIBLE LIVE NERVE RAIL (God Observatory Mode) */}
+      {gameState === 'playing' && uiMode === 'god_observatory' && (
+        <LiveNerveRail
+          open={nerveRailOpen}
+          snapshot={currentSnapshot}
+          hormoneDeltas={hormoneDeltas}
+          authenticKindness={mirrorWeb.authenticKindness}
+          performativeKindness={mirrorWeb.performativeKindness}
+          seeds={livingSeeds}
+          feed={liveFeed}
+          activeOmen={activeOmen}
+          score={funProgress.score}
+          rankTitle={creatorRank.title}
+          rankLevel={creatorRank.level}
+          feverLabel={feverTier.tier > 0 ? feverTier.label : null}
+          feverMultiplier={feverTier.multiplier}
+          discoveredRecipes={funProgress.discoveredRecipeIds.length}
+          totalRecipes={SECRET_RECIPES.length}
+          rouletteSpinning={rouletteSpinning}
+          onInteractSeed={handleInteractSeed}
+          onOpenSeedsLens={() => setActiveLens('web')}
+          onSpinRoulette={handleSpinChaosRoulette}
+          onOpenDispatch={handleOpenDispatch}
+          onOpenAlchemy={() => setAlchemyOpen(true)}
+          onOpenOmen={() => setOmenModalOpen(true)}
+          onCloseMobile={() => setNerveRailOpen(false)}
+        />
+      )}
+      </div>
+
+      {/* BOTTOM 5-GENERATION NAMED STAR TRACK FOOTER (God Observatory Mode) */}
+      {gameState === 'playing' && uiMode === 'god_observatory' && (
+        <EpochCommandFooter
+          activeLens={activeLens}
+          lineage={fiveGenLineage}
+          selectedEpoch={selectedEpoch}
+          isPlayingTimeline={isPlayingTimeline}
+          playbackSpeed={playbackSpeed}
+          timeLockEnabled={timeLockEnabled}
+          maxReachedEpoch={maxReachedEpoch}
+          godHandTool={godHandTool}
+          timeOfDay={timeOfDayMode}
+          splitRatio={splitRatio}
+          cameraPreset={cameraPreset}
+          finaleTourActive={finaleTourActive}
+          controlsLockedByCyano={cyanobacteria.active}
+          onSelectLens={setActiveLens}
+          onSelectEpoch={handleSelectEpoch}
+          onTogglePlayTimeline={handleTogglePlayTimeline}
+          onChangePlaybackSpeed={setPlaybackSpeed}
+          onToggleTimeLock={handleToggleTimeLock}
+          onSelectGodTool={handleSelectGodTool}
+          onCycleTimeOfDay={handleCycleTimeOfDay}
+          onChangeSplitRatio={setSplitRatio}
+          onSelectCameraPreset={handleSelectCameraPreset}
+          onToggleFinaleTour={handleToggleFinaleTour}
+        />
+      )}
 
       {/* TITLE OVERLAY FLOATING OVER LIVE 3D VOXEL FLOATING GEOLOGICAL ISLAND */}
       {gameState === 'title' && (
         <TitleHookOverlay
           discoveredCount={discoveredCount}
           totalCatalogCount={ATLAS_CATALOG_SLOTS.length}
+          unlockedEndingsCount={Object.keys(unlockedEndings).length}
+          totalEndingsCount={VERDICT_ENDINGS.length}
+          locale={locale}
+          onToggleLocale={handleToggleLocale}
           onStartBaseline={handleStartBaseline}
           onStartRoulette={handleStartRoulette}
+          onStartTrialModal={(initialTab = 'scenarios') => {
+            setTrialModalTab(initialTab);
+            setTrialModalOpen(true);
+          }}
+          onStartSovereignProtocol={() => {
+            setGameState('playing');
+            setSovereignOpen(true);
+            soundFx.setAmbientActive(soundEnabled);
+          }}
+          onOpenParticipantForge={() => setParticipantModalOpen(true)}
           onLaunchMystery={handleLaunchMystery}
         />
       )}
@@ -2241,9 +3510,56 @@ export default function App() {
         dispatch={activeDispatch}
         resolvedChoice={resolvedDispatchChoice}
         combo={funProgress.combo}
+        trialMode={Boolean(trialState?.active && !trialState.completed)}
         onChoose={handleChooseDispatch}
         onNextDispatch={handleNextDispatch}
         onClose={() => setDispatchOpen(false)}
+      />
+
+      <TrialRunModal
+        open={trialModalOpen}
+        initialTab={trialModalTab}
+        unlockedEndings={unlockedEndings}
+        currentShareCode={currentShareCode}
+        onStartScenario={handleStartTrialScenario}
+        onImportSharePayload={handleImportSharePayload}
+        onClose={() => setTrialModalOpen(false)}
+      />
+
+      <MirrorWebModal
+        open={webModalOpen}
+        web={mirrorWeb}
+        onClose={() => setWebModalOpen(false)}
+      />
+
+      <ParticipantForgeModal
+        open={participantModalOpen}
+        currentPersona={participant}
+        activeParadigmId={activeParadigmId}
+        onConfirm={handleConfirmParticipant}
+        onClose={() => setParticipantModalOpen(false)}
+      />
+
+      <LivingSeedsDrawer
+        open={seedsDrawerOpen}
+        seeds={livingSeeds}
+        persona={participant}
+        activeParadigmId={activeParadigmId}
+        currentEpoch={selectedEpoch}
+        onInteractSeed={handleInteractSeed}
+        onSwitchParadigm={(id) => handleApplyParadigm(id)}
+        onOpenParticipantForge={() => {
+          setSeedsDrawerOpen(false);
+          setParticipantModalOpen(true);
+        }}
+        onClose={() => setSeedsDrawerOpen(false)}
+      />
+
+      <BoomerangVerdictBanner
+        seed={activeBoomerangSeed}
+        persona={participant}
+        onResolveChoice={handleResolveBoomerangChoice}
+        onClose={() => setActiveBoomerangSeed(null)}
       />
 
       <AlchemyBountyDrawer
@@ -2276,6 +3592,18 @@ export default function App() {
       <SpeculumMirrorModal
         open={mirrorReportOpen}
         report={mirrorReport}
+        verdictEnding={verdictEnding}
+        psychRadar={psychRadar}
+        evidenceLog={evidenceLog}
+        unlockedEndings={unlockedEndings}
+        authenticKindness={mirrorWeb.authenticKindness}
+        performativeKindness={mirrorWeb.performativeKindness}
+        participant={participant}
+        activeParadigmId={activeParadigmId}
+        livingSeeds={livingSeeds}
+        backlashHighlight={backlashHighlight}
+        score={funProgress.score}
+        rankLabel={`Lv.${creatorRank.level} ${creatorRank.title}`}
         onClose={() => setMirrorReportOpen(false)}
         onRestartRun={() => {
           setMirrorReportOpen(false);
@@ -2316,6 +3644,86 @@ export default function App() {
         overrides={overrides}
         presetName={activePresetName}
         onLoadPreset={handleLoadPreset}
+      />
+
+      <SovereignProtocolModal
+        open={sovereignOpen}
+        simulation={simulationRun}
+        mesoPower={mesoPower}
+        onApplyRoundPatch={(patch, targetEpoch, record) => {
+          if (Object.keys(patch).length > 0) {
+            setActivePresetId('custom');
+            setOverrides((prev) => ({ ...prev, ...patch }));
+          }
+          setSelectedEpoch(targetEpoch);
+          setLivingPulse((prev) => ({
+            ...prev,
+            harmony: Math.max(
+              0,
+              Math.min(
+                100,
+                prev.harmony +
+                  (record.outcomeTag === 'mutual_ally'
+                    ? 8
+                    : record.outcomeTag === 'mutual_veto'
+                      ? -10
+                      : -2),
+              ),
+            ),
+            tension: Math.max(
+              0,
+              Math.min(
+                100,
+                prev.tension +
+                  (record.outcomeTag === 'mutual_veto'
+                    ? 16
+                    : record.outcomeTag === 'mutual_ally'
+                      ? 4
+                      : 10),
+              ),
+            ),
+          }));
+          setTelemetry((prev) => ({
+            ...prev,
+            hammerCount: prev.hammerCount + (record.outcomeTag.includes('veto') ? 1 : 0),
+            suspensionCount: prev.suspensionCount + (record.outcomeTag === 'mutual_ally' ? 1 : 0),
+            totalGeneEdits: prev.totalGeneEdits + Object.keys(patch).length,
+          }));
+          const bonus = Math.round(
+            (record.outcomeTag === 'mutual_ally' ? 200 : 120) * feverTier.multiplier,
+          );
+          setFunProgress((prev) => {
+            const nextCombo = prev.combo + 1;
+            return {
+              ...prev,
+              score: prev.score + bonus,
+              combo: nextCombo,
+              bestCombo: Math.max(prev.bestCombo, nextCombo),
+            };
+          });
+          soundFx.playEnzymeFlip();
+          emitMirrorComment(
+            record.outcomeTag === 'mutual_ally'
+              ? { kind: 'sovereign_ally' }
+              : {
+                  kind: 'sovereign_veto',
+                  byPlayer: record.oligarchStance === 'veto',
+                },
+            targetEpoch,
+          );
+          evolveLivingSeeds({
+            kind: record.outcomeTag === 'mutual_ally' ? 'empathy' : 'stress',
+            intensity: 20,
+            epoch: targetEpoch,
+            note: `主权博弈：${record.outcomeTag}`,
+          });
+          triggerMiracle(
+            record.outcomeTag === 'mutual_ally' ? 'epoch_bloom' : 'knockout_fracture',
+            record.outcomeTag === 'mutual_ally' ? 0x5eead4 : 0xd9533f,
+          );
+          bumpPulse();
+        }}
+        onClose={() => setSovereignOpen(false)}
       />
 
       <CustomGeneModal

@@ -88,6 +88,36 @@ function round1(v: number): number {
 }
 
 /**
+ * 第一性原理：地理分布覆盖（单点垄断 vs 均匀平权）对社会属性与普及度的连续修正
+ * 未设置 distribution 时完全保持原值，确保默认基线比特级一致。
+ */
+function effectiveSocialProps(gene: GeneNode, ov: GeneControlState | undefined) {
+  const dist = ov?.distribution;
+  if (!dist) return gene.social_props;
+  if (dist === 'monopoly') {
+    return {
+      ...gene.social_props,
+      concentration: clamp(gene.social_props.concentration + 0.45, -1, 1),
+      verifiability: clamp(gene.social_props.verifiability - 0.2, -1, 1),
+    };
+  }
+  return {
+    ...gene.social_props,
+    concentration: clamp(gene.social_props.concentration - 0.35, -1, 1),
+    verifiability: clamp(gene.social_props.verifiability + 0.2, -1, 1),
+  };
+}
+
+function effectiveAccessibility(gene: GeneNode, ov: GeneControlState | undefined): number {
+  const dist = ov?.distribution;
+  if (!dist) return gene.accessibility;
+  if (dist === 'monopoly') {
+    return Math.max(0.12, gene.accessibility * 0.85);
+  }
+  return Math.min(1, gene.accessibility * 1.08);
+}
+
+/**
  * 平滑渐近饱和函数（激素域）：
  * 在 [25, 75] 内保持精确线性响应，超出后按双曲正切 tanh 渐近压缩至 (3, 97)，
  * 彻底避免线性硬截断把极端场景全部拍扁到 0 或 100 而丧失区分度。
@@ -508,10 +538,11 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
       // 纯物理属性铁幕表观封存：
       // 1) 极高攻防比毁灭武器 (offense_ratio >= 0.88 且 deterrence >= 88) 受销锋镝封存
       // 2) 铁幕期内高进攻武器 (offense_ratio >= 0.72) 与高去中心化信息/传播媒介 (concentration <= -0.5) 受刀狩/封禁
+      const effSoc = effectiveSocialProps(gene, ov);
       const isExistentialWeapon =
-        gene.social_props.offense_ratio >= 0.88 && (gene.supply.deterrence ?? 0) >= 88;
+        effSoc.offense_ratio >= 0.88 && (gene.supply.deterrence ?? 0) >= 88;
       const isCurtainTarget =
-        gene.social_props.offense_ratio >= 0.72 || gene.social_props.concentration <= -0.5;
+        effSoc.offense_ratio >= 0.72 || effSoc.concentration <= -0.5;
 
       if (
         (carryover.extremeWeaponSealEpochs > 0 && isExistentialWeapon) ||
@@ -537,7 +568,7 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
       const reasons: string[] = [];
 
       // 基因沉默（甲基化）
-      if (methylationActive && gene.social_props.concentration < -0.3) {
+      if (methylationActive && effSoc.concentration < -0.3) {
         mEpi *= 0.4;
         reqDelta += 25;
         methylatedIds.push(gene.id);
@@ -693,11 +724,16 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
         .map(({ gene, mEpi }) => {
           const baseSupply = gene.supply[k] ?? 0;
           if (baseSupply <= 0) return null;
+          const ov = overrides[gene.id];
           const ceilPen = getHardCeilingPenalty(gene, k, t);
-          const U = baseSupply * gene.accessibility * mEpi * (1 - ceilPen);
-          return { gene, U, ceilPen };
+          const effAcc = effectiveAccessibility(gene, ov);
+          const U = baseSupply * effAcc * mEpi * (1 - ceilPen);
+          return { gene, ov, U, ceilPen };
         })
-        .filter((x): x is { gene: GeneNode; U: number; ceilPen: number } => x !== null && x.U > 0);
+        .filter(
+          (x): x is { gene: GeneNode; ov: GeneControlState; U: number; ceilPen: number } =>
+            x !== null && x.U > 0,
+        );
 
       const denom =
         candidates.reduce((acc, c) => acc + Math.pow(c.U, ENGINE_CONSTANTS.CROWDING_GAMMA), 0) +
@@ -722,11 +758,12 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
           const w = Math.pow(c.U, ENGINE_CONSTANTS.CROWDING_GAMMA) / denom;
           weightedUtility += w * c.U;
 
-          dSoc.concentration += w * c.gene.social_props.concentration;
-          dSoc.rigidity += w * c.gene.social_props.rigidity;
-          dSoc.surplus += w * c.gene.social_props.surplus;
-          dSoc.verifiability += w * c.gene.social_props.verifiability;
-          dSoc.offense_ratio += w * c.gene.social_props.offense_ratio;
+          const cSoc = effectiveSocialProps(c.gene, c.ov);
+          dSoc.concentration += w * cSoc.concentration;
+          dSoc.rigidity += w * cSoc.rigidity;
+          dSoc.surplus += w * cSoc.surplus;
+          dSoc.verifiability += w * cSoc.verifiability;
+          dSoc.offense_ratio += w * cSoc.offense_ratio;
           if (c.gene.hard_ceilings.includes('NO_ELASTIC')) dSoc.inelasticShare += w;
           if (
             c.gene.hard_ceilings.includes('OPAQUE') ||
@@ -847,11 +884,12 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
     let wOff = 0;
     for (const { gene } of activeGenes) {
       const normU = (usageMap[gene.id] ?? 0) / activeTotalUsage;
-      wConc += normU * gene.social_props.concentration;
-      wRig += normU * gene.social_props.rigidity;
-      wSurp += normU * gene.social_props.surplus;
-      wVer += normU * gene.social_props.verifiability;
-      wOff += normU * gene.social_props.offense_ratio;
+      const gSoc = effectiveSocialProps(gene, overrides[gene.id]);
+      wConc += normU * gSoc.concentration;
+      wRig += normU * gSoc.rigidity;
+      wSurp += normU * gSoc.surplus;
+      wVer += normU * gSoc.verifiability;
+      wOff += normU * gSoc.offense_ratio;
     }
 
     // 关键通道物理涌现量（零基因 ID 检查！完全由各需求赢家材料的物理属性决定）：
@@ -1116,11 +1154,24 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
       const combinedConsume = 0.42 * globalConsume + 0.58 * domainConsume;
       const detoxBonus = carryover.aerobicDetoxDebts.has(d) ? 18 : 0;
 
+      let monopolyAliBoost = 0;
+      if (d === 'ali') {
+        for (const { gene } of activeGenes) {
+          const dist = overrides[gene.id]?.distribution;
+          if (dist === 'monopoly') {
+            monopolyAliBoost += (usageMap[gene.id] ?? 0) * 14 + 3.5;
+          } else if (dist === 'uniform') {
+            monopolyAliBoost -= (usageMap[gene.id] ?? 0) * 8;
+          }
+        }
+      }
+
       const rawDebt =
         ENGINE_CONSTANTS.DEBT_PERSISTENCE * debts[d] +
         ENGINE_CONSTANTS.DEBT_EMIT_GAIN * combinedEmit -
         ENGINE_CONSTANTS.DEBT_CONSUME_GAIN * combinedConsume -
-        detoxBonus;
+        detoxBonus +
+        monopolyAliBoost;
 
       nextDebts[d] = softDebt(rawDebt);
     }
@@ -1227,6 +1278,26 @@ export function runSimulation(config: SimulationConfig): SimulationRun {
       enzymeEvents.push(
         applyEnzymeTransform(eid, true, crafts, body, hormones, debts, maxGap.demand, carryover),
       );
+    }
+
+    // 肉身下潜 / 凡人微尘蝴蝶回写：真实改变当前纪元的激素与异化债，并留痕表观事件
+    const mortalRipples = interventions
+      .filter((iv) => iv.epoch === t && iv.mortalRipple)
+      .map((iv) => iv.mortalRipple!);
+    for (const ripple of mortalRipples) {
+      hormones.oxy = softHormone(hormones.oxy + ripple.oxyDelta);
+      hormones.cor = softHormone(hormones.cor + ripple.corDelta);
+      hormones.ser = softHormone(hormones.ser + ripple.serDelta);
+      debts.ali = softDebt(debts.ali + ripple.aliDelta);
+      epigeneticEvents.push({
+        type: 'acetylation',
+        title:
+          ripple.stance === 'empathy'
+            ? '肉身蝴蝶回响 · 护住个体温度'
+            : '肉身蝴蝶回响 · 大局冷酷折算',
+        detail: ripple.note,
+        affectedGeneIds: [],
+      });
     }
 
     const firedThisEpoch = new Set<EnzymeId>(manualEnzymes);

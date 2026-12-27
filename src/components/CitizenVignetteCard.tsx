@@ -1,15 +1,19 @@
-import { Crosshair, MessageSquareQuote, X } from 'lucide-react';
+import { Crosshair, Hammer, HeartHandshake, MessageSquareQuote, X } from 'lucide-react';
 import type { CitizenVignette } from '../scene/citizenVignetteModel';
 
 interface CitizenVignetteCardProps {
   vignette: CitizenVignette | null;
   onFocus: (pos: { x: number; y: number; z: number }) => void;
+  onPixelKindness?: (vignette: CitizenVignette) => void;
+  onPixelCrackdown?: (vignette: CitizenVignette) => void;
   onClose: () => void;
 }
 
 export function CitizenVignetteCard({
   vignette,
   onFocus,
+  onPixelKindness,
+  onPixelCrackdown,
   onClose,
 }: CitizenVignetteCardProps) {
   if (!vignette) return null;
@@ -54,7 +58,42 @@ export function CitizenVignetteCard({
         {vignette.quote}
       </p>
 
-      <div className="mt-2.5 pt-2 border-t border-[#D9B166]/14 flex items-center justify-between gap-2">
+      {(onPixelKindness || onPixelCrackdown) && (
+        <div className="mt-2.5 pt-2 border-t border-[#D9B166]/14 grid grid-cols-2 gap-1.5">
+          {onPixelKindness && (
+            <button
+              type="button"
+              data-testid="vignette-kindness-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onPixelKindness(vignette);
+              }}
+              className="px-2 py-1.5 bg-[#0D2523] hover:bg-[#143734] border border-[#5EEAD4]/55 text-[#99F6E4] text-[11px] font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer"
+              title="在此 3D 像素坐标种下真友善微光灯标，织入镜像因果网"
+            >
+              <HeartHandshake className="w-3.5 h-3.5 shrink-0" />
+              <span>暗中扶一把</span>
+            </button>
+          )}
+          {onPixelCrackdown && (
+            <button
+              type="button"
+              data-testid="vignette-crackdown-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onPixelCrackdown(vignette);
+              }}
+              className="px-2 py-1.5 bg-[#2B1216] hover:bg-[#3F191F] border border-[#D9533F]/55 text-[#FCA5A5] text-[11px] font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer"
+              title="在此 3D 像素坐标挥下铁腕，刻下永久焦痕伤疤"
+            >
+              <Hammer className="w-3.5 h-3.5 shrink-0" />
+              <span>就地整顿</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="mt-2 pt-2 border-t border-[#D9B166]/14 flex items-center justify-between gap-2">
         <span className="text-[10.5px] text-[#94A3B8] truncate" title={vignette.architecturalNote}>
           {vignette.architecturalNote}
         </span>

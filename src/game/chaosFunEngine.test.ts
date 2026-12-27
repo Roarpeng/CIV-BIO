@@ -10,14 +10,33 @@ import {
   evaluateMatchedRecipes,
   INITIAL_FUN_PROGRESS,
   resolveCreatorRank,
+  resolveFeverTier,
   rollChaosRoulette,
   SECRET_RECIPES,
 } from './chaosFunEngine';
 
-test('Secret Recipes: baseline matches 0 recipes and all 12 recipes trigger deterministically', () => {
+test('Secret Recipes: baseline matches 0 recipes and all 16 recipes trigger deterministically', () => {
   const baseline = PRESET_EXPERIMENTS[0].overrides;
   assert.equal(evaluateMatchedRecipes(baseline).length, 0);
-  assert.equal(SECRET_RECIPES.length, 12);
+  assert.equal(SECRET_RECIPES.length, 16);
+
+  const biolum = evaluateMatchedRecipes({
+    ...baseline,
+    bio_luminescence: { mode: 'injected', epoch: 1 },
+    fossil: { mode: 'knocked_out' },
+  });
+  assert.ok(biolum.some((r) => r.id === 'biolum_cavern_utopia'));
+
+  const resin = evaluateMatchedRecipes({
+    ...baseline,
+    bio_resin: { mode: 'injected', epoch: 2 },
+    glass: { mode: 'knocked_out' },
+  });
+  assert.ok(resin.some((r) => r.id === 'living_resin_forest'));
+
+  assert.equal(resolveFeverTier(0).multiplier, 1);
+  assert.equal(resolveFeverTier(4).multiplier, 2);
+  assert.equal(resolveFeverTier(7).multiplier, 3);
 
   // Blind Atlantis: glass + compass knocked out
   const atlantis = evaluateMatchedRecipes({
@@ -122,9 +141,11 @@ test('Civilization Dispatches, Cosmic Bounties, Creator Rank, and News Ticker ev
     },
     livingPulse: { ...createInitialLivingPulse(), strikesCount: 1, blessingsCount: 1 },
     customGenesCount: 0,
+    microDivesCompleted: 1,
+    hasMonopolyOrNlGene: true,
   });
-  assert.equal(bounties.length, 6);
-  assert.equal(bounties.filter((b) => b.completed).length, 5);
+  assert.equal(bounties.length, 8);
+  assert.equal(bounties.filter((b) => b.completed).length, 7);
 
   const headlines = buildLiveNewsTickerHeadlines({
     overrides: noRubberOverrides,

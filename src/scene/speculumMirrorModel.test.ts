@@ -206,3 +206,79 @@ test('buildSpeculumMirrorReport accurately profiles all 6 creator archetypes fro
     'negative_capability',
   );
 });
+
+test('monopoly distribution elevates meso-power tension and names the monopolized material', () => {
+  const basePreset = PRESET_EXPERIMENTS[0];
+  const monoOverrides = {
+    ...basePreset.overrides,
+    fossil: { mode: 'default' as const, distribution: 'monopoly' as const },
+  };
+  const run = runSimulation({
+    genes: BASE_GENES,
+    overrides: monoOverrides,
+    maxEpoch: 5,
+    stochastic: false,
+  });
+  const baseRun = runSimulation({
+    genes: BASE_GENES,
+    overrides: basePreset.overrides,
+    maxEpoch: 5,
+    stochastic: false,
+  });
+  assert.ok(
+    run.finalEpoch.debts.ali >= baseRun.finalEpoch.debts.ali,
+    'Monopoly distribution must raise or maintain alienation debt',
+  );
+  const meso = resolveMesoPowerProfile({
+    run,
+    overrides: monoOverrides,
+    epoch: 5,
+    archStyleId: 'earth_e5_quantum_garden',
+  });
+  assert.ok(meso.monopolizer.includes('煤油'));
+  assert.ok(meso.zeroSumTension >= 76);
+
+  const uniOverrides = {
+    ...basePreset.overrides,
+    glass: { mode: 'default' as const, distribution: 'uniform' as const },
+    copper: { mode: 'default' as const, distribution: 'uniform' as const },
+  };
+  const uniMeso = resolveMesoPowerProfile({
+    run: baseRun,
+    overrides: uniOverrides,
+    epoch: 5,
+    archStyleId: 'earth_e5_quantum_garden',
+  });
+  assert.ok(uniMeso.monopolizer.includes('去中心化公地'));
+});
+
+test('mortalRipple intervention writes back into epoch hormones, debts, and epigenetic events', () => {
+  const basePreset = PRESET_EXPERIMENTS[0];
+  const baseRun = runSimulation({
+    genes: BASE_GENES,
+    overrides: basePreset.overrides,
+    maxEpoch: 5,
+  });
+  const empathyRun = runSimulation({
+    genes: BASE_GENES,
+    overrides: basePreset.overrides,
+    maxEpoch: 5,
+    interventions: [
+      {
+        epoch: 3,
+        mortalRipple: {
+          stance: 'empathy',
+          oxyDelta: 6,
+          corDelta: -3,
+          serDelta: 4,
+          aliDelta: -4,
+          note: '老匠人教会学徒听音辨压',
+        },
+      },
+    ],
+  });
+  assert.ok(empathyRun.epochs[2].hormones.oxy > baseRun.epochs[2].hormones.oxy);
+  assert.ok(
+    empathyRun.epochs[2].epigeneticEvents.some((ev) => ev.detail.includes('听音辨压')),
+  );
+});

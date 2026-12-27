@@ -449,7 +449,7 @@ export function computeCulturalForceVector(
   empiricalEsoteric += Math.round((snap.hormones.ser - 50) * 0.18);
 
   const knockedList = Object.entries(overrides)
-    .filter(([id, ov]) => ov.mode === 'knocked_out' && id !== 'superconductor' && id !== 'abs_weapon')
+    .filter(([id, ov]) => ov.mode === 'knocked_out' && id !== 'superconductor' && id !== 'abs_weapon' && id !== 'bio_resin')
     .map(([id]) => id);
 
   let hybridLabel: string | null = null;
@@ -686,7 +686,7 @@ export function computeChaosTimeline(
     .join('|');
 
   const knockedOutCount = Object.entries(overrides).filter(
-    ([id, ov]) => ov.mode === 'knocked_out' && id !== 'superconductor' && id !== 'abs_weapon',
+    ([id, ov]) => ov.mode === 'knocked_out' && id !== 'superconductor' && id !== 'abs_weapon' && id !== 'bio_resin',
   ).length;
   const injectedCount = Object.values(overrides).filter((ov) => ov.mode === 'injected').length;
 
@@ -1216,7 +1216,7 @@ export function buildChaosMirrorModel(params: {
 
   // 0号地球偏离度 (0..100%) & exact first divergence epoch
   const knockedOutEntries = Object.entries(overrides).filter(
-    ([id, ov]) => ov.mode === 'knocked_out' && id !== 'superconductor' && id !== 'abs_weapon',
+    ([id, ov]) => ov.mode === 'knocked_out' && id !== 'superconductor' && id !== 'abs_weapon' && id !== 'bio_resin',
   );
   const injectedEntries = Object.entries(overrides).filter(([, ov]) => ov.mode === 'injected');
   const baseVector = { inwardOutward: 32, empiricalEsoteric: 42, rigidElastic: 10, burnRhythm: 28 };

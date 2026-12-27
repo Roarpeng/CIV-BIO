@@ -1075,6 +1075,26 @@ export const BASE_GENES: GeneNode[] = [
     historicalYear: '奇点突变 · 零阻悖论',
     voxelEffectHint: '直观演示“消灭一切阻力与摩擦后，系统反而失去抓地力与控制权”',
   },
+  {
+    id: 'bio_resin',
+    code: 'M8',
+    name: '[突变] 生物自愈合发酵树脂',
+    shortName: '自愈树脂',
+    category: 'mutation',
+    origin_epoch: 2,
+    craft_req: {},
+    accessibility: 0.9,
+    supply: { optics: 62, vessel: 84, seal: 92, energy: 42, transmission: 28, info: 34, mobility: 48, deterrence: 16 },
+    hard_ceilings: ['LOW_TEMP'],
+    craft_feedback: { chemistry: 0.62, bioenergy: 0.72 },
+    social_props: { concentration: -0.48, rigidity: -0.55, surplus: 0.52, verifiability: 0.36, offense_ratio: -0.32 },
+    debt_emission: { eco: 0.04, ali: 0.08, cog: 0.14, vio: 0.05 },
+    debt_consumer: { eco: 0.45 },
+    description: '脱离石化体系即可发酵量产的高韧、自修复、中低温透光材料；抹平缺口与一次性浪费，但缺乏耐高温硬工业逼迫。',
+    pixelIcon: 'biocompute',
+    historicalYear: '奇点突变 · 活体自愈',
+    voxelEffectHint: '以有机菌膜与自愈树脂替代玻璃与橡胶缺口，呈现低熵翠绿循环伊甸',
+  },
 ];
 
 export const GOD_MATERIAL_TEMPLATE: GeneNode = {
@@ -1119,10 +1139,11 @@ export const PRESET_EXPERIMENTS: PresetExperiment[] = [
     id: 'baseline',
     name: '人类现实基准线',
     tag: '对照组',
-    shortDesc: '13 项现实基石 DNA 按自然纪元演进（未注入奇点突变），作为所有反事实对照的幽灵基准。',
+    shortDesc: '32 项现实基石 DNA 按自然纪元演进（未注入奇点突变），作为所有反事实对照的幽灵基准。',
     overrides: {
       superconductor: { mode: 'knocked_out' },
       abs_weapon: { mode: 'knocked_out' },
+      bio_resin: { mode: 'knocked_out' },
     },
   },
   {
@@ -1134,6 +1155,7 @@ export const PRESET_EXPERIMENTS: PresetExperiment[] = [
       glass: { mode: 'knocked_out' },
       superconductor: { mode: 'knocked_out' },
       abs_weapon: { mode: 'knocked_out' },
+      bio_resin: { mode: 'knocked_out' },
     },
   },
   {
@@ -1145,6 +1167,7 @@ export const PRESET_EXPERIMENTS: PresetExperiment[] = [
       rubber: { mode: 'knocked_out' },
       superconductor: { mode: 'knocked_out' },
       abs_weapon: { mode: 'knocked_out' },
+      bio_resin: { mode: 'knocked_out' },
     },
   },
   {
@@ -1157,6 +1180,7 @@ export const PRESET_EXPERIMENTS: PresetExperiment[] = [
       rubber: { mode: 'knocked_out' },
       superconductor: { mode: 'knocked_out' },
       abs_weapon: { mode: 'knocked_out' },
+      bio_resin: { mode: 'knocked_out' },
     },
   },
   {
@@ -1167,6 +1191,7 @@ export const PRESET_EXPERIMENTS: PresetExperiment[] = [
     overrides: {
       superconductor: { mode: 'injected', epoch: 2 },
       abs_weapon: { mode: 'knocked_out' },
+      bio_resin: { mode: 'knocked_out' },
     },
   },
   {
@@ -1177,6 +1202,7 @@ export const PRESET_EXPERIMENTS: PresetExperiment[] = [
     overrides: {
       superconductor: { mode: 'knocked_out' },
       abs_weapon: { mode: 'injected', epoch: 1 },
+      bio_resin: { mode: 'knocked_out' },
     },
   },
   {
@@ -1187,6 +1213,7 @@ export const PRESET_EXPERIMENTS: PresetExperiment[] = [
     overrides: {
       superconductor: { mode: 'knocked_out' },
       abs_weapon: { mode: 'knocked_out' },
+      bio_resin: { mode: 'knocked_out' },
     },
     extraGenes: [GOD_MATERIAL_TEMPLATE],
   },
@@ -1200,6 +1227,7 @@ export const PRESET_EXPERIMENTS: PresetExperiment[] = [
       antibiotics: { mode: 'knocked_out' },
       superconductor: { mode: 'knocked_out' },
       abs_weapon: { mode: 'knocked_out' },
+      bio_resin: { mode: 'knocked_out' },
     },
   },
   {
@@ -1211,6 +1239,7 @@ export const PRESET_EXPERIMENTS: PresetExperiment[] = [
       compass: { mode: 'knocked_out' },
       superconductor: { mode: 'knocked_out' },
       abs_weapon: { mode: 'knocked_out' },
+      bio_resin: { mode: 'knocked_out' },
     },
   },
   {
@@ -1222,6 +1251,7 @@ export const PRESET_EXPERIMENTS: PresetExperiment[] = [
       gunpowder: { mode: 'knocked_out' },
       superconductor: { mode: 'knocked_out' },
       abs_weapon: { mode: 'knocked_out' },
+      bio_resin: { mode: 'knocked_out' },
     },
   },
   {
@@ -1234,6 +1264,7 @@ export const PRESET_EXPERIMENTS: PresetExperiment[] = [
       nitrogen: { mode: 'knocked_out' },
       superconductor: { mode: 'knocked_out' },
       abs_weapon: { mode: 'knocked_out' },
+      bio_resin: { mode: 'knocked_out' },
     },
   },
   {
@@ -1245,6 +1276,7 @@ export const PRESET_EXPERIMENTS: PresetExperiment[] = [
       cyanobacteria_core: { mode: 'injected', epoch: 4 },
       superconductor: { mode: 'knocked_out' },
       abs_weapon: { mode: 'knocked_out' },
+      bio_resin: { mode: 'knocked_out' },
     },
   },
   {
@@ -1254,6 +1286,18 @@ export const PRESET_EXPERIMENTS: PresetExperiment[] = [
     shortDesc: '向世界注入强制放大共情与羞耻感的信息素矿，见证无摩擦的绝对善意如何坍缩为道德纯化暴政。',
     overrides: {
       pheromone_ore: { mode: 'injected', epoch: 2 },
+      superconductor: { mode: 'knocked_out' },
+      abs_weapon: { mode: 'knocked_out' },
+      bio_resin: { mode: 'knocked_out' },
+    },
+  },
+  {
+    id: 'bio-resin-eden',
+    name: '案例 13：E2 注入「生物自愈合发酵树脂」',
+    tag: '软性循环',
+    shortDesc: '脱离石化路线以发酵自愈树脂填补密封与光学缺口，生态债骤降并孕育温和慢速的活体伊甸。',
+    overrides: {
+      bio_resin: { mode: 'injected', epoch: 2 },
       superconductor: { mode: 'knocked_out' },
       abs_weapon: { mode: 'knocked_out' },
     },
@@ -1300,5 +1344,6 @@ export const GENE_HISTORY_META: Record<string, { year: string; voxelHint: string
   memory_crystal: { year: '奇点突变', voxelHint: '痛觉代际实体化，根治健忘却让后代活在先辈创伤的铁壁里' },
   bio_luminescence: { year: '奇点突变', voxelHint: '无火幽蓝冷光源，激活暗光洞穴拟态界面与有机荧光水城' },
   zero_friction_fluid: { year: '奇点突变', voxelHint: '宏观零摩擦流体，验证“彻底消灭阻力后，文明反而无法迈步”' },
+  bio_resin: { year: '奇点突变', voxelHint: '生物发酵自愈树脂，填补玻璃与橡胶缺口并主动吸收生态熵债' },
 };
 

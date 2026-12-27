@@ -21,6 +21,7 @@ import {
 } from './voxelMaterials';
 import type { ClickedSceneTarget } from './citizenVignetteModel';
 import type { GodHandToolId, TimeOfDayMode } from './livingWorldLoop';
+import type { KindnessRegime, WorldSurfaceMemory } from '../engine/mirrorWebEngine';
 import type { PhenomenonProfile } from './terrainTopology';
 import {
   HALF_GRID,
@@ -99,6 +100,8 @@ interface VoxelDioramaCanvasProps {
   timeOfDayMode?: TimeOfDayMode;
   godHandCue?: GodHandTriggerCue | null;
   worldAnchors?: WorldAnchorSpec[];
+  surfaceMemories?: WorldSurfaceMemory[];
+  kindnessRegime?: KindnessRegime;
   onHoverInfo?: (info: VoxelHoverInfo | null) => void;
   onSelectTarget?: (target: ClickedSceneTarget | null) => void;
   onGodHandAction?: (action: {
@@ -556,6 +559,8 @@ export function VoxelDioramaCanvas({
   timeOfDayMode = 'dusk',
   godHandCue = null,
   worldAnchors = [],
+  surfaceMemories = [],
+  kindnessRegime = 'neutral',
   onHoverInfo,
   onSelectTarget,
   onGodHandAction,
@@ -603,6 +608,7 @@ export function VoxelDioramaCanvas({
     triggerCrisisShake: () => void;
     triggerMiracle: (cue: MiracleCue) => void;
     triggerGodHandVfx: (cue: GodHandTriggerCue) => void;
+    updateSurfaceMemories: (memories: WorldSurfaceMemory[], regime: KindnessRegime) => void;
     projectAnchorsNow: () => void;
     focusOnPoint: (pt: FocusPointCue) => void;
     clearSelectionHalo: () => void;
@@ -626,6 +632,7 @@ export function VoxelDioramaCanvas({
     const probeRenderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: false,
+      preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     });
     const isSoftwareGl = detectSoftwareWebGL(probeRenderer);
@@ -636,6 +643,7 @@ export function VoxelDioramaCanvas({
       renderer = new THREE.WebGLRenderer({
         antialias: false,
         alpha: false,
+        preserveDrawingBuffer: true,
         powerPreference: 'default',
       });
     }
@@ -647,10 +655,11 @@ export function VoxelDioramaCanvas({
     renderer.toneMappingExposure = 0.85;
     renderer.localClippingEnabled = true;
 
-    // Enable crisp grounding directional shadows on BOTH GPU (2048) & SwiftShader (768)
+    // Enable crisp grounding directional shadows (unified PCFShadowMap for Three r187+ zero-warn)
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = isSoftwareGl ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
 
+    renderer.domElement.dataset.testid = 'voxel-webgl-canvas';
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -1052,6 +1061,205 @@ export function VoxelDioramaCanvas({
 
     const earthHalf = createHalfRuntime(earthClipPlane);
     const mirrorHalf = createHalfRuntime(mirrorClipPlane);
+
+    // Living Pixel-Memory Surface Group (Every Voxel Remembers: scars, kintsugi veins, kindness beacons, velvet nooses)
+    const surfaceMemoryGroup = new THREE.Group();
+    scene.add(surfaceMemoryGroup);
+    const memBeaconMeshes: THREE.Mesh[] = [];
+    const memSharedGeos = {
+      scarDisc: new THREE.CylinderGeometry(0.62, 0.78, 0.08, 12),
+      kintsugiRing: new THREE.TorusGeometry(0.7, 0.06, 8, 20),
+      beaconCrystal: new THREE.OctahedronGeometry(0.28, 0),
+      noosePillar: new THREE.CylinderGeometry(0.14, 0.22, 1.35, 6),
+      backlashPillar: new THREE.CylinderGeometry(0.16, 0.28, 3.4, 8),
+      mutationHalo: new THREE.TorusGeometry(0.58, 0.055, 8, 18),
+    };
+    const clearSurfaceMemoryGroup = () => {
+      memBeaconMeshes.length = 0;
+      while (surfaceMemoryGroup.children.length > 0) {
+        const child = surfaceMemoryGroup.children[0];
+        surfaceMemoryGroup.remove(child);
+        if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
+          if (child instanceof THREE.LineSegments) child.geometry.dispose();
+          const m = child.material;
+          if (Array.isArray(m)) m.forEach((mat) => mat.dispose());
+          else m.dispose();
+        }
+      }
+    };
+    const updateSurfaceMemories = (memories: WorldSurfaceMemory[], regime: KindnessRegime) => {
+      clearSurfaceMemoryGroup();
+      if (memories.length === 0) return;
+
+      const rotNodes: WorldSurfaceMemory[] = [];
+
+      for (const mem of memories) {
+        if (mem.kind === 'scar') {
+          const mat = new THREE.MeshStandardMaterial({
+            color: 0x1c1412,
+            emissive: 0x9a3412,
+            emissiveIntensity: 0.9,
+            roughness: 0.95,
+            clippingPlanes: [mirrorClipPlane],
+          });
+          const mesh = new THREE.Mesh(memSharedGeos.scarDisc, mat);
+          mesh.position.set(mem.x, Math.max(0.32, mem.y), mem.z);
+          surfaceMemoryGroup.add(mesh);
+        } else if (mem.kind === 'rot_blight') {
+          rotNodes.push(mem);
+          const mat = new THREE.MeshStandardMaterial({
+            color: 0x3b0a0f,
+            emissive: 0xef4444,
+            emissiveIntensity: 1.55,
+            roughness: 0.72,
+            clippingPlanes: [mirrorClipPlane],
+          });
+          const disc = new THREE.Mesh(memSharedGeos.scarDisc, mat);
+          disc.position.set(mem.x, Math.max(0.38, mem.y), mem.z);
+          surfaceMemoryGroup.add(disc);
+        } else if (mem.kind === 'seed_mutation') {
+          const crystal = new THREE.Mesh(
+            memSharedGeos.beaconCrystal,
+            new THREE.MeshBasicMaterial({ color: 0xc084fc, clippingPlanes: [mirrorClipPlane] }),
+          );
+          crystal.position.set(mem.x, Math.max(1.55, mem.y + 1.15), mem.z);
+          crystal.userData.baseY = crystal.position.y;
+          surfaceMemoryGroup.add(crystal);
+          memBeaconMeshes.push(crystal);
+
+          const halo = new THREE.Mesh(
+            memSharedGeos.mutationHalo,
+            new THREE.MeshBasicMaterial({ color: 0xfbbf24, clippingPlanes: [mirrorClipPlane] }),
+          );
+          halo.rotation.x = Math.PI / 2.6;
+          halo.position.set(mem.x, Math.max(1.45, mem.y + 1.05), mem.z);
+          surfaceMemoryGroup.add(halo);
+        } else if (mem.kind === 'backlash_return') {
+          const ringA = new THREE.Mesh(
+            memSharedGeos.kintsugiRing,
+            new THREE.MeshBasicMaterial({ color: 0xfbbf24, clippingPlanes: [mirrorClipPlane] }),
+          );
+          ringA.rotation.x = Math.PI / 2;
+          ringA.position.set(mem.x, Math.max(0.48, mem.y + 0.14), mem.z);
+          surfaceMemoryGroup.add(ringA);
+
+          const ringB = new THREE.Mesh(
+            memSharedGeos.mutationHalo,
+            new THREE.MeshBasicMaterial({ color: 0xf59e0b, clippingPlanes: [mirrorClipPlane] }),
+          );
+          ringB.rotation.x = Math.PI / 2;
+          ringB.position.set(mem.x, Math.max(1.4, mem.y + 0.9), mem.z);
+          surfaceMemoryGroup.add(ringB);
+
+          const pillar = new THREE.Mesh(
+            memSharedGeos.backlashPillar,
+            new THREE.MeshBasicMaterial({
+              color: 0xfde68a,
+              transparent: true,
+              opacity: 0.42,
+              clippingPlanes: [mirrorClipPlane],
+            }),
+          );
+          pillar.position.set(mem.x, Math.max(1.9, mem.y + 1.65), mem.z);
+          surfaceMemoryGroup.add(pillar);
+        } else if (mem.kind === 'seed_bloom') {
+          const crystal = new THREE.Mesh(
+            memSharedGeos.beaconCrystal,
+            new THREE.MeshBasicMaterial({ color: 0x34d399, clippingPlanes: [mirrorClipPlane] }),
+          );
+          crystal.position.set(mem.x, Math.max(1.5, mem.y + 1.1), mem.z);
+          crystal.userData.baseY = crystal.position.y;
+          surfaceMemoryGroup.add(crystal);
+          memBeaconMeshes.push(crystal);
+        } else if (mem.kind === 'kintsugi_healed') {
+          const mat = new THREE.MeshBasicMaterial({
+            color: 0xfbbf24,
+            clippingPlanes: [mirrorClipPlane],
+          });
+          const ring = new THREE.Mesh(memSharedGeos.kintsugiRing, mat);
+          ring.rotation.x = Math.PI / 2;
+          ring.position.set(mem.x, Math.max(0.42, mem.y + 0.08), mem.z);
+          surfaceMemoryGroup.add(ring);
+          const core = new THREE.Mesh(
+            memSharedGeos.beaconCrystal,
+            new THREE.MeshBasicMaterial({ color: 0xfef08a, clippingPlanes: [mirrorClipPlane] }),
+          );
+          core.position.set(mem.x, Math.max(1.25, mem.y + 0.95), mem.z);
+          core.userData.baseY = core.position.y;
+          surfaceMemoryGroup.add(core);
+          memBeaconMeshes.push(core);
+        } else if (mem.kind === 'kindness_beacon') {
+          const mat = new THREE.MeshBasicMaterial({
+            color: 0x5eead4,
+            clippingPlanes: [mirrorClipPlane],
+          });
+          const crystal = new THREE.Mesh(memSharedGeos.beaconCrystal, mat);
+          crystal.position.set(mem.x, Math.max(1.45, mem.y + 1.05), mem.z);
+          crystal.userData.baseY = crystal.position.y;
+          surfaceMemoryGroup.add(crystal);
+          memBeaconMeshes.push(crystal);
+        } else {
+          const mat = new THREE.MeshBasicMaterial({
+            color: 0xfb7185,
+            transparent: true,
+            opacity: 0.78,
+            clippingPlanes: [mirrorClipPlane],
+          });
+          const pillar = new THREE.Mesh(memSharedGeos.noosePillar, mat);
+          pillar.position.set(mem.x, Math.max(0.95, mem.y + 0.65), mem.z);
+          surfaceMemoryGroup.add(pillar);
+        }
+      }
+
+      if (rotNodes.length >= 2) {
+        const rotPts: number[] = [];
+        for (let i = 1; i < rotNodes.length; i++) {
+          const a = rotNodes[i - 1];
+          const b = rotNodes[i];
+          rotPts.push(a.x, Math.max(0.75, a.y + 0.35), a.z, b.x, Math.max(0.75, b.y + 0.35), b.z);
+        }
+        const rotGeo = new THREE.BufferGeometry();
+        rotGeo.setAttribute('position', new THREE.Float32BufferAttribute(rotPts, 3));
+        surfaceMemoryGroup.add(
+          new THREE.LineSegments(
+            rotGeo,
+            new THREE.LineBasicMaterial({
+              color: 0xef4444,
+              transparent: true,
+              opacity: 0.85,
+              clippingPlanes: [mirrorClipPlane],
+            }),
+          ),
+        );
+      }
+
+      if (memories.length >= 2) {
+        const pts: number[] = [];
+        for (let i = 1; i < memories.length; i++) {
+          const a = memories[i - 1];
+          const b = memories[i];
+          pts.push(
+            a.x, Math.max(0.8, a.y + 0.55), a.z,
+            b.x, Math.max(0.8, b.y + 0.55), b.z,
+          );
+        }
+        const lineGeo = new THREE.BufferGeometry();
+        lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+        const lineColor =
+          regime === 'velvet_backlash'
+            ? 0xfb7185
+            : regime === 'kintsugi'
+              ? 0xfbbf24
+              : 0x5eead4;
+        const lineMat = new THREE.LineBasicMaterial({
+          color: lineColor,
+          transparent: true,
+          opacity: 0.55,
+          clippingPlanes: [mirrorClipPlane],
+        });
+        surfaceMemoryGroup.add(new THREE.LineSegments(lineGeo, lineMat));
+      }
+    };
 
     const curtain = createMirrorCurtainGroup(textures);
     curtain.group.position.set(initSplitX, 0, 0);
@@ -1687,6 +1895,7 @@ export function VoxelDioramaCanvas({
       triggerCrisisShake,
       triggerMiracle,
       triggerGodHandVfx,
+      updateSurfaceMemories,
       projectAnchorsNow: () => emitProjectedPins(true),
       focusOnPoint,
       clearSelectionHalo,
@@ -2367,6 +2576,13 @@ export function VoxelDioramaCanvas({
         godCraterMesh.visible = false;
       }
 
+      // Subtle living pulse on 3D kindness / kintsugi memory beacons
+      for (let i = 0; i < memBeaconMeshes.length; i++) {
+        const bm = memBeaconMeshes[i];
+        bm.rotation.y = elapsed * 1.4 + i * 0.9;
+        bm.position.y = (bm.userData.baseY as number) + Math.sin(elapsed * 2.2 + i) * 0.14;
+      }
+
       // Drift ambient sky clouds smoothly around the floating island rim
       for (let i = 0; i < rimCloudMeshes.length; i++) {
         const ang = (i / rimCloudMeshes.length) * Math.PI * 2 + elapsed * 0.022;
@@ -2818,6 +3034,10 @@ export function VoxelDioramaCanvas({
   useEffect(() => {
     runtimeApiRef.current?.projectAnchorsNow();
   }, [worldAnchors]);
+
+  useEffect(() => {
+    runtimeApiRef.current?.updateSurfaceMemories(surfaceMemories, kindnessRegime);
+  }, [surfaceMemories, kindnessRegime]);
 
   useEffect(() => {
     if (!focusPoint || focusPoint.seq === 0) return;
