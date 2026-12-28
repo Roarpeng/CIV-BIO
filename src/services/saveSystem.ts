@@ -69,6 +69,56 @@ export interface LocalDirectorEnrichment {
   nextChoices?: LocalDirectorChoice[];
 }
 
+export function splitCitizenWhisper(
+  raw: string,
+  fallbackSpeaker: string,
+): { speaker: string; text: string } {
+  const cleaned = String(raw || '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/^[「“"'"]+|[」”"'"]+$/g, '')
+    .trim();
+  const match = cleaned.match(/^([^：:]{2,10})[：:]\s*(.+)$/);
+  if (match) {
+    const speaker = match[1].trim();
+    const text = match[2].replace(/^[「“"'"]+|[」”"'"]+$/g, '').trim();
+    if (speaker && text) {
+      return { speaker, text };
+    }
+  }
+  return { speaker: fallbackSpeaker, text: cleaned };
+}
+
+const DIRECTOR_RESPONSE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['sceneHeadline', 'sceneNarrative', 'citizenWhispers', 'nextChoices'],
+  properties: {
+    sceneHeadline: { type: 'string' },
+    sceneNarrative: { type: 'string' },
+    citizenWhispers: {
+      type: 'array',
+      minItems: 2,
+      maxItems: 2,
+      items: { type: 'string' },
+    },
+    nextChoices: {
+      type: 'array',
+      minItems: 3,
+      maxItems: 3,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['label', 'prompt', 'tone'],
+        properties: {
+          label: { type: 'string' },
+          prompt: { type: 'string' },
+          tone: { type: 'string', enum: ['kind', 'shortcut', 'bold'] },
+        },
+      },
+    },
+  },
+} as const;
+
 export function parseLocalDirectorJson(rawContent: string): LocalDirectorEnrichment | null {
   if (typeof rawContent !== 'string' || !rawContent.trim()) return null;
 
@@ -263,6 +313,8 @@ export async function callOptionalCustomAiDirector(
     heartScore?: number;
     mutationScore?: number;
     activeSeeds?: string[];
+    recentStory?: string[];
+    isGenerationJump?: boolean;
     sampledOutcome: string;
     topAttribution: string;
     locale?: 'zh' | 'en';
@@ -282,20 +334,26 @@ export async function callOptionalCustomAiDirector(
     if (settings.customAiApiKey) {
       headers.Authorization = `Bearer ${settings.customAiApiKey}`;
     }
+    const continuityRuleZh = payload.isGenerationJump
+      ? '本轮是【跨代回旋镖】：时间跃迁 30 年！必须直接延续 recentStory 中先祖留下的具体奇葩事物，写它 30 年后恶化/魔改成了什么荒诞社会奇观，让玩家被自己当年埋下的雷迎面砸中！'
+      : '【滚雪球连续剧】：如果 recentStory 非空，必须死死扣住里面已经出现的具体物品/矛盾继续恶化升级，绝不突然换话题！';
+    const continuityRuleEn = payload.isGenerationJump
+      ? 'GENERATION BOOMERANG: Fast-forward 30 years! Directly mutate the exact absurd objects/mess in recentStory into a hilarious generational consequence that slams back in the player face!'
+      : 'SNOWBALL CONTINUITY: If recentStory is non-empty, escalate the exact concrete objects and mess already happening — never switch to an unrelated topic!';
+
     const systemContent =
       payload.locale === 'en'
-        ? 'You are the darkly funny, deadpan director of SPECULUM: Mirror World. Write ONLY concrete absurd consequences and everyday complaints caused by the player command. No poetic clichés. Never echo placeholder text. Return strict JSON with 4 fields:\n- sceneHeadline: punchy headline (5-10 words, describe the absurd consequence)\n- sceneNarrative: 1-2 sharp concrete sentences (20-40 words)\n- citizenWhispers: array of 2 distinct street-level citizen complaints (6-16 words each)\n- nextChoices: array of 3 playable next actions tied to the consequence; each item has label (3-6 words), prompt (8-16 words), and tone (single string: "kind" for item 1, "shortcut" for item 2, "bold" for item 3)'
-        : '你是黑色幽默策略游戏《SPECULUM · 镜像世界》的毒舌导演。只用大白话写玩家命令导致的荒诞、具体的现实连锁反应和普通人抱怨。严禁抒情文艺腔（隐喻/暗涌/露珠/沉默），严禁照抄例句或把“字按钮”当内容。仅返回严格 JSON，包含4个字段：\n- sceneHeadline: 新闻标题(10-16字，写荒诞后果而非复述命令)\n- sceneNarrative: 1-2句辛辣具体的即时后果(35-65字)\n- citizenWhispers: 数组，2条不同街角路人的大白话吐槽(各10-22字)\n- nextChoices: 数组，3个紧扣本次后果的下一步按钮，每个含 label(6-12字)、prompt(12-24字动作)、tone(单个字符串，第1个填"kind"，第2个填"shortcut"，第3个填"bold")';
-    const resp = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
+        ? `You are the darkly funny, deadpan director of SPECULUM: Mirror World. Write ONLY concrete absurd consequences and vivid street complaints. Zero poetic clichés. ${continuityRuleEn}\n- sceneHeadline: punchy news headline (5-10 words)\n- sceneNarrative: 1-2 sharp concrete sentences (20-42 words)\n- citizenWhispers: 2 strings strictly in "Role: complaint" format (e.g. "Roofer Bob: ...")\n- nextChoices: 3 concrete playable actions directly about THIS scene's specific object/mess: [0] tone="kind" (compassionate fix), [1] tone="shortcut" (lazy exploit/tax/monopoly), [2] tone="bold" (wild mutation double-down).`
+        : `你是黑色幽默策略游戏《SPECULUM · 镜像世界》的毒舌导演。只用大白话写荒诞具体的连锁反应与普通人吐槽，严禁文艺腔（隐喻/暗涌/露珠/沉默），严禁照抄例句。${continuityRuleZh}\n- sceneHeadline: 10-16字新闻标题（写具体荒诞后果）\n- sceneNarrative: 1-2句辛辣具体的即时后果（35-65字）\n- citizenWhispers: 恰好2条，每条必须写成「角色名：吐槽台词」格式（如「修窗老李：……」「房东大妈：……」），各12-26字\n- nextChoices: 恰好3个紧扣本场具体事物/事故的下一步按钮，label 6-12字、prompt 12-26字具体动作；[0] tone="kind"（真心补救底层）、[1] tone="shortcut"（收税/垄断/甩锅捷径）、[2] tone="bold"（加倍疯狂异变）。`;
+
+    const buildBody = (responseFormat: Record<string, unknown>) =>
+      JSON.stringify({
         model: settings.customAiModel || 'minicpm',
-        temperature: 0.85,
+        temperature: 0.82,
         frequency_penalty: 0.3,
-        max_tokens: 280,
+        max_tokens: 380,
         chat_template_kwargs: { enable_thinking: false },
-        response_format: { type: 'json_object' },
+        response_format: responseFormat,
         messages: [
           {
             role: 'system',
@@ -303,9 +361,31 @@ export async function callOptionalCustomAiDirector(
           },
           { role: 'user', content: JSON.stringify(payload) },
         ],
+      });
+
+    let resp = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: buildBody({
+        type: 'json_schema',
+        json_schema: {
+          name: 'speculum_director_turn',
+          strict: true,
+          schema: DIRECTOR_RESPONSE_SCHEMA,
+        },
       }),
       signal: AbortSignal.timeout(25_000),
     });
+
+    if (resp.status === 400 || resp.status === 422) {
+      resp = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        body: buildBody({ type: 'json_object' }),
+        signal: AbortSignal.timeout(25_000),
+      });
+    }
+
     if (!resp.ok) return null;
     const data = (await resp.json()) as {
       choices?: Array<{ message?: { content?: string } }>;

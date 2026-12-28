@@ -10,6 +10,7 @@ import {
   RUN_SAVE_KEY,
   saveRunSnapshot,
   saveUserSettings,
+  splitCitizenWhisper,
   type RunSaveSnapshot,
 } from './saveSystem';
 import { listUnlockedSteamAchievements, STEAM_ACHIEVEMENT_MAP, unlockSteamAchievement } from './steamBridge';
@@ -122,4 +123,19 @@ test('parseLocalDirectorJson strips think tags, fences, and normalizes nextChoic
 
   assert.equal(parseLocalDirectorJson('not json at all'), null);
   assert.equal(parseLocalDirectorJson('<think>only thinking</think>'), null);
+});
+
+test('splitCitizenWhisper extracts Chinese/ASCII speakers and falls back cleanly', () => {
+  assert.deepEqual(splitCitizenWhisper('修窗老李：这叶子夜里太晃眼！', '街角路人'), {
+    speaker: '修窗老李',
+    text: '这叶子夜里太晃眼！',
+  });
+  assert.deepEqual(splitCitizenWhisper('Bob: "My curtains caught fire."', 'Citizen'), {
+    speaker: 'Bob',
+    text: 'My curtains caught fire.',
+  });
+  assert.deepEqual(splitCitizenWhisper('「纯吐槽没有冒号」', '街角路人'), {
+    speaker: '街角路人',
+    text: '纯吐槽没有冒号',
+  });
 });

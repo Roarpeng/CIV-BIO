@@ -61,6 +61,7 @@ import {
   loadUserSettings,
   saveRunSnapshot,
   saveUserSettings,
+  splitCitizenWhisper,
   type AppUserSettings,
   type RunSaveSnapshot,
 } from './services/saveSystem';
@@ -402,6 +403,7 @@ export default function App() {
   const [savedRun, setSavedRun] = useState<RunSaveSnapshot | null>(() => loadRunSnapshot());
   const [localDirectorStatus, setLocalDirectorStatus] = useState<'idle' | 'thinking' | 'live'>('idle');
   const directorReqSeqRef = useRef<number>(0);
+  const storyMemoryRef = useRef<string[]>([]);
   const [funToast, setFunToast] = useState<{
     id: number;
     tag: string;
@@ -1511,6 +1513,8 @@ export default function App() {
       soundFx.setAmbientActive(soundEnabled);
       const pShort = PARADIGM_TRACKS[persona.paradigm].shortName;
       setCurrentSituation(buildInitialSituation(1, `${persona.surname}元`, pShort));
+      storyMemoryRef.current = [];
+      setLocalDirectorStatus('idle');
       setCivLmHistory([
         { epoch: 1, token: 'ERA_E1', label: '第一代·拓荒' },
         ...(persona.paradigm === 'chemical_wetware' || persona.paradigm === 'photonic_compute'
@@ -1613,17 +1617,15 @@ export default function App() {
       triggerMiracle(compiled.visualCue.miracleKind, compiled.visualCue.accentHex);
       const nowMs = Date.now();
       setWhispers((prev) => [
-        ...prev.slice(-2),
-        ...compiled.citizenWhispers.slice(0, 3).map((txt, idx) => ({
+        ...prev
+          .filter((w) => !w.id.startsWith('civlm_w_') && !w.id.startsWith('local_llm_'))
+          .slice(-1),
+        ...compiled.citizenWhispers.slice(0, 2).map((txt, idx) => ({
           id: `civlm_w_${nowMs}_${idx}`,
           text: txt,
-          speaker: `街区住民·${['工匠', '摊贩', '学徒'][idx] ?? '路人'}`,
+          speaker: `街区住民·${['工匠', '摊贩'][idx] ?? '路人'}`,
           tone: compiled.nutrientKind === 'stress' ? ('alarm' as const) : ('wonder' as const),
-          worldPos: {
-            x: (idx - 1) * 3.8,
-            y: 3.1 + idx * 0.4,
-            z: idx === 1 ? -2.2 : 2.2,
-          },
+          worldPos: idx === 0 ? { x: -5.4, y: 3.3, z: 2.2 } : { x: 5.4, y: 4.2, z: -2.2 },
           createdAt: nowMs,
           durationMs: 6500,
         })),
@@ -1662,6 +1664,7 @@ export default function App() {
       // 5. Release player immediately after 0.4ms CIV-LM + 3D world mutation (Dual-Beat non-blocking enrichment)
       setPromptBusy(false);
       const reqSeq = ++directorReqSeqRef.current;
+      const recentSnapshot = storyMemoryRef.current.slice(-4);
 
       try {
         if (userSettings.customAiBaseUrl) {
@@ -1677,12 +1680,19 @@ export default function App() {
             heartScore: Math.round(currentSnapshot.hormones.oxy),
             mutationScore: Math.round(treeModel.chaosMirror.metrics.earthDivergence),
             activeSeeds: livingSeeds.slice(0, 4).map((s) => s.title),
+            recentStory: recentSnapshot,
             sampledOutcome: inference.outcomeLabel,
             topAttribution: inference.attributionSummary,
             locale,
           });
           if (reqSeq !== directorReqSeqRef.current) return;
           if (custom && (custom.sceneHeadline || custom.sceneNarrative || custom.nextChoices?.length)) {
+            const beatHeadline = custom.sceneHeadline || compiled.sceneHeadline;
+            const beatNarrative = custom.sceneNarrative || compiled.sceneNarrative;
+            storyMemoryRef.current = [
+              ...storyMemoryRef.current.slice(-3),
+              `E${selectedEpoch} 指令:[${prompt.slice(0, 24)}] -> 结果:[${beatHeadline}：${beatNarrative.slice(0, 48)}]`,
+            ];
             setCurrentSituation((prev) => ({
               headline: custom.sceneHeadline || prev.headline,
               narrative: custom.sceneNarrative || prev.narrative,
@@ -1693,28 +1703,33 @@ export default function App() {
             }));
             if (custom.citizenWhispers && custom.citizenWhispers.length > 0) {
               const whisperNow = Date.now();
+              const fallbackSpeaker = locale === 'en' ? 'Citizen' : '街角路人';
               setWhispers((prev) => [
-                ...prev.slice(-4),
-                ...custom.citizenWhispers!.slice(0, 2).map((text, idx) => ({
-                  id: `local_llm_${whisperNow}_${idx}`,
-                  speaker: locale === 'en' ? 'MiniCPM Director' : '本地神经导演',
-                  tone: 'wonder' as const,
-                  text,
-                  worldPos: {
-                    x: (idx === 0 ? -1 : 1) * 3.2,
-                    y: 3.7 + idx * 0.45,
-                    z: idx === 0 ? 1.8 : -1.8,
-                  },
-                  createdAt: whisperNow,
-                  durationMs: 7500,
-                })),
+                ...prev
+                  .filter((w) => !w.id.startsWith('civlm_w_') && !w.id.startsWith('local_llm_'))
+                  .slice(-1),
+                ...custom.citizenWhispers!.slice(0, 2).map((rawText, idx) => {
+                  const split = splitCitizenWhisper(rawText, fallbackSpeaker);
+                  return {
+                    id: `local_llm_${whisperNow}_${idx}`,
+                    speaker: split.speaker,
+                    tone: 'wonder' as const,
+                    text: split.text,
+                    worldPos:
+                      idx === 0
+                        ? { x: -5.4, y: 3.5, z: 2.0 }
+                        : { x: 5.4, y: 4.5, z: -2.0 },
+                    createdAt: whisperNow,
+                    durationMs: 9000,
+                  };
+                }),
               ]);
             }
             setLiveFeed((prev) => [
               {
                 id: Date.now() + 1,
                 tag: 'MiniCPM 本地导演',
-                text: `${custom.sceneHeadline || compiled.sceneHeadline} — ${custom.sceneNarrative || ''}`,
+                text: `${beatHeadline} — ${beatNarrative}`,
                 tone: 'mutation',
                 epoch: selectedEpoch,
                 elapsedSec: Math.round(Math.max(0, (Date.now() - runStartMsRef.current) / 1000)),
@@ -1723,42 +1738,52 @@ export default function App() {
             ]);
             setLocalDirectorStatus('live');
           } else {
+            storyMemoryRef.current = [
+              ...storyMemoryRef.current.slice(-3),
+              `E${selectedEpoch} 指令:[${prompt.slice(0, 24)}] -> 结果:[${compiled.sceneHeadline}]`,
+            ];
             setLocalDirectorStatus('idle');
           }
-        } else if (!isOfflineFileProtocol()) {
-          const resp = await fetch('/api/world/act', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              prompt,
-              epoch: selectedEpoch,
-              personaName: participant?.name ?? '无名观测者',
-              profession: participant?.profession ?? '自由探索者',
-              paradigmName: PARADIGM_TRACKS[activeParadigmId].name,
-              sampledOutcome: inference.outcomeLabel,
-              topAttribution: inference.attributionSummary,
-            }),
-          });
-          if (reqSeq !== directorReqSeqRef.current) return;
-          if (resp.ok) {
-            const data = (await resp.json()) as {
-              mode?: string;
-              enrichment?: {
-                sceneHeadline?: string;
-                sceneNarrative?: string;
-                citizenWhispers?: string[];
-                nextChoices?: CompiledSituationChoice[];
-              } | null;
-            };
-            if (data.mode === 'llm_live' && data.enrichment?.sceneHeadline) {
-              setCurrentSituation({
-                headline: data.enrichment.sceneHeadline,
-                narrative: data.enrichment.sceneNarrative || compiled.sceneNarrative,
-                choices:
-                  data.enrichment.nextChoices && data.enrichment.nextChoices.length > 0
-                    ? data.enrichment.nextChoices
-                    : compiled.nextChoices,
-              });
+        } else {
+          storyMemoryRef.current = [
+            ...storyMemoryRef.current.slice(-3),
+            `E${selectedEpoch} 指令:[${prompt.slice(0, 24)}] -> 结果:[${compiled.sceneHeadline}]`,
+          ];
+          if (!isOfflineFileProtocol()) {
+            const resp = await fetch('/api/world/act', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                prompt,
+                epoch: selectedEpoch,
+                personaName: participant?.name ?? '无名观测者',
+                profession: participant?.profession ?? '自由探索者',
+                paradigmName: PARADIGM_TRACKS[activeParadigmId].name,
+                sampledOutcome: inference.outcomeLabel,
+                topAttribution: inference.attributionSummary,
+              }),
+            });
+            if (reqSeq !== directorReqSeqRef.current) return;
+            if (resp.ok) {
+              const data = (await resp.json()) as {
+                mode?: string;
+                enrichment?: {
+                  sceneHeadline?: string;
+                  sceneNarrative?: string;
+                  citizenWhispers?: string[];
+                  nextChoices?: CompiledSituationChoice[];
+                } | null;
+              };
+              if (data.mode === 'llm_live' && data.enrichment?.sceneHeadline) {
+                setCurrentSituation({
+                  headline: data.enrichment.sceneHeadline,
+                  narrative: data.enrichment.sceneNarrative || compiled.sceneNarrative,
+                  choices:
+                    data.enrichment.nextChoices && data.enrichment.nextChoices.length > 0
+                      ? data.enrichment.nextChoices
+                      : compiled.nextChoices,
+                });
+              }
             }
           }
         }
@@ -1829,7 +1854,101 @@ export default function App() {
         },
       ],
     });
-  }, [selectedEpoch, triggerMiracle, evolveLivingSeeds, bumpPulse, participant, livingSeeds, activeParadigmId]);
+
+    // Non-blocking Cross-Generation Boomerang narration via Local AI Director
+    if (userSettings.customAiBaseUrl) {
+      const reqSeq = ++directorReqSeqRef.current;
+      const recentSnapshot = storyMemoryRef.current.slice(-4);
+      setLocalDirectorStatus('thinking');
+      void callOptionalCustomAiDirector(userSettings, {
+        prompt: `时间跃迁30年来到第${nextEp}代（继承人：${nextGen.memberName}），展示先祖的所作所为如今变成了什么荒诞社会奇观与回旋镖`,
+        epoch: nextEp,
+        personaName: nextGen.memberName,
+        profession: participant?.profession ?? '继承者',
+        paradigmName: PARADIGM_TRACKS[activeParadigmId].name,
+        civilizationTitle: treeModel.culturalEvolution.displayCivilizationName,
+        orderScore: Math.round(currentSnapshot.hormones.cor),
+        heartScore: Math.round(currentSnapshot.hormones.oxy),
+        mutationScore: Math.round(treeModel.chaosMirror.metrics.earthDivergence),
+        activeSeeds: livingSeeds.slice(0, 4).map((s) => s.title),
+        recentStory: recentSnapshot,
+        isGenerationJump: true,
+        sampledOutcome: '跨代回旋镖',
+        topAttribution: recentSnapshot[recentSnapshot.length - 1] ?? `第${selectedEpoch}代留下的历史暗债`,
+        locale,
+      }).then((custom) => {
+        if (reqSeq !== directorReqSeqRef.current) return;
+        if (custom && (custom.sceneHeadline || custom.sceneNarrative || custom.nextChoices?.length)) {
+          const beatHeadline = custom.sceneHeadline || `第 ${nextEp} 代回旋镖砸脸`;
+          const beatNarrative = custom.sceneNarrative || nextGen.fateSummary;
+          storyMemoryRef.current = [
+            ...storyMemoryRef.current.slice(-3),
+            `E${nextEp} 跃迁30年 -> 奇观:[${beatHeadline}：${beatNarrative.slice(0, 48)}]`,
+          ];
+          setCurrentSituation((prev) => ({
+            headline: custom.sceneHeadline || prev.headline,
+            narrative: custom.sceneNarrative || prev.narrative,
+            choices:
+              custom.nextChoices && custom.nextChoices.length > 0
+                ? custom.nextChoices
+                : prev.choices,
+          }));
+          if (custom.citizenWhispers && custom.citizenWhispers.length > 0) {
+            const whisperNow = Date.now();
+            const fallbackSpeaker = locale === 'en' ? 'Descendant' : '后代路人';
+            setWhispers((prev) => [
+              ...prev
+                .filter((w) => !w.id.startsWith('civlm_w_') && !w.id.startsWith('local_llm_'))
+                .slice(-1),
+              ...custom.citizenWhispers!.slice(0, 2).map((rawText, idx) => {
+                const split = splitCitizenWhisper(rawText, fallbackSpeaker);
+                return {
+                  id: `local_llm_${whisperNow}_${idx}`,
+                  speaker: split.speaker,
+                  tone: 'alarm' as const,
+                  text: split.text,
+                  worldPos:
+                    idx === 0
+                      ? { x: -5.4, y: 3.5, z: 2.0 }
+                      : { x: 5.4, y: 4.5, z: -2.0 },
+                  createdAt: whisperNow,
+                  durationMs: 9500,
+                };
+              }),
+            ]);
+          }
+          setLiveFeed((prev) => [
+            {
+              id: Date.now() + 2,
+              tag: `E${nextEp} 跨代回旋镖 · MiniCPM`,
+              text: `${beatHeadline} — ${beatNarrative}`,
+              tone: 'mutation',
+              epoch: nextEp,
+              elapsedSec: Math.round(Math.max(0, (Date.now() - runStartMsRef.current) / 1000)),
+            },
+            ...prev.slice(0, 29),
+          ]);
+          setLocalDirectorStatus('live');
+        } else {
+          setLocalDirectorStatus('idle');
+        }
+      });
+    }
+  }, [
+    selectedEpoch,
+    triggerMiracle,
+    evolveLivingSeeds,
+    bumpPulse,
+    participant,
+    livingSeeds,
+    activeParadigmId,
+    userSettings,
+    treeModel.culturalEvolution.displayCivilizationName,
+    treeModel.chaosMirror.metrics.earthDivergence,
+    currentSnapshot.hormones.cor,
+    currentSnapshot.hormones.oxy,
+    locale,
+  ]);
 
   const handleInteractSeed = useCallback(
     (seedId: string, action: 'detonate' | 'nourish' | 'quarantine') => {
