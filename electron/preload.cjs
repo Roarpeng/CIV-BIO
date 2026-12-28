@@ -15,4 +15,11 @@ contextBridge.exposeInMainWorld('steamBridge', {
   openExternalUrl: (url) => {
     ipcRenderer.send('app:open-external', url);
   },
+  localLlm: {
+    getStatus: () => ipcRenderer.invoke('local-llm:status'),
+    scanModels: () => ipcRenderer.invoke('local-llm:scan'),
+    start: (modelPath) => ipcRenderer.invoke('local-llm:start', modelPath),
+    stop: () => ipcRenderer.invoke('local-llm:stop'),
+    openModelsFolder: () => ipcRenderer.invoke('local-llm:open-models-folder'),
+  },
 });

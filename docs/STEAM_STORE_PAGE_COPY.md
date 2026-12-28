@@ -28,7 +28,7 @@
 [*] [b]6 态活体事件种子生态[/b]：每个微小的选择都是一颗活体种子。它们会抽芽、开花结果、因被忽视而永久化石化，也会在高压与伪善下腐败并沿邻接网络传染。随时点击培养皿：[b]亲自引爆 / 浇灌救活 / 隔离止损[/b]。
 [*] [b]双模式无缝切换[/b]：默认 [b]3 秒上手的 3D 体验者主舞台[/b]（拍抉择牌 + 捏种子 + 自由大白话口令），右上角一键切入 [b]4 透镜上帝后台[/b]（全屏因果星盘 / 41 基因星盘矩阵 / 实时物理代偿仪 / 五代法庭）。
 [*] [b]病毒级传播终局仪式[/b]：12 个毒舌 EX/UR/SSR 结局成就 + 6 维心理侧写雷达 + 呈堂证供时间轴 + 一键导出 [b]1080×1440 高清 PNG《判决书》海报[/b] + [b]SPECULUM1: 挑战码[/b]。
-[*] [b]完全离线可玩 + 可选 BYOK/Ollama[/b]：游戏内置完整离线物理与 CIV-LM 引擎；高级玩家也可在设置中填入免费本地 Ollama 或个人 API Key 获得额外剧情润色。
+[*] [b]完全离线可玩 + 可选免费「本地 AI 导演 DLC」[/b]：游戏本体仅 ~120MB，内置自研 CIV-LM 离线引擎即开即玩；Steam 桌面版另提供可选免费 DLC（基于 [b]llama-server + MiniCPM5-1B/2B GGUF[/b]，纯本地运行、零联网、零 API 费），进阶玩家亦可在设置中一键接入 Ollama 或个人 API Key。
 [/list]
 ```
 
@@ -39,7 +39,10 @@
 > Steamworks 后台 **Content Survey → AI-Generated Content** 可直接复制以下合规英文声明：
 
 - **Pre-Generated Content**: Key store promotional art and 13 Wonder illustration backdrops were created with AI-assisted image generation during development and reviewed/curated by the developer.
-- **Live-Generated Content**: The game runs a custom, deterministic/seeded local micro-Transformer (**CIV-LM**, zero external network calls) for causal event modeling and attention attribution. Optionally, players may configure their own local **Ollama** or personal API endpoint in Settings for extra narrative flavor; no developer server is required, no user data is collected, and built-in offline text ensures 100% playability without any external LLM.
+- **Live-Generated Content**: The game runs a custom, deterministic/seeded local micro-Transformer (**CIV-LM**, zero external network calls) for causal event modeling and attention attribution. Optionally, players may install a free Local Neural Director DLC bundling `llama-server` (`llama.cpp`) with quantized **OpenBMB MiniCPM** GGUF models (e.g., MiniCPM5-1B / 2B, *Built with 面壁MiniCPM*, commercial registration submitted to OpenBMB) or configure their own local **Ollama** / personal API endpoint in Settings for extra narrative flavor. All inference runs locally on the player's machine; no developer server is required, no user data is collected, and built-in offline text ensures 100% playability without any external LLM.
+
+### 第三方开源模型致谢（Credits / Attribution）
+- **Built with 面壁MiniCPM** — Optional Local Neural Director DLC (Apache-2.0 / MiniCPM Commercial License; commercial use registration filed with OpenBMB / ModelBest).
 
 ---
 

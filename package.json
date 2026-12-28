@@ -14,7 +14,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist release server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/engine/civBioEngine.test.ts src/engine/geneTransmuter.test.ts src/engine/mirrorWebEngine.test.ts src/engine/livingSeedEngine.test.ts src/engine/civLmEngine.test.ts src/services/saveSystem.test.ts src/scene/voxelWorldBuilder.test.ts src/scene/speculumMirrorModel.test.ts src/scene/livingWorldLoop.test.ts src/scene/narrativeTheatreModel.test.ts src/scene/terrainTopology.test.ts src/game/chaosFunEngine.test.ts src/game/sovereignProtocolModel.test.ts src/game/mirrorNarratorEngine.test.ts src/game/verdictEndings.test.ts src/game/trialRunEngine.test.ts src/game/workshopShareCode.test.ts"
+    "test": "tsx --test src/engine/civBioEngine.test.ts src/engine/geneTransmuter.test.ts src/engine/mirrorWebEngine.test.ts src/engine/livingSeedEngine.test.ts src/engine/civLmEngine.test.ts src/services/saveSystem.test.ts electron/localLlmManager.test.ts src/scene/voxelWorldBuilder.test.ts src/scene/speculumMirrorModel.test.ts src/scene/livingWorldLoop.test.ts src/scene/narrativeTheatreModel.test.ts src/scene/terrainTopology.test.ts src/game/chaosFunEngine.test.ts src/game/sovereignProtocolModel.test.ts src/game/mirrorNarratorEngine.test.ts src/game/verdictEndings.test.ts src/game/trialRunEngine.test.ts src/game/workshopShareCode.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.7.0",

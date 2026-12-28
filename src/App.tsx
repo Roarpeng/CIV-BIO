@@ -1666,6 +1666,7 @@ export default function App() {
             personaName: participant?.name ?? '无名观测者',
             sampledOutcome: inference.outcomeLabel,
             topAttribution: inference.attributionSummary,
+            locale,
           });
           if (custom?.sceneHeadline) {
             setCurrentSituation((prev) => ({
@@ -1673,6 +1674,25 @@ export default function App() {
               narrative: custom.sceneNarrative || prev.narrative,
               choices: prev.choices,
             }));
+          }
+          if (custom?.citizenWhispers && custom.citizenWhispers.length > 0) {
+            const whisperNow = Date.now();
+            setWhispers((prev) => [
+              ...prev.slice(-4),
+              ...custom.citizenWhispers!.slice(0, 2).map((text, idx) => ({
+                id: `local_llm_${whisperNow}_${idx}`,
+                speaker: locale === 'en' ? 'MiniCPM Director' : '本地神经导演',
+                tone: 'wonder' as const,
+                text,
+                worldPos: {
+                  x: (idx === 0 ? -1 : 1) * 3.2,
+                  y: 3.7 + idx * 0.45,
+                  z: idx === 0 ? 1.8 : -1.8,
+                },
+                createdAt: whisperNow,
+                durationMs: 6500,
+              })),
+            ]);
           }
         } else if (!isOfflineFileProtocol()) {
           const resp = await fetch('/api/world/act', {
@@ -1727,6 +1747,7 @@ export default function App() {
       worldlineSeed,
       activeParadigmId,
       userSettings,
+      locale,
       triggerMiracle,
       evolveLivingSeeds,
       bumpPulse,

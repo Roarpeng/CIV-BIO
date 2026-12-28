@@ -1,3 +1,39 @@
+export interface LocalLlmModelInfo {
+  id: string;
+  filename: string;
+  fullPath: string;
+  sizeMb: number;
+  family: 'minicpm' | 'qwen' | 'other';
+  isMiniCpm: boolean;
+  recommendedLabel: string;
+}
+
+export type LocalLlmRuntimeState =
+  | 'web_mode'
+  | 'missing_dlc'
+  | 'stopped'
+  | 'starting'
+  | 'ready'
+  | 'error';
+
+export interface LocalLlmStatus {
+  state: LocalLlmRuntimeState;
+  binaryFound: boolean;
+  modelsDir: string;
+  baseUrl: string;
+  activeModelPath: string;
+  activeModelName: string;
+  isMiniCpm: boolean;
+  lastError: string;
+}
+
+export interface LocalLlmScanResult {
+  binaryFound: boolean;
+  modelsDir: string;
+  models: LocalLlmModelInfo[];
+  status: LocalLlmStatus;
+}
+
 export interface NativeSteamBridge {
   isDesktop?: boolean;
   unlockAchievement?: (achievementId: string) => void;
@@ -5,6 +41,13 @@ export interface NativeSteamBridge {
   readCloudFile?: (key: string) => string | null | Promise<string | null>;
   toggleFullscreen?: () => void;
   openExternalUrl?: (url: string) => void;
+  localLlm?: {
+    getStatus: () => Promise<LocalLlmStatus>;
+    scanModels: () => Promise<LocalLlmScanResult>;
+    start: (modelPath: string) => Promise<LocalLlmStatus>;
+    stop: () => Promise<LocalLlmStatus>;
+    openModelsFolder: () => Promise<string>;
+  };
 }
 
 declare global {
@@ -104,5 +147,79 @@ export function readSteamCloudJson<T>(key: string): T | null {
     return JSON.parse(raw) as T;
   } catch {
     return null;
+  }
+}
+
+const WEB_LOCAL_LLM_FALLBACK: LocalLlmStatus = {
+  state: 'web_mode',
+  binaryFound: false,
+  modelsDir: '',
+  baseUrl: '',
+  activeModelPath: '',
+  activeModelName: '',
+  isMiniCpm: false,
+  lastError: '',
+};
+
+export async function getLocalLlmStatus(): Promise<LocalLlmStatus> {
+  try {
+    if (typeof window !== 'undefined' && window.steamBridge?.localLlm?.getStatus) {
+      return await window.steamBridge.localLlm.getStatus();
+    }
+  } catch {
+    // Graceful web fallback
+  }
+  return { ...WEB_LOCAL_LLM_FALLBACK };
+}
+
+export async function scanLocalLlmModels(): Promise<LocalLlmScanResult> {
+  try {
+    if (typeof window !== 'undefined' && window.steamBridge?.localLlm?.scanModels) {
+      return await window.steamBridge.localLlm.scanModels();
+    }
+  } catch {
+    // Graceful web fallback
+  }
+  return {
+    binaryFound: false,
+    modelsDir: '',
+    models: [],
+    status: { ...WEB_LOCAL_LLM_FALLBACK },
+  };
+}
+
+export async function startLocalLlm(modelPath: string): Promise<LocalLlmStatus> {
+  try {
+    if (typeof window !== 'undefined' && window.steamBridge?.localLlm?.start) {
+      return await window.steamBridge.localLlm.start(modelPath);
+    }
+  } catch (err) {
+    return {
+      ...WEB_LOCAL_LLM_FALLBACK,
+      state: 'error',
+      lastError: err instanceof Error ? err.message : 'Failed to start local LLM',
+    };
+  }
+  return { ...WEB_LOCAL_LLM_FALLBACK };
+}
+
+export async function stopLocalLlm(): Promise<LocalLlmStatus> {
+  try {
+    if (typeof window !== 'undefined' && window.steamBridge?.localLlm?.stop) {
+      return await window.steamBridge.localLlm.stop();
+    }
+  } catch {
+    // Graceful fallback
+  }
+  return { ...WEB_LOCAL_LLM_FALLBACK };
+}
+
+export async function openLocalModelsFolder(): Promise<void> {
+  try {
+    if (typeof window !== 'undefined' && window.steamBridge?.localLlm?.openModelsFolder) {
+      await window.steamBridge.localLlm.openModelsFolder();
+    }
+  } catch {
+    // Ignore outside desktop runtime
   }
 }

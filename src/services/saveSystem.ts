@@ -40,6 +40,17 @@ export const DEFAULT_USER_SETTINGS: AppUserSettings = {
   customAiApiKey: '',
 };
 
+export const LOCAL_AI_PRESETS = {
+  ollama_minicpm: {
+    baseUrl: 'http://localhost:11434/v1',
+    model: 'openbmb/minicpm4',
+  },
+  ollama_default: {
+    baseUrl: 'http://localhost:11434/v1',
+    model: 'llama3.2',
+  },
+} as const;
+
 export function saveRunSnapshot(snapshot: RunSaveSnapshot): boolean {
   try {
     saveSteamCloudJson(RUN_SAVE_KEY, snapshot);
@@ -145,6 +156,7 @@ export async function callOptionalCustomAiDirector(
     personaName: string;
     sampledOutcome: string;
     topAttribution: string;
+    locale?: 'zh' | 'en';
   },
 ): Promise<{
   sceneHeadline?: string;
@@ -165,19 +177,22 @@ export async function callOptionalCustomAiDirector(
     if (settings.customAiApiKey) {
       headers.Authorization = `Bearer ${settings.customAiApiKey}`;
     }
+    const systemContent =
+      payload.locale === 'en'
+        ? 'You are the sharp world narrator for SPECULUM: Mirror World. Respond in English with strict JSON only: {"sceneHeadline":"short punchy title","sceneNarrative":"1-2 sharp ironic sentences","citizenWhispers":["2 short citizen quips"]}'
+        : '你是《SPECULUM · 镜像世界》的犀利世界旁白导演。请仅使用简体中文返回严格 JSON：{"sceneHeadline":"简短有冲击力的标题","sceneNarrative":"1-2句辛辣精准的因果旁白","citizenWhispers":["2条简短市民低语"]}';
     const resp = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        model: settings.customAiModel || 'llama3.2',
+        model: settings.customAiModel || 'openbmb/minicpm4',
         temperature: 0.75,
         max_tokens: 260,
         response_format: { type: 'json_object' },
         messages: [
           {
             role: 'system',
-            content:
-              'You are the world narrator for SPECULUM: Mirror World. Return strict JSON: {"sceneHeadline":"short title","sceneNarrative":"1-2 sharp sentences","citizenWhispers":["2 short quips"]}',
+            content: systemContent,
           },
           { role: 'user', content: JSON.stringify(payload) },
         ],

@@ -1,0 +1,11 @@
+"DepotBuild"
+{
+  "DepotID" "484" // Replace with your Linux x64 Free Local AI DLC DepotID
+  "FileMapping"
+  {
+    "LocalPath" "../dlc/local-ai/*"
+    "DepotPath" "dlc/local-ai"
+    "recursive" "1"
+  }
+  "FileExclusion" "*.md"
+}

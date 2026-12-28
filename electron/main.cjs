@@ -1,6 +1,19 @@
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { createLocalLlmManager } = require('./localLlmManager.cjs');
+
+let localLlm = null;
+function getLocalLlm() {
+  if (!localLlm) {
+    localLlm = createLocalLlmManager({
+      appRoot: path.join(__dirname, '..'),
+      userDataDir: app.getPath('userData'),
+      resourcesPath: process.resourcesPath,
+    });
+  }
+  return localLlm;
+}
 
 // Optional native Steamworks bridge (install `steamworks.js` when packaging with Steam SDK)
 let steamClient = null;
@@ -120,11 +133,28 @@ ipcMain.on('app:open-external', (_e, url) => {
   }
 });
 
+ipcMain.handle('local-llm:status', () => getLocalLlm().getStatus());
+ipcMain.handle('local-llm:scan', () => getLocalLlm().scan());
+ipcMain.handle('local-llm:start', (_e, modelPath) => getLocalLlm().start(modelPath));
+ipcMain.handle('local-llm:stop', () => getLocalLlm().stop());
+ipcMain.handle('local-llm:open-models-folder', async () => {
+  const dir = getLocalLlm().getStatus().modelsDir;
+  fs.mkdirSync(dir, { recursive: true });
+  return shell.openPath(dir);
+});
+
 app.whenReady().then(() => {
+  getLocalLlm();
   createMainWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
   });
+});
+
+app.on('before-quit', () => {
+  if (localLlm) {
+    localLlm.stop();
+  }
 });
 
 app.on('window-all-closed', () => {
