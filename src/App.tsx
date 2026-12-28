@@ -37,6 +37,7 @@ import {
   ExperiencerHUD,
   type ExperiencerChoice,
 } from './components/experiencer/ExperiencerHUD';
+import { LivingSettlementGame } from './settlement/LivingSettlementGame';
 import { BowlSkyTheaterOverlay } from './components/BowlSkyTheaterOverlay';
 import {
   applyBowlSkyChoice,
@@ -309,6 +310,15 @@ function getInitialGameState(): GameState {
 }
 
 export default function App() {
+  const [experienceShell, setExperienceShell] = useState<'settlement' | 'legacy'>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('mode') === 'legacy' || params.get('autostart') === '1') {
+        return 'legacy';
+      }
+    }
+    return 'settlement';
+  });
   const [gameState, setGameState] = useState<GameState>(getInitialGameState);
   const [activePresetId, setActivePresetId] = useState<string>('baseline');
   const [customGenes, setCustomGenes] = useState<GeneNode[]>(() => loadSavedCustomGenes());
@@ -3809,11 +3819,45 @@ export default function App() {
     treeModel.chaosMirror.epochs[selectedEpoch - 1]?.events[0]?.name ?? null;
   const omenAnchor = activeOmen ? projectedAnchors[activeOmen.id] : null;
 
+  if (experienceShell === 'settlement') {
+    return (
+      <>
+        <LivingSettlementGame
+          userSettings={userSettings}
+          soundEnabled={soundEnabled}
+          onToggleSound={() => setSoundEnabled((v) => !v)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenLegacySandbox={() => setExperienceShell('legacy')}
+        />
+        <SettingsModal
+          open={settingsOpen}
+          locale={locale}
+          soundEnabled={soundEnabled}
+          settings={userSettings}
+          hasAutosave={Boolean(savedRun)}
+          onToggleLocale={handleToggleLocale}
+          onToggleSound={() => setSoundEnabled((v) => !v)}
+          onSaveSettings={handleSaveUserSettings}
+          onClearAutosave={handleClearAutosave}
+          onClose={() => setSettingsOpen(false)}
+        />
+      </>
+    );
+  }
+
   return (
     <div
       data-mimetic-theme={mimeticTheme.id}
       className="relative w-screen h-screen overflow-hidden select-none bg-[#080C16] text-[#F4EFE3] flex flex-col"
     >
+      <button
+        type="button"
+        data-testid="back-to-settlement-btn"
+        onClick={() => setExperienceShell('settlement')}
+        className="fixed bottom-3 right-3 z-50 px-2.5 py-1.5 bg-[#090F1D]/92 hover:bg-[#17233B] border border-[#D9B166]/65 text-[11px] font-mono text-[#FDE68A] cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.6)]"
+      >
+        ← 返回《碗口大的天》活体聚落
+      </button>
       {/* PURITY REGIME ATMOSPHERE STRIP */}
       {gameState === 'playing' && mimeticTheme.id === 'purity' && (
         <div

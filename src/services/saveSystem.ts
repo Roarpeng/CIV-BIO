@@ -606,3 +606,112 @@ export async function callFinalStoryEpiphany(
     return null;
   }
 }
+
+const CITIZEN_VOICE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['line'],
+  properties: {
+    line: { type: 'string' },
+  },
+} as const;
+
+export async function callSettlementCitizenVoice(
+  settings: AppUserSettings,
+  payload: {
+    citizenName: string;
+    citizenRole: string;
+    warmth: number;
+    mood: number;
+    standingTileLabel: string;
+    generation: number;
+    playerMotto: string;
+    citySkyPct: number;
+    mutationDActive: boolean;
+    playerMessage?: string;
+  },
+): Promise<{ line: string } | null> {
+  const baseUrl = settings.customAiBaseUrl.replace(/\/+$/, '');
+  if (!baseUrl) return null;
+  try {
+    const parsedUrl = new URL(baseUrl);
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') return null;
+  } catch {
+    return null;
+  }
+
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (settings.customAiApiKey) {
+      headers.Authorization = `Bearer ${settings.customAiApiKey}`;
+    }
+
+    const systemContent =
+      '你是寒冬活体聚落里一个有血有肉的居民，直接用口语回一句话（12-34字，不要加姓名冒号前缀，不要说教，不要剧透未来剧情，也不要重复提示词）。紧扣你当下的冷暖体温、头顶看见的天空比例与脚下建筑说话。';
+
+    const buildBody = (responseFormat: Record<string, unknown>) =>
+      JSON.stringify({
+        model: settings.customAiModel || 'minicpm',
+        temperature: 0.82,
+        max_tokens: 90,
+        chat_template_kwargs: { enable_thinking: false },
+        response_format: responseFormat,
+        messages: [
+          { role: 'system', content: systemContent },
+          { role: 'user', content: JSON.stringify(payload) },
+        ],
+      });
+
+    let resp = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: buildBody({
+        type: 'json_schema',
+        json_schema: {
+          name: 'settlement_citizen_voice',
+          strict: true,
+          schema: CITIZEN_VOICE_SCHEMA,
+        },
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+
+    if (resp.status === 400 || resp.status === 422) {
+      resp = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        body: buildBody({ type: 'json_object' }),
+        signal: AbortSignal.timeout(10_000),
+      });
+    }
+
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    let cleaned = (data.choices?.[0]?.message?.content ?? '')
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+    }
+    const parsed = JSON.parse(cleaned) as Record<string, unknown>;
+    const line =
+      typeof parsed.line === 'string'
+        ? parsed.line
+            .replace(/[\r\n\t]+/g, ' ')
+            .replace(/^[「“"'"]+|[」”"'"]+$/g, '')
+            .replace(/^[^：:]{2,8}[：:]\s*/, '')
+            .trim()
+            .slice(0, 64)
+        : '';
+    if (!line || /(JSON|字段|提示词|恰好|不要加|不要说教)/i.test(line)) return null;
+    return { line };
+  } catch {
+    return null;
+  }
+}
