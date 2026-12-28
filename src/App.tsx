@@ -37,11 +37,24 @@ import {
   ExperiencerHUD,
   type ExperiencerChoice,
 } from './components/experiencer/ExperiencerHUD';
+import { BowlSkyTheaterOverlay } from './components/BowlSkyTheaterOverlay';
+import {
+  applyBowlSkyChoice,
+  BOWL_SKY_CONTROLLING_IDEA,
+  buildBowlSkyEpiphany,
+  createBowlSkyStoryState,
+  getBowlSkyActScene,
+  getBowlSkyProtagonistName,
+  getMossTag,
+  type BowlSkyActChoice,
+  type BowlSkyStoryState,
+} from './engine/bowlSkyStoryEngine';
 import {
   createInitialTectonicState,
   enrichLatestStoryRecord,
   evolveCulturalTectonics,
   INEVITABILITY_THESES,
+  TECTONIC_META,
   type CulturalTectonicState,
   type InevitabilityThesis,
 } from './engine/storyLogicEngine';
@@ -66,6 +79,7 @@ import { ParticipantForgeModal } from './components/ParticipantForgeModal';
 import { SettingsModal } from './components/SettingsModal';
 import { isOfflineFileProtocol } from './config/releaseConfig';
 import {
+  callFinalStoryEpiphany,
   callOptionalCustomAiDirector,
   clearRunSnapshot,
   loadRunSnapshot,
@@ -93,6 +107,7 @@ import {
   nourishAndEvolveSeeds,
   PARADIGM_TRACKS,
   plantSeedFromChoice,
+  synthesizeParticipantPersona,
   type LivingEventSeed,
   type ParadigmTrackId,
   type ParticipantPersona,
@@ -418,6 +433,26 @@ export default function App() {
   const [localDirectorStatus, setLocalDirectorStatus] = useState<'idle' | 'thinking' | 'live'>('idle');
   const directorReqSeqRef = useRef<number>(0);
   const storyMemoryRef = useRef<string[]>([]);
+  const [bowlSkyIntroOpen, setBowlSkyIntroOpen] = useState<boolean>(false);
+  const [bowlSkyState, setBowlSkyState] = useState<BowlSkyStoryState | null>(null);
+  const [bowlSkyEpiphanyOpen, setBowlSkyEpiphanyOpen] = useState<boolean>(false);
+  const [epiphanyLiveReply, setEpiphanyLiveReply] = useState<{
+    descendantReply: string;
+    mirrorReflection: string;
+  } | null>(null);
+  const [epiphanyBusy, setEpiphanyBusy] = useState<boolean>(false);
+  const bowlSkyActSnapshotsRef = useRef<
+    Partial<
+      Record<
+        2 | 3,
+        {
+          story: BowlSkyStoryState;
+          tectonic: CulturalTectonicState;
+          overrides: Record<string, GeneControlState>;
+        }
+      >
+    >
+  >({});
   const [funToast, setFunToast] = useState<{
     id: number;
     tag: string;
@@ -705,6 +740,7 @@ export default function App() {
   );
 
   const activeDilemma = useMemo(() => {
+    if (bowlSkyState?.active) return null;
     if (gameState !== 'playing') return null;
     if (activeMicroDive || mirrorReportOpen || finaleTourActive) return null;
     return resolveCrossroadsDilemma({
@@ -715,6 +751,7 @@ export default function App() {
       chaosMirror: treeModel.chaosMirror,
     });
   }, [
+    bowlSkyState?.active,
     gameState,
     activeMicroDive,
     mirrorReportOpen,
@@ -1617,6 +1654,405 @@ export default function App() {
     [participant, soundEnabled, emitMirrorComment],
   );
 
+  const bowlSkyCurrentScene = useMemo(
+    () => (bowlSkyState?.active ? getBowlSkyActScene(bowlSkyState) : null),
+    [bowlSkyState],
+  );
+  const bowlSkyEpiphany = useMemo(
+    () => (bowlSkyState?.active ? buildBowlSkyEpiphany(bowlSkyState) : null),
+    [bowlSkyState],
+  );
+
+  const handleBeginBowlSkyStory = useCallback(
+    (input: { playerName: string; playerRole: string; playerMotto: string }) => {
+      const nextStory = createBowlSkyStoryState(input);
+      const act1 = getBowlSkyActScene(nextStory, 1);
+      const persona = synthesizeParticipantPersona({
+        name: nextStory.playerName,
+        profession: nextStory.playerRole,
+        coreValue: '生存务实',
+        motto: nextStory.playerMotto,
+        paradigm: 'chemical_wetware',
+      });
+      const baseThesis = INEVITABILITY_THESES[0];
+      const nextTectonic = createInitialTectonicState(baseThesis);
+
+      bowlSkyActSnapshotsRef.current = {};
+      setBowlSkyState(nextStory);
+      setBowlSkyIntroOpen(false);
+      setBowlSkyEpiphanyOpen(false);
+      setEpiphanyLiveReply(null);
+      setParticipant(persona);
+      setActiveParadigmId('chemical_wetware');
+      setActivePresetId('custom');
+      setOverrides({});
+      setTectonicState(nextTectonic);
+      setLivingSeeds(createInitialSeedEcosystem(persona, 'chemical_wetware'));
+      setSelectedEpoch(1);
+      setSplitRatio(0);
+      setIsPlayingTimeline(false);
+      setUiMode('experiencer');
+      setGameState('playing');
+      setLocalDirectorStatus('idle');
+      storyMemoryRef.current = [
+        `E1 寒冬权宜:[${nextStory.playerName}/${nextStory.playerRole}] 口头禅「${nextStory.playerMotto}」 -> ${act1.headline}`,
+      ];
+      setCurrentSituation({
+        headline: `${act1.code} · ${act1.headline}`,
+        narrative: act1.narrative,
+        choices: act1.choices.map((c) => ({
+          id: c.id,
+          proposer: c.proposer,
+          label: c.label,
+          prompt: c.prompt,
+          tone: c.tone,
+        })),
+      });
+      setCivLmHistory([{ epoch: 1, token: 'ERA_E1', label: '第一幕·寒冬权宜' }]);
+      setWhispers([
+        {
+          id: `bs_intro_w_${Date.now()}`,
+          speaker: '老陶匠',
+          text: '外头雪下得封门了，先保住窑火，缝里那撮绿苔别急着管。',
+          tone: 'wonder',
+          worldPos: { x: -6.2, y: 1.5, z: 5.2 },
+          createdAt: Date.now(),
+          durationMs: 7500,
+        },
+      ]);
+      soundFx.setAmbientActive(soundEnabled);
+      soundFx.playMutation();
+      emitMirrorComment({ kind: 'trial_start', scenarioTitle: '碗口大的天' }, 1);
+      showFunToast('五幕主线开启', '《碗口大的天》· 第一幕', act1.yearsElapsed, 150);
+    },
+    [soundEnabled, emitMirrorComment],
+  );
+
+  const handleApplyBowlSkyActChoice = useCallback(
+    (choice: BowlSkyActChoice) => {
+      if (!bowlSkyState || !bowlSkyState.active || bowlSkyState.completed) return;
+      const curAct = bowlSkyState.currentAct;
+      const sceneBefore = getBowlSkyActScene(bowlSkyState, curAct);
+
+      // Snapshot at start of Act 2 or Act 3 so player can rewind and witness the opposite Chekhov branch
+      if (curAct === 2 || curAct === 3) {
+        bowlSkyActSnapshotsRef.current[curAct] = {
+          story: bowlSkyState,
+          tectonic: tectonicState,
+          overrides: { ...overrides },
+        };
+      }
+
+      const nextOverrides = choice.overridePatch
+        ? { ...overrides, ...choice.overridePatch }
+        : overrides;
+      if (choice.overridePatch) {
+        setActivePresetId('custom');
+        setOverrides(nextOverrides);
+      }
+
+      const nextStory = applyBowlSkyChoice(bowlSkyState, choice);
+      setBowlSkyState(nextStory);
+
+      // Force the scripted tectonic programs to the front so 3D architecture visibly reshapes every Act
+      const evolved = evolveCulturalTectonics(tectonicState, {
+        prompt: choice.prompt,
+        epoch: curAct,
+        nutrientKind:
+          choice.tone === 'kind'
+            ? 'empathy'
+            : choice.tone === 'shortcut'
+              ? 'stress'
+              : 'paradigm',
+        sampledOutcome:
+          choice.mossEffect === 'mutate_d'
+            ? 'OUT_MUTATE_D'
+            : choice.nextVerdict === 'converging'
+              ? 'OUT_BACKLASH_A'
+              : 'OUT_TENSION',
+        actor: sceneBefore.protagonistName,
+        headline: choice.label,
+        narrative: choice.causalMechanism,
+        verdictHint: choice.nextVerdict,
+        tectonicNote: choice.tectonicShiftNote,
+        earthComparison: choice.earthEcho,
+      });
+
+      const allowMutantChimera =
+        choice.mossEffect === 'mutate_d' || bowlSkyState.mossStatus === 'mutated_d';
+      const forcedPrograms = [...choice.tectonicUnlock, ...evolved.activePrograms]
+        .filter((p) => allowMutantChimera || p !== 'mutant_hybrid_chimera')
+        .filter((p, idx, arr) => arr.indexOf(p) === idx)
+        .slice(0, 3);
+      const primaryMeta = TECTONIC_META[forcedPrograms[0] ?? 'clay_windowless_vaults'];
+      const nextTectonic: CulturalTectonicState = {
+        ...evolved,
+        activePrograms: forcedPrograms,
+        dominantSocial: primaryMeta.socialId,
+        socialFormLabel: primaryMeta.socialLabel,
+        materialTectonicsLabel: forcedPrograms
+          .slice(0, 2)
+          .map((id) => TECTONIC_META[id].name)
+          .join(' + '),
+      };
+      setTectonicState(nextTectonic);
+
+      // 3D Miracles, whispers & living seeds
+      triggerMiracle(
+        choice.mossEffect === 'mutate_d'
+          ? 'singularity_beam'
+          : choice.mossEffect === 'purge'
+            ? 'knockout_fracture'
+            : 'epoch_bloom',
+        primaryMeta.accentHex,
+      );
+      const nowMs = Date.now();
+      setWhispers(
+        choice.whispers.slice(0, 2).map((raw, idx) => {
+          const split = splitCitizenWhisper(raw, idx === 0 ? choice.proposer : '街坊路人');
+          return {
+            id: `bs_w_${nowMs}_${idx}`,
+            speaker: split.speaker,
+            text: split.text,
+            tone: choice.nextVerdict === 'converging' ? ('alarm' as const) : ('wonder' as const),
+            worldPos:
+              idx === 0
+                ? { x: -6.2, y: 1.5, z: 5.2 }
+                : { x: 6.2, y: 1.9, z: 4.8 },
+            createdAt: nowMs,
+            durationMs: 9000,
+          };
+        }),
+      );
+      evolveLivingSeeds({
+        kind:
+          choice.tone === 'kind'
+            ? 'empathy'
+            : choice.tone === 'shortcut'
+              ? 'stress'
+              : 'paradigm',
+        intensity: 24,
+        epoch: curAct,
+        note: choice.label,
+      });
+      setLiveFeed((prev) => [
+        {
+          id: nowMs,
+          tag: `第${curAct}幕 · ${sceneBefore.protagonistName}`,
+          text: `${choice.label} — ${choice.causalMechanism}`,
+          tone:
+            choice.mossEffect === 'mutate_d'
+              ? 'mutation'
+              : choice.nextVerdict === 'converging'
+                ? 'savage'
+                : 'respect',
+          epoch: curAct,
+          elapsedSec: Math.round(Math.max(0, (Date.now() - runStartMsRef.current) / 1000)),
+        },
+        ...prev.slice(0, 29),
+      ]);
+      storyMemoryRef.current = [
+        ...storyMemoryRef.current.slice(-3),
+        `E${curAct} ${sceneBefore.protagonistName} 选择:[${choice.label}] -> ${choice.causalMechanism}`,
+      ];
+      setSelectedEpoch(nextStory.currentAct);
+      soundFx.playEpochAdvance(nextStory.currentAct);
+      bumpPulse();
+
+      const nextScene = getBowlSkyActScene(nextStory, nextStory.currentAct);
+      setCurrentSituation({
+        headline: `${nextScene.code} · ${nextScene.headline}`,
+        narrative: nextScene.narrative,
+        choices: nextScene.choices.map((c) => ({
+          id: c.id,
+          proposer: c.proposer,
+          label: c.label,
+          prompt: c.prompt,
+          tone: c.tone,
+        })),
+      });
+
+      if (nextStory.currentAct === 5) {
+        // Reveal 50/50 Dual-Island Mirror Curtain directly above bottom Epiphany theater!
+        setSplitRatio(0.5);
+        setBowlSkyEpiphanyOpen(true);
+        setEpiphanyLiveReply(null);
+        showFunToast('终幕 · 双岛照见', '左侧 0 号地球 · 右侧你的镜像城邦', '120 年已至', 300);
+        return;
+      }
+
+      // Optional non-blocking MiniCPM atmosphere whisper (never overwrites scripted choices!)
+      if (userSettings.customAiBaseUrl) {
+        const reqSeq = ++directorReqSeqRef.current;
+        setLocalDirectorStatus('thinking');
+        void callOptionalCustomAiDirector(userSettings, {
+          prompt: choice.prompt,
+          epoch: nextStory.currentAct,
+          personaName: nextScene.protagonistName,
+          profession: nextScene.protagonistRole,
+          paradigmName: PARADIGM_TRACKS[activeParadigmId].name,
+          civilizationTitle: treeModel.culturalEvolution.displayCivilizationName,
+          recentStory: storyMemoryRef.current.slice(-4),
+          isGenerationJump: true,
+          storyModeTitle: '碗口大的天',
+          actCode: nextScene.code,
+          actTitle: nextScene.title,
+          playerIdentity: `${nextStory.playerName}（${nextStory.playerRole}）`,
+          playerMotto: nextStory.playerMotto,
+          chekhovSeedNote: `青苔伏笔当前状态：${getMossTag(nextStory.mossStatus)}`,
+          thesisQuestion: tectonicState.thesis.question,
+          activeTectonics: nextTectonic.materialTectonicsLabel,
+          socialFormLabel: nextTectonic.socialFormLabel,
+          convergenceScore: nextTectonic.convergenceScore,
+          sampledOutcome: choice.nextVerdict === 'converging' ? '宿命收敛' : '历史破壁',
+          topAttribution: choice.earthEcho,
+          locale,
+        }).then((custom) => {
+          if (reqSeq !== directorReqSeqRef.current) return;
+          if (custom?.citizenWhispers && custom.citizenWhispers.length > 0) {
+            const whisperNow = Date.now();
+            setWhispers(
+              custom.citizenWhispers.slice(0, 2).map((raw, idx) => {
+                const split = splitCitizenWhisper(raw, locale === 'en' ? 'Citizen' : '后代路人');
+                return {
+                  id: `local_llm_${whisperNow}_${idx}`,
+                  speaker: split.speaker,
+                  text: split.text,
+                  tone: 'wonder' as const,
+                  worldPos:
+                    idx === 0
+                      ? { x: -6.2, y: 1.5, z: 5.2 }
+                      : { x: 6.2, y: 1.9, z: 4.8 },
+                  createdAt: whisperNow,
+                  durationMs: 9000,
+                };
+              }),
+            );
+            setLocalDirectorStatus('live');
+          } else {
+            setLocalDirectorStatus('idle');
+          }
+        });
+      }
+    },
+    [
+      bowlSkyState,
+      tectonicState,
+      overrides,
+      userSettings,
+      activeParadigmId,
+      treeModel.culturalEvolution.displayCivilizationName,
+      locale,
+      triggerMiracle,
+      evolveLivingSeeds,
+      bumpPulse,
+    ],
+  );
+
+  const handleRewindBowlSkyAct = useCallback(
+    (targetAct: 2 | 3) => {
+      const snap = bowlSkyActSnapshotsRef.current[targetAct];
+      if (snap) {
+        setBowlSkyState(snap.story);
+        setTectonicState(snap.tectonic);
+        setOverrides(snap.overrides);
+        const scene = getBowlSkyActScene(snap.story, targetAct);
+        setCurrentSituation({
+          headline: `${scene.code} · ${scene.headline}`,
+          narrative: scene.narrative,
+          choices: scene.choices.map((c) => ({
+            id: c.id,
+            proposer: c.proposer,
+            label: c.label,
+            prompt: c.prompt,
+            tone: c.tone,
+          })),
+        });
+      } else if (bowlSkyState) {
+        const fallback: BowlSkyStoryState = {
+          ...bowlSkyState,
+          currentAct: targetAct,
+          completed: false,
+          mossStatus: targetAct === 2 ? 'intact' : bowlSkyState.mossStatus,
+          records: bowlSkyState.records.filter((r) => r.act < targetAct),
+        };
+        setBowlSkyState(fallback);
+        const scene = getBowlSkyActScene(fallback, targetAct);
+        setCurrentSituation({
+          headline: `${scene.code} · ${scene.headline}`,
+          narrative: scene.narrative,
+          choices: scene.choices.map((c) => ({
+            id: c.id,
+            proposer: c.proposer,
+            label: c.label,
+            prompt: c.prompt,
+            tone: c.tone,
+          })),
+        });
+      }
+      setSelectedEpoch(targetAct);
+      setSplitRatio(0);
+      setBowlSkyEpiphanyOpen(false);
+      setEpiphanyLiveReply(null);
+      bumpPulse();
+      showFunToast(
+        '时光回溯',
+        targetAct === 2 ? '回到第二幕 · 重选那捧青苔' : '回到第三幕 · 重看碗口大的天',
+        '看看不同的选择会劈开怎样的天空',
+        50,
+      );
+    },
+    [bowlSkyState, bumpPulse],
+  );
+
+  const handleSubmitEpiphanyClosing = useCallback(
+    async (closingStatement: string) => {
+      if (!bowlSkyState) return;
+      const updated = { ...bowlSkyState, closingStatement };
+      setBowlSkyState(updated);
+      const epiphany = buildBowlSkyEpiphany(updated);
+
+      if (!userSettings.customAiBaseUrl) {
+        setEpiphanyLiveReply({
+          descendantReply: `${updated.playerName}，我听见了你的话：「${closingStatement}」。${epiphany.descendantWords}`,
+          mirrorReflection: epiphany.mirrorReflection,
+        });
+        return;
+      }
+
+      setEpiphanyBusy(true);
+      try {
+        const res = await callFinalStoryEpiphany(userSettings, {
+          storyTitle: '碗口大的天',
+          controllingIdea: BOWL_SKY_CONTROLLING_IDEA,
+          playerName: updated.playerName,
+          playerRole: updated.playerRole,
+          playerMotto: updated.playerMotto,
+          descendantName: epiphany.descendantName,
+          verdictTitle: epiphany.verdictTitle,
+          mossStatus: getMossTag(updated.mossStatus),
+          closingStatement,
+          memoirSummary: epiphany.memoirLines.map(
+            (m) => `第${m.act}幕 ${m.protagonist}: ${m.decision}（${m.mossTag}）`,
+          ),
+          locale,
+        });
+        if (res) {
+          setEpiphanyLiveReply(res);
+          setLocalDirectorStatus('live');
+        } else {
+          setEpiphanyLiveReply({
+            descendantReply: `${updated.playerName}，我听见了你的话：「${closingStatement}」。${epiphany.descendantWords}`,
+            mirrorReflection: epiphany.mirrorReflection,
+          });
+        }
+      } finally {
+        setEpiphanyBusy(false);
+      }
+    },
+    [bowlSkyState, userSettings, locale],
+  );
+
   const runCivLmTurn = useCallback(
     async (rawPrompt: string) => {
       const prompt = rawPrompt.trim();
@@ -1924,6 +2360,18 @@ export default function App() {
   );
 
   const handleAdvanceExperiencerGen = useCallback(() => {
+    if (bowlSkyState?.active) {
+      if (bowlSkyState.currentAct >= 5) {
+        setSplitRatio(0.5);
+        setBowlSkyEpiphanyOpen(true);
+        return;
+      }
+      const scene = getBowlSkyActScene(bowlSkyState);
+      if (scene.choices.length > 0) {
+        handleApplyBowlSkyActChoice(scene.choices[0]);
+      }
+      return;
+    }
     if (selectedEpoch >= 5) {
       setUiMode('god_observatory');
       setActiveLens('mirror');
@@ -2075,6 +2523,8 @@ export default function App() {
     currentSnapshot.hormones.oxy,
     tectonicState,
     locale,
+    bowlSkyState,
+    handleApplyBowlSkyActChoice,
   ]);
 
   const handleInteractSeed = useCallback(
@@ -3753,7 +4203,14 @@ export default function App() {
         {gameState === 'playing' && uiMode === 'experiencer' && (
           <ExperiencerHUD
             participant={participant}
-            currentGen={fiveGenLineage[selectedEpoch - 1] ?? fiveGenLineage[0]}
+            currentGen={
+              bowlSkyState?.active
+                ? {
+                    ...(fiveGenLineage[selectedEpoch - 1] ?? fiveGenLineage[0]),
+                    memberName: getBowlSkyProtagonistName(bowlSkyState, selectedEpoch),
+                  }
+                : fiveGenLineage[selectedEpoch - 1] ?? fiveGenLineage[0]
+            }
             epoch={selectedEpoch}
             orderScore={currentSnapshot.hormones.cor}
             heartScore={currentSnapshot.hormones.oxy}
@@ -3764,6 +4221,20 @@ export default function App() {
             situation={currentSituation}
             lastInference={lastCivLmInference}
             tectonicState={tectonicState}
+            storyModeActive={Boolean(bowlSkyState?.active)}
+            bowlSkyBanner={
+              bowlSkyCurrentScene && bowlSkyState?.active
+                ? {
+                    actCode: bowlSkyCurrentScene.code,
+                    actTitle: bowlSkyCurrentScene.title,
+                    protagonistName: bowlSkyCurrentScene.protagonistName,
+                    mossTag: getMossTag(bowlSkyState.mossStatus),
+                    mossStatus: bowlSkyState.mossStatus,
+                    chekhovHint: bowlSkyCurrentScene.chekhovHint,
+                    deadEndAlert: bowlSkyCurrentScene.deadEndAlert,
+                  }
+                : null
+            }
             seeds={livingSeeds}
             godHandTool={godHandTool}
             promptBusy={promptBusy}
@@ -3774,6 +4245,14 @@ export default function App() {
               void runCivLmTurn(p);
             }}
             onPickChoice={(ch) => {
+              if (bowlSkyState?.active && !bowlSkyState.completed) {
+                const actScene = getBowlSkyActScene(bowlSkyState);
+                const matched = actScene.choices.find((c) => c.id === ch.id);
+                if (matched) {
+                  handleApplyBowlSkyActChoice(matched);
+                  return;
+                }
+              }
               void runCivLmTurn(ch.prompt);
             }}
             onRollSurprise={handleSpinChaosRoulette}
@@ -3926,7 +4405,53 @@ export default function App() {
           }}
           onOpenParticipantForge={() => setParticipantModalOpen(true)}
           onStartInevitabilityThesis={handleStartInevitabilityThesis}
+          onOpenBowlSkyStory={() => setBowlSkyIntroOpen(true)}
           onLaunchMystery={handleLaunchMystery}
+        />
+      )}
+
+      {/* BOWL-SKY 5-ACT INTRO OVERLAY */}
+      {bowlSkyIntroOpen && (
+        <BowlSkyTheaterOverlay
+          mode="intro"
+          onClose={() => setBowlSkyIntroOpen(false)}
+          onBegin={handleBeginBowlSkyStory}
+        />
+      )}
+
+      {/* BOWL-SKY ACT 5 DUAL-ISLAND EPIPHANY THEATER (Top 52% open for 50/50 3D Mirror!) */}
+      {gameState === 'playing' && bowlSkyEpiphanyOpen && bowlSkyState?.active && bowlSkyEpiphany && (
+        <BowlSkyTheaterOverlay
+          mode="epiphany"
+          state={bowlSkyState}
+          epiphany={bowlSkyEpiphany}
+          epiphanyLiveReply={epiphanyLiveReply}
+          epiphanyBusy={epiphanyBusy}
+          onSubmitClosing={(txt) => {
+            void handleSubmitEpiphanyClosing(txt);
+          }}
+          onRewindAct={handleRewindBowlSkyAct}
+          onUnlockSandbox={() => {
+            setBowlSkyEpiphanyOpen(false);
+            setBowlSkyState(null);
+            setSplitRatio(0);
+            setCurrentSituation({
+              headline: '自由追问沙盘已解锁',
+              narrative: '你已完成《碗口大的天》五幕传承。现在可以继续用任意自然语言重写这座城邦的物理法则与空间构造。',
+              choices: INEVITABILITY_THESES[0].initialProposals.map((p) => ({
+                id: p.id,
+                proposer: p.proposer,
+                label: p.label,
+                prompt: p.prompt,
+                tone: p.tone,
+              })),
+            });
+          }}
+          onOpenVerdictPoster={() => {
+            setBowlSkyEpiphanyOpen(false);
+            setUiMode('god_observatory');
+            setActiveLens('mirror');
+          }}
         />
       )}
 
@@ -3995,7 +4520,7 @@ export default function App() {
       />
 
       <BoomerangVerdictBanner
-        seed={activeBoomerangSeed}
+        seed={bowlSkyState?.active ? null : activeBoomerangSeed}
         persona={participant}
         onResolveChoice={handleResolveBoomerangChoice}
         onClose={() => setActiveBoomerangSeed(null)}

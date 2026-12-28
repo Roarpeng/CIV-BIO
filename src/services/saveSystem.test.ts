@@ -128,14 +128,14 @@ test('parseLocalDirectorJson strips think tags, fences, and normalizes nextChoic
     JSON.stringify({
       sceneHeadline: '霉斑涨房租',
       nextChoices: [
-        { label: '发除霉石灰', prompt: '免费给居民分发除霉石灰', tone: 'kind' },
-        { label: '收租捷径', prompt: '按霉斑收税', tone: 'shortcut' },
-        { label: '加倍疯狂异变', prompt: '把霉菌养大', tone: 'bold' },
+        { label: '温和', prompt: '免费给居民分发除霉石灰', tone: 'kind' },
+        { label: '投机', prompt: '按霉斑收税', tone: 'shortcut' },
+        { label: '激进', prompt: '把霉菌养大', tone: 'bold' },
       ],
     }),
   );
   assert.equal(echoed?.nextChoices?.length, 3);
-  assert.equal(echoed?.nextChoices?.[0].label, '发除霉石灰');
+  assert.equal(echoed?.nextChoices?.[0].label, '免费给居民分发除霉石灰');
   assert.equal(echoed?.nextChoices?.[1].label, '按霉斑收税');
   assert.equal(echoed?.nextChoices?.[2].label, '把霉菌养大');
 
@@ -148,6 +148,7 @@ test('parseLocalDirectorJson strips think tags, fences, and normalizes nextChoic
       citizenWhispers: [
         "王婶：这些补货根本不是买，是种债。' 老李：'我们欠的不是钱，是空气里的信用。",
         'nextChoices**：1) 尝试用赊账券兑换实物（偏温和）；2) 开发‘赊账抵债’系统',
+        '恰好2条完整口语句，开头写具体姓名或街坊身份（用全角冒号引出台词，禁止以逗号结尾，各10-24字',
       ],
       nextChoices: [
         { proposer: '菜市摊主', label: '发石灰粉除霉', prompt: '免费给居民发石灰粉除霉', tone: 'kind' },

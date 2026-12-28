@@ -54,6 +54,16 @@ interface ExperiencerHUDProps {
   };
   lastInference: CivLmInferenceResult | null;
   tectonicState?: CulturalTectonicState;
+  bowlSkyBanner?: {
+    actCode: string;
+    actTitle: string;
+    protagonistName: string;
+    mossTag: string;
+    mossStatus: 'intact' | 'trimmed' | 'purged' | 'mutated_d';
+    chekhovHint: string;
+    deadEndAlert?: boolean;
+  } | null;
+  storyModeActive?: boolean;
   seeds: LivingEventSeed[];
   godHandTool: GodHandToolId;
   promptBusy: boolean;
@@ -99,6 +109,8 @@ export function ExperiencerHUD({
   situation,
   lastInference,
   tectonicState,
+  bowlSkyBanner,
+  storyModeActive = false,
   seeds,
   godHandTool,
   promptBusy,
@@ -182,7 +194,17 @@ export function ExperiencerHUD({
             onClick={onAdvanceGeneration}
             className="h-8 px-2.5 bg-[#D9B166] hover:bg-[#E7C47D] text-[#090D16] font-bold text-[11px] sm:text-xs flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
           >
-            <span>{epoch >= 5 ? t.expFinalGavel : t.expNextGen}</span>
+            <span>
+              {storyModeActive
+                ? epoch === 4
+                  ? '双岛照见 · 终幕'
+                  : epoch >= 5
+                    ? '打开双岛照见'
+                    : '下一幕'
+                : epoch >= 5
+                  ? t.expFinalGavel
+                  : t.expNextGen}
+            </span>
             <ArrowRight className="w-3.5 h-3.5 shrink-0" />
           </button>
         </div>
@@ -268,11 +290,49 @@ export function ExperiencerHUD({
             </div>
           )}
 
-          {tectonicState && (
+          {(tectonicState || bowlSkyBanner) && (
             <div
               data-testid="exp-tectonic-strip"
               className="pointer-events-auto max-w-[820px] w-full bg-[#090F1D]/92 border border-[#D9B166]/30 px-2.5 py-1 flex flex-col gap-1"
             >
+              {bowlSkyBanner && (
+                <div
+                  data-testid="exp-bowl-sky-banner"
+                  className={`flex flex-wrap items-center justify-between gap-x-2.5 gap-y-0.5 pb-1 border-b border-[#F4EFE3]/10 text-[10.5px] ${
+                    bowlSkyBanner.deadEndAlert ? 'text-[#FECACA]' : 'text-[#FDE68A]'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="px-1.5 py-0 bg-[#1B1509] border border-[#D9B166]/45 font-mono text-[9.5px] text-[#FDE68A] shrink-0">
+                      {bowlSkyBanner.actCode}
+                    </span>
+                    <span className="font-semibold text-[#FAF6EC] shrink-0">
+                      {bowlSkyBanner.actTitle}
+                    </span>
+                    <span className="text-[#94A3B8] font-mono truncate">
+                      · {bowlSkyBanner.protagonistName}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="hidden md:inline text-[10px] text-[#CBD5E1] truncate max-w-[310px]">
+                      {bowlSkyBanner.chekhovHint}
+                    </span>
+                    <span
+                      data-testid="exp-moss-status-tag"
+                      className={`px-1.5 py-0 border font-mono text-[9.5px] shrink-0 ${
+                        bowlSkyBanner.mossStatus === 'mutated_d'
+                          ? 'bg-[#1D1032] border-[#C084FC]/70 text-[#E9D5FF]'
+                          : bowlSkyBanner.mossStatus === 'purged'
+                            ? 'bg-[#2C1016] border-[#FB7185]/70 text-[#FECDD3]'
+                            : 'bg-[#0C2523] border-[#5EEAD4]/60 text-[#99F6E4]'
+                      }`}
+                    >
+                      伏笔：{bowlSkyBanner.mossTag}
+                    </span>
+                  </div>
+                </div>
+              )}
+              {tectonicState && (
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10.5px]">
                 <div className="flex items-center gap-2 min-w-0">
                   <Building2 className="w-3.5 h-3.5 text-[#FDE68A] shrink-0" />
@@ -323,8 +383,9 @@ export function ExperiencerHUD({
                   </button>
                 </div>
               </div>
+              )}
 
-              {chainOpen && (
+              {tectonicState && chainOpen && (
                 <div
                   data-testid="exp-causal-chain-drawer"
                   className="pt-1.5 mt-0.5 border-t border-[#F4EFE3]/10 space-y-1 max-h-40 overflow-y-auto"

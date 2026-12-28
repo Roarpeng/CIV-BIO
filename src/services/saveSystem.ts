@@ -189,7 +189,7 @@ export function parseLocalDirectorJson(rawContent: string): LocalDirectorEnrichm
       : undefined;
 
   const whisperLeakRe =
-    /(nextChoices|sceneHeadline|sceneNarrative|citizenWhispers|\*\*|```|(?:^|\s)[123]\)|（偏温和|（偏投机|（偏激进|tone\s*[:=]|prompt\s*[:=]|label\s*[:=])/i;
+    /(nextChoices|sceneHeadline|sceneNarrative|citizenWhispers|恰好\s*\d+\s*条|开头写具体姓名|全角冒号|禁止以逗号结尾|各\s*\d+-\d+\s*字|\*\*|```|(?:^|\s)[123]\)|（偏温和|（偏投机|（偏激进|tone\s*[:=]|prompt\s*[:=]|label\s*[:=])/i;
   const rawWhispers = Array.isArray(obj.citizenWhispers) ? obj.citizenWhispers : [];
   const cleanWhispers: string[] = [];
   const seenWhispers = new Set<string>();
@@ -220,7 +220,8 @@ export function parseLocalDirectorJson(rawContent: string): LocalDirectorEnrichm
   const nextChoices: LocalDirectorChoice[] = [];
   const placeholderRe =
     /(字按钮|具体动作|短按钮|\.\.\.|待填|示例|加倍疯狂异变|温和兜底|激进加码|逐利方案|收租捷径)/;
-  const exactMetaLabelRe = /^(激进实验|温和补救|投机获利|激进加码|温和兜底|逐利方案|收租捷径|加倍疯狂异变)$/;
+  const exactMetaLabelRe =
+    /^(激进实验|温和补救|投机获利|激进加码|温和兜底|逐利方案|收租捷径|加倍疯狂异变|温和|投机|激进|保守|补救|妥协|默认|实验)$/;
   const toneWordRe = /^(kind|shortcut|bold)$/i;
   for (let i = 0; i < rawChoices.length && nextChoices.length < 3; i += 1) {
     const item = rawChoices[i];
@@ -404,6 +405,12 @@ export async function callOptionalCustomAiDirector(
     activeTectonics?: string;
     socialFormLabel?: string;
     convergenceScore?: number;
+    storyModeTitle?: string;
+    actCode?: string;
+    actTitle?: string;
+    playerIdentity?: string;
+    playerMotto?: string;
+    chekhovSeedNote?: string;
     sampledOutcome: string;
     topAttribution: string;
     locale?: 'zh' | 'en';
@@ -482,6 +489,119 @@ export async function callOptionalCustomAiDirector(
     };
     const raw = data.choices?.[0]?.message?.content ?? '';
     return parseLocalDirectorJson(raw);
+  } catch {
+    return null;
+  }
+}
+
+const EPIPHANY_RESPONSE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['descendantReply', 'mirrorReflection'],
+  properties: {
+    descendantReply: { type: 'string' },
+    mirrorReflection: { type: 'string' },
+  },
+} as const;
+
+export async function callFinalStoryEpiphany(
+  settings: AppUserSettings,
+  payload: {
+    storyTitle: string;
+    controllingIdea: string;
+    playerName: string;
+    playerRole: string;
+    playerMotto: string;
+    descendantName: string;
+    verdictTitle: string;
+    mossStatus: string;
+    closingStatement: string;
+    memoirSummary: string[];
+    locale?: 'zh' | 'en';
+  },
+): Promise<{ descendantReply: string; mirrorReflection: string } | null> {
+  const baseUrl = settings.customAiBaseUrl.replace(/\/+$/, '');
+  if (!baseUrl) return null;
+  try {
+    const parsedUrl = new URL(baseUrl);
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') return null;
+  } catch {
+    return null;
+  }
+
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (settings.customAiApiKey) {
+      headers.Authorization = `Bearer ${settings.customAiApiKey}`;
+    }
+
+    const systemContent =
+      payload.locale === 'en'
+        ? `You are the 5th-generation descendant ${payload.descendantName} standing beneath the Mirror World sky, responding directly to your 1st-generation ancestor ${payload.playerName}'s closing statement. Be sharp, grounded, emotionally resonant, zero clichés.\n- descendantReply: 2 concrete sentences replying to the ancestor's words in character.\n- mirrorReflection: 1 crisp sentence tying Earth-0 (left) vs Mirror World (right) back to the controlling idea.`
+        : `你是《${payload.storyTitle}》终幕中站在双岛镜面下的第五代后人「${payload.descendantName}」，正在正面回应初代先祖「${payload.playerName}」写下的最后一句判词。语气克制、锋利、有画面感，禁止空洞鸡汤。\n- descendantReply: 用后人口吻直接回应先祖的判词与当年选择（2句，45-95字）\n- mirrorReflection: 用1句话对照左侧0号现实地球与右侧镜像城邦，点题核心理念（20-48字）`;
+
+    const buildBody = (responseFormat: Record<string, unknown>) =>
+      JSON.stringify({
+        model: settings.customAiModel || 'minicpm',
+        temperature: 0.72,
+        presence_penalty: 0.3,
+        max_tokens: 260,
+        chat_template_kwargs: { enable_thinking: false },
+        response_format: responseFormat,
+        messages: [
+          { role: 'system', content: systemContent },
+          { role: 'user', content: JSON.stringify(payload) },
+        ],
+      });
+
+    let resp = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: buildBody({
+        type: 'json_schema',
+        json_schema: {
+          name: 'speculum_final_epiphany',
+          strict: true,
+          schema: EPIPHANY_RESPONSE_SCHEMA,
+        },
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+
+    if (resp.status === 400 || resp.status === 422) {
+      resp = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        body: buildBody({ type: 'json_object' }),
+        signal: AbortSignal.timeout(20_000),
+      });
+    }
+
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    let cleaned = (data.choices?.[0]?.message?.content ?? '')
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+    }
+    const parsed = JSON.parse(cleaned) as Record<string, unknown>;
+    const descendantReply =
+      typeof parsed.descendantReply === 'string' && parsed.descendantReply.trim()
+        ? parsed.descendantReply.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 180)
+        : '';
+    const mirrorReflection =
+      typeof parsed.mirrorReflection === 'string' && parsed.mirrorReflection.trim()
+        ? parsed.mirrorReflection.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 120)
+        : '';
+    if (!descendantReply && !mirrorReflection) return null;
+    return { descendantReply, mirrorReflection };
   } catch {
     return null;
   }
