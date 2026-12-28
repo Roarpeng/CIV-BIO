@@ -9,6 +9,7 @@ import {
   Heart,
   Radio,
   Send,
+  Settings,
   Shield,
   ShieldCheck,
   Sparkles,
@@ -17,6 +18,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { getLocaleStrings, type AppLocale } from '../../i18n/locale';
 import {
   OUTCOME_META,
   type CivLmInferenceResult,
@@ -49,6 +51,7 @@ interface ExperiencerHUDProps {
   godHandTool: GodHandToolId;
   promptBusy: boolean;
   controlsLockedByCyano?: boolean;
+  locale?: AppLocale;
   onSubmitPrompt: (prompt: string) => void;
   onPickChoice: (choice: CompiledSituationChoice) => void;
   onRollSurprise: () => void;
@@ -58,6 +61,7 @@ interface ExperiencerHUDProps {
   onOpenParticipantForge: () => void;
   onOpenMirrorVerdict: () => void;
   onEnterGodMode: () => void;
+  onOpenSettings?: () => void;
 }
 
 const PROMPT_CHIPS = [
@@ -90,6 +94,7 @@ export function ExperiencerHUD({
   godHandTool,
   promptBusy,
   controlsLockedByCyano,
+  locale = 'zh',
   onSubmitPrompt,
   onPickChoice,
   onRollSurprise,
@@ -99,7 +104,9 @@ export function ExperiencerHUD({
   onOpenParticipantForge,
   onOpenMirrorVerdict,
   onEnterGodMode,
+  onOpenSettings,
 }: ExperiencerHUDProps) {
+  const t = getLocaleStrings(locale);
   const [inputText, setInputText] = useState('');
   const [selectedSeedId, setSelectedSeedId] = useState<string | null>(null);
 
@@ -164,7 +171,7 @@ export function ExperiencerHUD({
             onClick={onAdvanceGeneration}
             className="h-8 px-2.5 bg-[#D9B166] hover:bg-[#E7C47D] text-[#090D16] font-bold text-[11px] sm:text-xs flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
           >
-            <span>{epoch >= 5 ? '终局宣判' : `下一代`}</span>
+            <span>{epoch >= 5 ? t.expFinalGavel : t.expNextGen}</span>
             <ArrowRight className="w-3.5 h-3.5 shrink-0" />
           </button>
         </div>
@@ -173,25 +180,25 @@ export function ExperiencerHUD({
         <div className="hidden md:flex items-center gap-4 font-mono text-xs tabular-nums">
           <div className="flex items-center gap-1.5" data-testid="meter-order">
             <Shield className="w-3.5 h-3.5 text-[#D9B166]" />
-            <span className="text-[#CBD5E1]">秩序</span>
+            <span className="text-[#CBD5E1]">{t.expMeterOrder}</span>
             <strong className="text-[#FAF6EC]">{Math.round(orderScore)}</strong>
             {renderDelta(orderDelta)}
           </div>
           <div className="flex items-center gap-1.5" data-testid="meter-heart">
             <Heart className="w-3.5 h-3.5 text-[#5EEAD4]" />
-            <span className="text-[#CBD5E1]">人心</span>
+            <span className="text-[#CBD5E1]">{t.expMeterHeart}</span>
             <strong className="text-[#FAF6EC]">{Math.round(heartScore)}</strong>
             {renderDelta(heartDelta)}
           </div>
           <div className="flex items-center gap-1.5" data-testid="meter-mutation">
             <Zap className="w-3.5 h-3.5 text-[#C084FC]" />
-            <span className="text-[#CBD5E1]">异变</span>
+            <span className="text-[#CBD5E1]">{t.expMeterMut}</span>
             <strong className="text-[#E9D5FF]">{Math.round(mutationScore)}%</strong>
             {renderDelta(mutationDelta)}
           </div>
         </div>
 
-        {/* Right: Only 2 Crystal-Clear Buttons */}
+        {/* Right: Mirror / God Console / Settings */}
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
@@ -199,18 +206,29 @@ export function ExperiencerHUD({
             onClick={onOpenMirrorVerdict}
             className="h-8 px-2.5 bg-[#12192A] hover:bg-[#1C2842] border border-[#D9B166]/45 text-[#FDE68A] text-[11px] sm:text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
-            <span>掀镜子</span>
+            <span>{t.expMirrorBtn}</span>
           </button>
           <button
             type="button"
             data-testid="toggle-god-mode-btn"
             onClick={onEnterGodMode}
-            title="切入 41 基因 / 4 透镜专业观测台"
+            title={locale === 'en' ? 'Open 4-Lens God Console' : '切入 41 基因 / 4 透镜专业观测台'}
             className="h-8 px-2.5 bg-[#0E2424] hover:bg-[#163B3A] border border-[#5EEAD4]/55 text-[#99F6E4] text-[11px] sm:text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
             <Telescope className="w-3.5 h-3.5 shrink-0 text-[#5EEAD4]" />
-            <span className="hidden sm:inline">上帝后台</span>
+            <span className="hidden sm:inline">{t.expGodModeBtn}</span>
           </button>
+          {onOpenSettings && (
+            <button
+              type="button"
+              data-testid="exp-settings-btn"
+              onClick={onOpenSettings}
+              aria-label={t.settingsLabel}
+              className="h-8 w-8 bg-[#101829] hover:bg-[#1A263F] border border-[#F4EFE3]/15 flex items-center justify-center text-[#CBD5E1] cursor-pointer"
+            >
+              <Settings className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </header>
 
@@ -235,7 +253,7 @@ export function ExperiencerHUD({
           ) : (
             <div className="hidden sm:flex items-center gap-2 px-3 py-1 bg-[#090E1A]/85 border border-[#D9B166]/28 text-[11px] font-mono text-[#CBD5E1]">
               <Brain className="w-3.5 h-3.5 text-[#5EEAD4]" />
-              <span>自研 CIV-LM 神经引擎就绪 · 点 3D 建筑、拍抉择牌，或在下方直接打字改变世界</span>
+              <span>{t.expReadyBanner}</span>
             </div>
           )}
         </div>
@@ -387,8 +405,8 @@ export function ExperiencerHUD({
           className="lg:col-span-3 bg-[#0D1424] border border-[#C084FC]/30 p-2.5 flex flex-col gap-1.5"
         >
           <div className="flex items-center justify-between text-[10.5px] font-mono">
-            <span className="text-[#E9D5FF]">活体种子培养皿</span>
-            <span className="text-[#94A3B8]">点胶囊操作</span>
+            <span className="text-[#E9D5FF]">{t.expPetriTitle}</span>
+            <span className="text-[#94A3B8]">{t.expPetriHint}</span>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {seeds.slice(0, 5).map((s) => {
@@ -435,7 +453,7 @@ export function ExperiencerHUD({
         >
           <div className="flex items-center justify-between text-[10.5px] font-mono">
             <label htmlFor="experiencer-prompt-input" className="text-[#5EEAD4]">
-              直接告诉世界你想干嘛（CIV-LM 实时响应）
+              {t.expPromptLabel}
             </label>
           </div>
 
@@ -448,7 +466,7 @@ export function ExperiencerHUD({
               maxLength={100}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder="例如：废掉硅片，改用发酵池算账…"
+              placeholder={t.expPromptPlaceholder}
               className="flex-1 min-w-0 px-2.5 py-1.5 bg-[#060A13] border border-[#D9B166]/35 text-xs text-[#FAF6EC] placeholder-[#64748B] focus:outline-none focus:border-[#5EEAD4]"
             />
             <button
@@ -458,7 +476,7 @@ export function ExperiencerHUD({
               className="px-3 py-1.5 bg-[#5EEAD4] hover:bg-[#99F6E4] text-[#071412] font-bold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-45 shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>执行</span>
+              <span>{t.expPromptSubmit}</span>
             </button>
           </div>
 

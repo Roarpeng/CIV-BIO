@@ -1,0 +1,13 @@
+"AppBuild"
+{
+  "AppID" "480" // Replace with your assigned Steamworks AppID
+  "Desc" "SPECULUM: Mirror World — Production Build"
+  "ContentRoot" "../release/"
+  "BuildOutput" "../steam-build-output/"
+  "SetLive" "default"
+  "Depots"
+  {
+    "481" "depot_win64.vdf"
+    "482" "depot_linux64.vdf"
+  }
+}

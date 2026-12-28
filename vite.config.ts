@@ -5,7 +5,9 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const isElectron = process.env.VITE_ELECTRON === '1';
   return {
+    base: isElectron ? './' : '/',
     plugins: [
       react(),
       tailwindcss(),

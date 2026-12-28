@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createInitialSeedEcosystem, synthesizeParticipantPersona } from '../engine/livingSeedEngine';
+import { createInitialMirrorWeb } from '../engine/mirrorWebEngine';
+import {
+  clearRunSnapshot,
+  loadRunSnapshot,
+  loadUserSettings,
+  RUN_SAVE_KEY,
+  saveRunSnapshot,
+  saveUserSettings,
+  type RunSaveSnapshot,
+} from './saveSystem';
+import { listUnlockedSteamAchievements, STEAM_ACHIEVEMENT_MAP, unlockSteamAchievement } from './steamBridge';
+
+// Lightweight in-memory localStorage mock for Node test runner
+const mem = new Map<string, string>();
+(globalThis as unknown as { localStorage: Storage }).localStorage = {
+  getItem: (k: string) => mem.get(k) ?? null,
+  setItem: (k: string, v: string) => {
+    mem.set(k, String(v));
+  },
+  removeItem: (k: string) => {
+    mem.delete(k);
+  },
+  clear: () => {
+    mem.clear();
+  },
+  key: (i: number) => Array.from(mem.keys())[i] ?? null,
+  get length() {
+    return mem.size;
+  },
+};
+
+test('saveRunSnapshot & loadRunSnapshot round-trip full game state cleanly', () => {
+  mem.clear();
+  const persona = synthesizeParticipantPersona({
+    name: '林远舟',
+    profession: '程序员 / 算法工程师',
+    coreValue: '效率优先',
+    motto: '先跑通闭环',
+    paradigm: 'chemical_wetware',
+  });
+  const snap: RunSaveSnapshot = {
+    version: 1,
+    savedAt: 1735000000000,
+    civilizationTitle: '有氧跃迁共生体',
+    participant: persona,
+    activeParadigmId: 'chemical_wetware',
+    activePresetId: 'custom',
+    overrides: { silicon: { mode: 'knocked_out' } },
+    selectedEpoch: 3,
+    worldlineSeed: 7777,
+    livingSeeds: createInitialSeedEcosystem(persona, 'chemical_wetware'),
+    mirrorWeb: createInitialMirrorWeb(),
+    civLmHistory: [{ epoch: 1, token: 'KO_SILICON', label: '禁硅片' }],
+    uiMode: 'experiencer',
+    backlashHighlight: '生物矿化晶格神经 ↩ 活体硅晶芯片 A′',
+  };
+  assert.equal(saveRunSnapshot(snap), true);
+  const loaded = loadRunSnapshot();
+  assert.ok(loaded);
+  assert.equal(loaded?.civilizationTitle, '有氧跃迁共生体');
+  assert.equal(loaded?.selectedEpoch, 3);
+  assert.equal(loaded?.participant?.name, '林远舟');
+  assert.equal(loaded?.overrides.silicon?.mode, 'knocked_out');
+  assert.equal(loaded?.backlashHighlight, '生物矿化晶格神经 ↩ 活体硅晶芯片 A′');
+
+  clearRunSnapshot();
+  assert.equal(loadRunSnapshot(), null);
+});
+
+test('loadRunSnapshot safely recovers from corrupted JSON', () => {
+  mem.clear();
+  localStorage.setItem(`steam_cloud_${RUN_SAVE_KEY}`, '{broken json!!!');
+  assert.equal(loadRunSnapshot(), null);
+});
+
+test('user settings and Steam achievements persist locally', () => {
+  mem.clear();
+  saveUserSettings({
+    customAiBaseUrl: 'http://localhost:11434/v1',
+    customAiModel: 'llama3.2',
+    customAiApiKey: '',
+  });
+  const s = loadUserSettings();
+  assert.equal(s.customAiBaseUrl, 'http://localhost:11434/v1');
+  assert.equal(s.customAiModel, 'llama3.2');
+
+  unlockSteamAchievement('carbon_retirement');
+  unlockSteamAchievement('carbon_retirement');
+  unlockSteamAchievement('chokehold_tycoon');
+  const ach = listUnlockedSteamAchievements();
+  assert.equal(ach.length, 2);
+  assert.ok(ach.includes(STEAM_ACHIEVEMENT_MAP.carbon_retirement));
+  assert.ok(ach.includes(STEAM_ACHIEVEMENT_MAP.chokehold_tycoon));
+});

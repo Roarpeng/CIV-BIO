@@ -52,6 +52,18 @@ import { LivingSeedsDrawer } from './components/LivingSeedsDrawer';
 import { MicroDiveModal } from './components/MicroDiveModal';
 import { MirrorWebModal } from './components/MirrorWebModal';
 import { ParticipantForgeModal } from './components/ParticipantForgeModal';
+import { SettingsModal } from './components/SettingsModal';
+import { isOfflineFileProtocol } from './config/releaseConfig';
+import {
+  callOptionalCustomAiDirector,
+  clearRunSnapshot,
+  loadRunSnapshot,
+  loadUserSettings,
+  saveRunSnapshot,
+  saveUserSettings,
+  type AppUserSettings,
+  type RunSaveSnapshot,
+} from './services/saveSystem';
 import { EpochCommandFooter } from './components/shell/EpochCommandFooter';
 import { LiveNerveRail, type LiveFeedEntry } from './components/shell/LiveNerveRail';
 import { ObservatoryTopBar, type ObservatoryLens } from './components/shell/ObservatoryTopBar';
@@ -385,6 +397,9 @@ export default function App() {
   const [hormoneDeltas, setHormoneDeltas] = useState<Partial<Record<'dop' | 'oxy' | 'cor' | 'adr' | 'ser' | 'mel', number>>>({});
   const prevHormonesRef = useRef<Record<'dop' | 'oxy' | 'cor' | 'adr' | 'ser' | 'mel', number> | null>(null);
   const [locale, setLocale] = useState<AppLocale>(() => loadAppLocale());
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [userSettings, setUserSettings] = useState<AppUserSettings>(() => loadUserSettings());
+  const [savedRun, setSavedRun] = useState<RunSaveSnapshot | null>(() => loadRunSnapshot());
   const [funToast, setFunToast] = useState<{
     id: number;
     tag: string;
@@ -1279,6 +1294,77 @@ export default function App() {
     [bumpPulse, soundEnabled, timeLockEnabled, triggerMiracle],
   );
 
+  // Debounced autosave to localStorage + Steam Cloud bridge
+  useEffect(() => {
+    if (gameState !== 'playing') return;
+    const timer = window.setTimeout(() => {
+      const snap: RunSaveSnapshot = {
+        version: 1,
+        savedAt: Date.now(),
+        civilizationTitle: treeModel.culturalEvolution.displayCivilizationName,
+        participant,
+        activeParadigmId,
+        activePresetId,
+        overrides,
+        selectedEpoch,
+        worldlineSeed,
+        livingSeeds,
+        mirrorWeb,
+        civLmHistory,
+        uiMode,
+        backlashHighlight,
+      };
+      if (saveRunSnapshot(snap)) {
+        setSavedRun(snap);
+      }
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [
+    gameState,
+    treeModel.culturalEvolution.displayCivilizationName,
+    participant,
+    activeParadigmId,
+    activePresetId,
+    overrides,
+    selectedEpoch,
+    worldlineSeed,
+    livingSeeds,
+    mirrorWeb,
+    civLmHistory,
+    uiMode,
+    backlashHighlight,
+  ]);
+
+  const handleContinueSavedRun = useCallback(() => {
+    const snap = loadRunSnapshot();
+    if (!snap) return;
+    setParticipant(snap.participant);
+    setActiveParadigmId(snap.activeParadigmId);
+    setActivePresetId(snap.activePresetId);
+    setOverrides(snap.overrides);
+    setSelectedEpoch(snap.selectedEpoch);
+    setWorldlineSeed(snap.worldlineSeed);
+    setLivingSeeds(snap.livingSeeds);
+    setMirrorWeb(snap.mirrorWeb);
+    setCivLmHistory(snap.civLmHistory);
+    setUiMode(snap.uiMode);
+    setBacklashHighlight(snap.backlashHighlight);
+    setActiveLens('world');
+    setGameState('playing');
+    soundFx.setAmbientActive(soundEnabled);
+    bumpPulse();
+  }, [soundEnabled, bumpPulse]);
+
+  const handleClearAutosave = useCallback(() => {
+    clearRunSnapshot();
+    setSavedRun(null);
+  }, []);
+
+  const handleSaveUserSettings = useCallback((next: AppUserSettings) => {
+    setUserSettings(next);
+    saveUserSettings(next);
+  }, []);
+
   const seedCounts = useMemo(() => getSeedCounts(livingSeeds), [livingSeeds]);
   const fiveGenLineage = useMemo(
     () => buildFiveGenLineage(participant, livingSeeds, selectedEpoch, activeParadigmId),
@@ -1571,40 +1657,57 @@ export default function App() {
       soundFx.playMutation();
       bumpPulse();
 
-      // 5. Optional backend /api/world/act LLM narrative polish (silent 200 fallback when offline)
+      // 5. Optional custom Ollama / BYOK or backend /api/world/act polish (zero errors offline on file://)
       try {
-        const resp = await fetch('/api/world/act', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+        if (userSettings.customAiBaseUrl) {
+          const custom = await callOptionalCustomAiDirector(userSettings, {
             prompt,
             epoch: selectedEpoch,
             personaName: participant?.name ?? '无名观测者',
-            profession: participant?.profession ?? '自由探索者',
-            paradigmName: PARADIGM_TRACKS[activeParadigmId].name,
             sampledOutcome: inference.outcomeLabel,
             topAttribution: inference.attributionSummary,
-          }),
-        });
-        if (resp.ok) {
-          const data = (await resp.json()) as {
-            mode?: string;
-            enrichment?: {
-              sceneHeadline?: string;
-              sceneNarrative?: string;
-              citizenWhispers?: string[];
-              nextChoices?: CompiledSituationChoice[];
-            } | null;
-          };
-          if (data.mode === 'llm_live' && data.enrichment?.sceneHeadline) {
-            setCurrentSituation({
-              headline: data.enrichment.sceneHeadline,
-              narrative: data.enrichment.sceneNarrative || compiled.sceneNarrative,
-              choices:
-                data.enrichment.nextChoices && data.enrichment.nextChoices.length > 0
-                  ? data.enrichment.nextChoices
-                  : compiled.nextChoices,
-            });
+          });
+          if (custom?.sceneHeadline) {
+            setCurrentSituation((prev) => ({
+              headline: custom.sceneHeadline || prev.headline,
+              narrative: custom.sceneNarrative || prev.narrative,
+              choices: prev.choices,
+            }));
+          }
+        } else if (!isOfflineFileProtocol()) {
+          const resp = await fetch('/api/world/act', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt,
+              epoch: selectedEpoch,
+              personaName: participant?.name ?? '无名观测者',
+              profession: participant?.profession ?? '自由探索者',
+              paradigmName: PARADIGM_TRACKS[activeParadigmId].name,
+              sampledOutcome: inference.outcomeLabel,
+              topAttribution: inference.attributionSummary,
+            }),
+          });
+          if (resp.ok) {
+            const data = (await resp.json()) as {
+              mode?: string;
+              enrichment?: {
+                sceneHeadline?: string;
+                sceneNarrative?: string;
+                citizenWhispers?: string[];
+                nextChoices?: CompiledSituationChoice[];
+              } | null;
+            };
+            if (data.mode === 'llm_live' && data.enrichment?.sceneHeadline) {
+              setCurrentSituation({
+                headline: data.enrichment.sceneHeadline,
+                narrative: data.enrichment.sceneNarrative || compiled.sceneNarrative,
+                choices:
+                  data.enrichment.nextChoices && data.enrichment.nextChoices.length > 0
+                    ? data.enrichment.nextChoices
+                    : compiled.nextChoices,
+              });
+            }
           }
         }
       } catch {
@@ -1623,6 +1726,7 @@ export default function App() {
       livingPulse.harmony,
       worldlineSeed,
       activeParadigmId,
+      userSettings,
       triggerMiracle,
       evolveLivingSeeds,
       bumpPulse,
@@ -3353,6 +3457,7 @@ export default function App() {
             godHandTool={godHandTool}
             promptBusy={promptBusy}
             controlsLockedByCyano={cyanobacteria.active}
+            locale={locale}
             onSubmitPrompt={(p) => {
               void runCivLmTurn(p);
             }}
@@ -3369,6 +3474,7 @@ export default function App() {
               setActiveLens('mirror');
             }}
             onEnterGodMode={() => setUiMode('god_observatory')}
+            onOpenSettings={() => setSettingsOpen(true)}
           />
         )}
 
@@ -3487,6 +3593,13 @@ export default function App() {
           unlockedEndingsCount={Object.keys(unlockedEndings).length}
           totalEndingsCount={VERDICT_ENDINGS.length}
           locale={locale}
+          continueRunSummary={
+            savedRun
+              ? { title: savedRun.civilizationTitle, epoch: savedRun.selectedEpoch }
+              : null
+          }
+          onContinueRun={handleContinueSavedRun}
+          onOpenSettings={() => setSettingsOpen(true)}
           onToggleLocale={handleToggleLocale}
           onStartBaseline={handleStartBaseline}
           onStartRoulette={handleStartRoulette}
@@ -3538,6 +3651,19 @@ export default function App() {
         activeParadigmId={activeParadigmId}
         onConfirm={handleConfirmParticipant}
         onClose={() => setParticipantModalOpen(false)}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        locale={locale}
+        soundEnabled={soundEnabled}
+        settings={userSettings}
+        hasAutosave={Boolean(savedRun)}
+        onToggleLocale={handleToggleLocale}
+        onToggleSound={() => setSoundEnabled((v) => !v)}
+        onSaveSettings={handleSaveUserSettings}
+        onClearAutosave={handleClearAutosave}
+        onClose={() => setSettingsOpen(false)}
       />
 
       <LivingSeedsDrawer

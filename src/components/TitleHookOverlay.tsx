@@ -1,4 +1,5 @@
-import { ArrowRight, Compass, Dices, Gavel, Globe, Layers, Trophy, UserCheck, Users } from 'lucide-react';
+import { ArrowRight, Compass, Dices, ExternalLink, Gavel, Globe, Layers, Play, Settings, Trophy, UserCheck, Users } from 'lucide-react';
+import { isSteamDemoMode, openSteamStorePage } from '../config/releaseConfig';
 import { getLocaleStrings, type AppLocale } from '../i18n/locale';
 import { MYSTERY_EXPERIMENTS, type MysteryExperimentMeta } from '../scene/narrativeTheatreModel';
 
@@ -8,6 +9,9 @@ interface TitleHookOverlayProps {
   unlockedEndingsCount?: number;
   totalEndingsCount?: number;
   locale?: AppLocale;
+  continueRunSummary?: { title: string; epoch: number } | null;
+  onContinueRun?: () => void;
+  onOpenSettings?: () => void;
   onToggleLocale?: () => void;
   onStartBaseline: () => void;
   onStartRoulette: () => void;
@@ -23,6 +27,9 @@ export function TitleHookOverlay({
   unlockedEndingsCount = 0,
   totalEndingsCount = 12,
   locale = 'zh',
+  continueRunSummary = null,
+  onContinueRun,
+  onOpenSettings,
   onToggleLocale,
   onStartBaseline,
   onStartRoulette,
@@ -32,6 +39,7 @@ export function TitleHookOverlay({
   onLaunchMystery,
 }: TitleHookOverlayProps) {
   const t = getLocaleStrings(locale);
+  const isDemo = isSteamDemoMode();
   const featuredHooks: MysteryExperimentMeta[] = MYSTERY_EXPERIMENTS.filter(
     (m) => m.featuredOnTitle,
   );
@@ -46,8 +54,8 @@ export function TitleHookOverlay({
       }}
     >
       <div className="pointer-events-auto w-full max-w-[560px] pl-6 sm:pl-12 lg:pl-16 pr-6 py-7 flex flex-col justify-center">
-        {onToggleLocale && (
-          <div className="mb-3 flex justify-start">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          {onToggleLocale && (
             <button
               type="button"
               data-testid="title-locale-toggle-btn"
@@ -57,7 +65,46 @@ export function TitleHookOverlay({
               <Globe className="w-3 h-3 text-[#D9B166]" />
               <span>{locale === 'zh' ? '中 / EN' : 'EN / 中'}</span>
             </button>
-          </div>
+          )}
+          {onOpenSettings && (
+            <button
+              type="button"
+              data-testid="open-settings-btn"
+              onClick={onOpenSettings}
+              className="px-2.5 py-1 bg-[#0E1524]/92 hover:bg-[#19243A] border border-[#F4EFE3]/18 text-[11px] font-mono text-[#CBD5E1] flex items-center gap-1.5 cursor-pointer"
+            >
+              <Settings className="w-3 h-3 text-[#5EEAD4]" />
+              <span>{t.settingsLabel}</span>
+            </button>
+          )}
+          {isDemo && (
+            <button
+              type="button"
+              data-testid="steam-demo-banner"
+              onClick={openSteamStorePage}
+              className="px-2.5 py-1 bg-[#1B2838] hover:bg-[#2A475E] border border-[#66C0F4]/65 text-[10.5px] font-mono text-[#C7D5E0] flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>{t.demoBadge}</span>
+              <ExternalLink className="w-3 h-3 text-[#66C0F4]" />
+            </button>
+          )}
+        </div>
+
+        {continueRunSummary && onContinueRun && (
+          <button
+            type="button"
+            data-testid="title-continue-btn"
+            onClick={onContinueRun}
+            className="mb-3 w-full px-4 py-2.5 bg-[#0E2624]/96 hover:bg-[#163D39] border border-[#5EEAD4]/70 text-left flex items-center justify-between gap-2 cursor-pointer"
+          >
+            <span className="flex items-center gap-2 text-xs text-[#99F6E4] font-semibold">
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span>{t.continueRunCta}</span>
+            </span>
+            <span className="text-[11px] font-mono text-[#FDE68A] truncate">
+              {continueRunSummary.title} · E{continueRunSummary.epoch}
+            </span>
+          </button>
         )}
         {/* Sharp Hook Brand */}
         <div className="flex items-center gap-3.5">
@@ -110,7 +157,7 @@ export function TitleHookOverlay({
                 className="px-4 py-3.5 bg-[#0E2624]/95 hover:bg-[#163D39] border border-[#5EEAD4]/70 text-[#99F6E4] font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <UserCheck className="w-4 h-4 shrink-0 text-[#5EEAD4]" />
-                <span>以我之名入局</span>
+                <span>{t.participantCta}</span>
               </button>
             )}
 

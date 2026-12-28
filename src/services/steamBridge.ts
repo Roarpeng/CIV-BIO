@@ -1,7 +1,10 @@
 export interface NativeSteamBridge {
+  isDesktop?: boolean;
   unlockAchievement?: (achievementId: string) => void;
   writeCloudFile?: (key: string, jsonText: string) => void;
-  readCloudFile?: (key: string) => string | null;
+  readCloudFile?: (key: string) => string | null | Promise<string | null>;
+  toggleFullscreen?: () => void;
+  openExternalUrl?: (url: string) => void;
 }
 
 declare global {
@@ -25,28 +28,57 @@ export const STEAM_ACHIEVEMENT_MAP: Record<string, string> = {
   negative_capability_miracle: 'ACH_SPECULUM_NEG_CAP',
 };
 
+const ACH_LOG_KEY = 'civ_bio_steam_ach_log_v1';
+
 export function isSteamDesktopRuntime(): boolean {
-  return typeof window !== 'undefined' && Boolean(window.steamBridge);
+  return typeof window !== 'undefined' && Boolean(window.steamBridge?.isDesktop);
 }
 
-/**
- * 原生 Steamworks 成就桥接：桌面壳（Electron/Tauri + steamworks.js）直接解锁，
- * Web 浏览器环境安全静默落库 localStorage，零报错。
- */
+export function toggleDesktopFullscreen(): void {
+  try {
+    if (typeof window !== 'undefined' && window.steamBridge?.toggleFullscreen) {
+      window.steamBridge.toggleFullscreen();
+      return;
+    }
+    if (typeof document !== 'undefined') {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen?.();
+      } else {
+        void document.documentElement.requestFullscreen?.();
+      }
+    }
+  } catch {
+    // Graceful fallback when fullscreen API blocked
+  }
+}
+
 export function unlockSteamAchievement(endingId: string): void {
   const achId = STEAM_ACHIEVEMENT_MAP[endingId] ?? `ACH_SPECULUM_${endingId.toUpperCase()}`;
   try {
     if (typeof window !== 'undefined' && window.steamBridge?.unlockAchievement) {
       window.steamBridge.unlockAchievement(achId);
     }
-    const raw = localStorage.getItem('civ_bio_steam_ach_log_v1');
-    const list: string[] = raw ? JSON.parse(raw) : [];
-    if (!list.includes(achId)) {
-      list.push(achId);
-      localStorage.setItem('civ_bio_steam_ach_log_v1', JSON.stringify(list));
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(ACH_LOG_KEY);
+      const list: string[] = raw ? JSON.parse(raw) : [];
+      if (!list.includes(achId)) {
+        list.push(achId);
+        localStorage.setItem(ACH_LOG_KEY, JSON.stringify(list));
+      }
     }
   } catch {
     // Graceful offline fallback
+  }
+}
+
+export function listUnlockedSteamAchievements(): string[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(ACH_LOG_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
   }
 }
 
@@ -56,8 +88,21 @@ export function saveSteamCloudJson(key: string, data: unknown): void {
     if (typeof window !== 'undefined' && window.steamBridge?.writeCloudFile) {
       window.steamBridge.writeCloudFile(key, jsonText);
     }
-    localStorage.setItem(`steam_cloud_${key}`, jsonText);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(`steam_cloud_${key}`, jsonText);
+    }
   } catch {
     // Ignore quota / unavailable bridge
+  }
+}
+
+export function readSteamCloudJson<T>(key: string): T | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(`steam_cloud_${key}`);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
   }
 }

@@ -1,0 +1,11 @@
+"DepotBuild"
+{
+  "DepotID" "481" // Replace with your Windows x64 DepotID
+  "FileMapping"
+  {
+    "LocalPath" "win-unpacked/*"
+    "DepotPath" "."
+    "recursive" "1"
+  }
+  "FileExclusion" "*.pdb"
+}
