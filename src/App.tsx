@@ -1121,7 +1121,11 @@ export default function App() {
   useEffect(() => {
     if (gameState !== 'playing') return;
     const isPreparing =
-      geneDrawerOpen || codexOpen || atlasOpen || customModalOpen || !isPlayingTimeline;
+      geneDrawerOpen ||
+      codexOpen ||
+      atlasOpen ||
+      customModalOpen ||
+      (uiMode === 'god_observatory' && !isPlayingTimeline);
     if (!isPreparing) return;
 
     const timer = window.setInterval(() => {
@@ -1129,7 +1133,7 @@ export default function App() {
       setTelemetry((prev) => ({ ...prev, prepSeconds: prev.prepSeconds + 5 }));
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [gameState, geneDrawerOpen, codexOpen, atlasOpen, customModalOpen, isPlayingTimeline]);
+  }, [gameState, geneDrawerOpen, codexOpen, atlasOpen, customModalOpen, uiMode, isPlayingTimeline]);
 
   // Era-by-era playback timer (with E3 automatic mortal Micro-Dive climax in live timeline run)
   useEffect(() => {
@@ -1625,11 +1629,24 @@ export default function App() {
           text: txt,
           speaker: `街区住民·${['工匠', '摊贩'][idx] ?? '路人'}`,
           tone: compiled.nutrientKind === 'stress' ? ('alarm' as const) : ('wonder' as const),
-          worldPos: idx === 0 ? { x: -5.4, y: 3.3, z: 2.2 } : { x: 5.4, y: 4.2, z: -2.2 },
+          worldPos: idx === 0 ? { x: -6.2, y: 1.5, z: 5.2 } : { x: 6.2, y: 1.9, z: 4.8 },
           createdAt: nowMs,
           durationMs: 6500,
         })),
       ]);
+      setTelemetry((prev) => ({
+        ...prev,
+        hammerCount:
+          compiled.nutrientKind === 'stress' || compiled.nutrientKind === 'hypocrisy'
+            ? prev.hammerCount + 1
+            : prev.hammerCount,
+        suspensionCount:
+          compiled.nutrientKind === 'empathy' || compiled.nutrientKind === 'paradigm'
+            ? prev.suspensionCount + 1
+            : prev.suspensionCount,
+        totalGeneEdits: prev.totalGeneEdits + 1,
+        whispersHeard: (prev.whispersHeard ?? 0) + 1,
+      }));
       evolveLivingSeeds({
         kind: compiled.nutrientKind,
         intensity: 20,
@@ -1717,8 +1734,8 @@ export default function App() {
                     text: split.text,
                     worldPos:
                       idx === 0
-                        ? { x: -5.4, y: 3.5, z: 2.0 }
-                        : { x: 5.4, y: 4.5, z: -2.0 },
+                        ? { x: -6.2, y: 1.5, z: 5.2 }
+                        : { x: 6.2, y: 1.9, z: 4.8 },
                     createdAt: whisperNow,
                     durationMs: 9000,
                   };
@@ -1909,8 +1926,8 @@ export default function App() {
                   text: split.text,
                   worldPos:
                     idx === 0
-                      ? { x: -5.4, y: 3.5, z: 2.0 }
-                      : { x: 5.4, y: 4.5, z: -2.0 },
+                      ? { x: -6.2, y: 1.5, z: 5.2 }
+                      : { x: 6.2, y: 1.9, z: 4.8 },
                   createdAt: whisperNow,
                   durationMs: 9500,
                 };
@@ -1958,6 +1975,12 @@ export default function App() {
           epoch: selectedEpoch,
         });
         if (!res.target) return prev;
+        setTelemetry((t) => ({
+          ...t,
+          hammerCount: action === 'detonate' ? t.hammerCount + 1 : t.hammerCount,
+          suspensionCount: action !== 'detonate' ? t.suspensionCount + 1 : t.suspensionCount,
+          totalGeneEdits: t.totalGeneEdits + 1,
+        }));
         if (action === 'quarantine') {
           soundFx.playBlessingSpark();
           showFunToast('隔离净化生效', res.target.title, '腐败传染链已切断，地表转为金缮护盾', 80);

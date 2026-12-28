@@ -158,19 +158,39 @@ export function parseLocalDirectorJson(rawContent: string): LocalDirectorEnrichm
       ? obj.sceneNarrative.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 140)
       : undefined;
 
-  const citizenWhispers = Array.isArray(obj.citizenWhispers)
-    ? obj.citizenWhispers
-        .filter((x): x is string => typeof x === 'string')
-        .map((x) => x.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 48))
-        .filter(Boolean)
-        .slice(0, 3)
-    : undefined;
+  const whisperLeakRe =
+    /(nextChoices|sceneHeadline|sceneNarrative|citizenWhispers|\*\*|```|(?:^|\s)[123]\)|（偏温和|（偏投机|（偏激进|tone\s*[:=]|prompt\s*[:=]|label\s*[:=])/i;
+  const rawWhispers = Array.isArray(obj.citizenWhispers) ? obj.citizenWhispers : [];
+  const cleanWhispers: string[] = [];
+  const seenWhispers = new Set<string>();
+  for (const entry of rawWhispers) {
+    if (typeof entry !== 'string') continue;
+    const normalized = entry.replace(/[\r\n\t]+/g, ' ').trim();
+    if (!normalized) continue;
+    const segments = normalized.split(/['’"」]?\s+(?=[^：:\s]{2,8}[：:])/);
+    for (const seg of segments) {
+      const cleanedSeg = seg
+        .replace(/^['’"「“]+|['’"」”]+$/g, '')
+        .replace(/^([^：:]{2,10}[：:])\s*['’"「“]+/, '$1')
+        .replace(/[，,、;；:：]+$/g, '')
+        .trim()
+        .slice(0, 48);
+      if (!cleanedSeg || whisperLeakRe.test(cleanedSeg)) continue;
+      if (seenWhispers.has(cleanedSeg)) continue;
+      seenWhispers.add(cleanedSeg);
+      cleanWhispers.push(cleanedSeg);
+      if (cleanWhispers.length >= 2) break;
+    }
+    if (cleanWhispers.length >= 2) break;
+  }
+  const citizenWhispers = cleanWhispers.length > 0 ? cleanWhispers : undefined;
 
   const ts = Date.now().toString(36);
   const rawChoices = Array.isArray(obj.nextChoices) ? obj.nextChoices : [];
   const nextChoices: LocalDirectorChoice[] = [];
   const placeholderRe =
     /(字按钮|具体动作|短按钮|\.\.\.|待填|示例|加倍疯狂异变|温和兜底|激进加码|逐利方案|收租捷径)/;
+  const exactMetaLabelRe = /^(激进实验|温和补救|投机获利|激进加码|温和兜底|逐利方案|收租捷径|加倍疯狂异变)$/;
   const toneWordRe = /^(kind|shortcut|bold)$/i;
   for (let i = 0; i < rawChoices.length && nextChoices.length < 3; i += 1) {
     const item = rawChoices[i];
@@ -184,10 +204,17 @@ export function parseLocalDirectorJson(rawContent: string): LocalDirectorEnrichm
       typeof rec.label === 'string'
         ? rec.label.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 22)
         : '';
-    if (toneWordRe.test(label) && rawPrompt && !placeholderRe.test(rawPrompt)) {
+    if (
+      (toneWordRe.test(label) || exactMetaLabelRe.test(label)) &&
+      rawPrompt &&
+      !placeholderRe.test(rawPrompt) &&
+      !exactMetaLabelRe.test(rawPrompt)
+    ) {
       label = rawPrompt.slice(0, 12);
     }
-    if (!label || placeholderRe.test(label) || toneWordRe.test(label)) continue;
+    if (!label || placeholderRe.test(label) || toneWordRe.test(label) || exactMetaLabelRe.test(label)) {
+      continue;
+    }
     const prompt = rawPrompt && !placeholderRe.test(rawPrompt) ? rawPrompt : label;
     const tone: LocalDirectorChoice['tone'] =
       rec.tone === 'kind' || rec.tone === 'shortcut' || rec.tone === 'bold'
@@ -344,10 +371,10 @@ export async function callOptionalCustomAiDirector(
       headers.Authorization = `Bearer ${settings.customAiApiKey}`;
     }
     const continuityRuleZh = payload.isGenerationJump
-      ? '本轮是【跨代回旋镖】：时间跃迁 30 年！必须直接延续 recentStory 中先祖留下的具体奇葩事物，写它 30 年后恶化/魔改成了什么荒诞社会奇观，让玩家被自己当年埋下的雷迎面砸中！'
+      ? '本轮是【跨代回旋镖】：时间跃迁 30 年！严禁复述 recentStory 里的旧标题或旧句子！必须写 30 年后从那个烂摊子衍生出的全新荒诞社会制度、奇葩新职业或黑话（例如某种鉴定师、世袭债、地下黑市），让后代被先祖当年埋下的雷彻底改写日常！'
       : '【滚雪球连续剧】：如果 recentStory 非空，必须死死扣住里面已经出现的具体物品/矛盾继续恶化升级，绝不突然换话题！';
     const continuityRuleEn = payload.isGenerationJump
-      ? 'GENERATION BOOMERANG: Fast-forward 30 years! Directly mutate the exact absurd objects/mess in recentStory into a hilarious generational consequence that slams back in the player face!'
+      ? 'GENERATION BOOMERANG: Fast-forward 30 years! NEVER repeat old headlines or sentences from recentStory! Invent a brand-new absurd institution, profession, or social custom that evolved 30 years later out of the ancestor mess!'
       : 'SNOWBALL CONTINUITY: If recentStory is non-empty, escalate the exact concrete objects and mess already happening — never switch to an unrelated topic!';
 
     const systemContent =
@@ -360,6 +387,7 @@ export async function callOptionalCustomAiDirector(
         model: settings.customAiModel || 'minicpm',
         temperature: 0.82,
         frequency_penalty: 0.3,
+        presence_penalty: payload.isGenerationJump ? 0.5 : 0.25,
         max_tokens: 380,
         chat_template_kwargs: { enable_thinking: false },
         response_format: responseFormat,

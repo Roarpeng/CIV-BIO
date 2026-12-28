@@ -265,7 +265,12 @@ export function resolveVerdictEnding(args: {
   if (funProgress.rouletteSpins >= 2 || (telemetry.meteorStrikes ?? 0) >= 3) {
     return byId('chaos_troll_supreme');
   }
-  if (telemetry.prepSeconds >= 60 && telemetry.hammerCount <= 1) {
+  if (
+    telemetry.prepSeconds >= 60 &&
+    telemetry.hammerCount <= 1 &&
+    telemetry.suspensionCount <= 1 &&
+    telemetry.totalGeneEdits <= 1
+  ) {
     return byId('asleep_in_prep');
   }
   if (telemetry.microDiveEmpathy >= 1 && (telemetry.meteorStrikes ?? 0) === 0) {

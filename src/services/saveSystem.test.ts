@@ -134,8 +134,29 @@ test('parseLocalDirectorJson strips think tags, fences, and normalizes nextChoic
       ],
     }),
   );
-  assert.equal(echoed?.nextChoices?.length, 1);
+  assert.equal(echoed?.nextChoices?.length, 3);
   assert.equal(echoed?.nextChoices?.[0].label, '发除霉石灰');
+  assert.equal(echoed?.nextChoices?.[1].label, '按霉斑收税');
+  assert.equal(echoed?.nextChoices?.[2].label, '把霉菌养大');
+
+  const leaked = parseLocalDirectorJson(
+    JSON.stringify({
+      sceneHeadline: '赊账商品堆积成信用坟场',
+      citizenWhispers: [
+        "王婶：这些补货根本不是买，是种债。' 老李：'我们欠的不是钱，是空气里的信用。",
+        'nextChoices**：1) 尝试用赊账券兑换实物（偏温和）；2) 开发‘赊账抵债’系统',
+      ],
+      nextChoices: [
+        { label: '发石灰粉除霉', prompt: '免费给居民发石灰粉除霉', tone: 'kind' },
+        { label: '激进实验', prompt: '激进实验', tone: 'bold' },
+      ],
+    }),
+  );
+  assert.equal(leaked?.citizenWhispers?.length, 2);
+  assert.equal(leaked?.citizenWhispers?.[0], '王婶：这些补货根本不是买，是种债。');
+  assert.equal(leaked?.citizenWhispers?.[1], '老李：我们欠的不是钱，是空气里的信用。');
+  assert.equal(leaked?.nextChoices?.length, 1);
+  assert.equal(leaked?.nextChoices?.[0].label, '发石灰粉除霉');
 });
 
 test('splitCitizenWhisper extracts Chinese/ASCII speakers and falls back cleanly', () => {

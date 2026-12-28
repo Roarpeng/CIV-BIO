@@ -80,4 +80,52 @@ test('computePsychRadar and resolveVerdictEnding map real telemetry accurately',
     }).id,
     'chaos_troll_supreme',
   );
+
+  // Active Experiencer/symbiotic player should NOT be misjudged as asleep_in_prep
+  const activeTel = {
+    ...createInitialTelemetry(false),
+    prepSeconds: 90,
+    hammerCount: 0,
+    suspensionCount: 2,
+    totalGeneEdits: 3,
+  };
+  assert.notEqual(
+    resolveVerdictEnding({
+      telemetry: activeTel,
+      funProgress: INITIAL_FUN_PROGRESS,
+      overrides: base,
+      simulation: baseRun,
+      cyanobacteriaActive: false,
+      radar: computePsychRadar({
+        telemetry: activeTel,
+        funProgress: INITIAL_FUN_PROGRESS,
+        overrides: base,
+      }),
+    }).id,
+    'asleep_in_prep',
+  );
+
+  // Truly idle prep player still gets asleep_in_prep
+  const idleTel = {
+    ...createInitialTelemetry(false),
+    prepSeconds: 90,
+    hammerCount: 0,
+    suspensionCount: 0,
+    totalGeneEdits: 0,
+  };
+  assert.equal(
+    resolveVerdictEnding({
+      telemetry: idleTel,
+      funProgress: INITIAL_FUN_PROGRESS,
+      overrides: base,
+      simulation: baseRun,
+      cyanobacteriaActive: false,
+      radar: computePsychRadar({
+        telemetry: idleTel,
+        funProgress: INITIAL_FUN_PROGRESS,
+        overrides: base,
+      }),
+    }).id,
+    'asleep_in_prep',
+  );
 });
