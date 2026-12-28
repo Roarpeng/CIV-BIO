@@ -17,7 +17,9 @@ import {
   type LightingMoodId,
   type ResolvedArchProfile,
 } from './archStyleResolver';
+import type { CulturalTectonicState } from '../engine/storyLogicEngine';
 import type { MorphogenesisTreeModel } from './morphogenesisTreeModel';
+import { buildCulturalTectonicBlocks } from './culturalTectonicsBuilder';
 import {
   resolvePhenomenonProfile,
   resolveTerrainTopology,
@@ -282,6 +284,7 @@ export interface BuildVoxelWorldParams {
   civilizationName: string;
   chaosMirror?: ChaosMirrorModel | null;
   treeModel?: MorphogenesisTreeModel | null;
+  tectonicState?: CulturalTectonicState | null;
 }
 
 /**
@@ -289,7 +292,7 @@ export interface BuildVoxelWorldParams {
  * and chaos mutations into a tactile 3D Voxel Geological Diorama.
  */
 export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldModel {
-  const { run, overrides, epoch, isEarthZero, civilizationName, chaosMirror } = params;
+  const { run, overrides, epoch, isEarthZero, civilizationName, chaosMirror, tectonicState } = params;
   const snap = run.epochs[epoch - 1] ?? run.finalEpoch;
 
   const isOut = (id: string) => overrides[id]?.mode === 'knocked_out';
@@ -1899,6 +1902,19 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
     ? parseInt(chaosEv.accentColor.replace('#', ''), 16) || archProfile.accentGlowHex
     : archProfile.accentGlowHex;
 
+  // Overlay story-driven Cultural Material Tectonics & Social Morphology structures
+  const tectonicOverlay =
+    !isEarthZero && tectonicState && tectonicState.activePrograms.length > 0
+      ? buildCulturalTectonicBlocks({
+          state: tectonicState,
+          epoch,
+          sampleElevation: sampleBaseIslandElevation,
+        })
+      : null;
+  if (tectonicOverlay) {
+    blocks.push(...tectonicOverlay.blocks);
+  }
+
   const atmosphere: AtmosphereProfile = {
     smokeIntensity:
       highSmog || (epoch >= 2 && epoch <= 3 && !noSteam && !noFossil && archProfile.id === 'earth_e3_steam_foundry')
@@ -1925,13 +1941,17 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
           ? 0.45
           : 0,
     lightingMood,
-    accentGlowHex,
+    accentGlowHex: tectonicOverlay ? tectonicOverlay.accentHex : accentGlowHex,
   };
 
   const cultureSummary: CultureVisualSummary = {
     archStyleId: archProfile.id,
-    archStyleLabel: archProfile.styleLabel,
-    socialFeatureLabel: archProfile.socialLabel,
+    archStyleLabel: tectonicOverlay
+      ? `${archProfile.styleLabel} · ${tectonicOverlay.styleSuffix}`
+      : archProfile.styleLabel,
+    socialFeatureLabel: tectonicOverlay
+      ? `${tectonicOverlay.socialOverlayLabel} · ${archProfile.socialLabel}`
+      : archProfile.socialLabel,
     audioProfileLabel: audioProfile.label,
     audioInstrumentTag: audioProfile.instrumentTag,
     chaosHeadline: chaosEv ? `【${chaosEv.operatorLabel}】${chaosEv.name}` : null,
@@ -1952,7 +1972,7 @@ export function buildVoxelWorldModel(params: BuildVoxelWorldParams): VoxelWorldM
   return {
     id: isEarthZero
       ? `earth0-e${epoch}`
-      : `mirror-e${epoch}-${archProfile.id}-${topology.id}-${knockedOutCount}-${chaosEv?.id ?? 'calm'}`,
+      : `mirror-e${epoch}-${archProfile.id}-${topology.id}-${knockedOutCount}-${chaosEv?.id ?? 'calm'}-${tectonicState?.activePrograms.join('_') ?? 'base'}`,
     isEarthZero,
     epoch,
     civilizationName,

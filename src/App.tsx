@@ -33,7 +33,18 @@ import { DivineCodexDrawer } from './components/DivineCodexDrawer';
 import { FinaleTourOverlay } from './components/FinaleTourOverlay';
 import type { EvolutionSpeed } from './components/GodControlDock';
 import { LiveOmenPopover } from './components/LiveOmenPopover';
-import { ExperiencerHUD } from './components/experiencer/ExperiencerHUD';
+import {
+  ExperiencerHUD,
+  type ExperiencerChoice,
+} from './components/experiencer/ExperiencerHUD';
+import {
+  createInitialTectonicState,
+  enrichLatestStoryRecord,
+  evolveCulturalTectonics,
+  INEVITABILITY_THESES,
+  type CulturalTectonicState,
+  type InevitabilityThesis,
+} from './engine/storyLogicEngine';
 import { CausalSeedsWebLens } from './components/lenses/CausalSeedsWebLens';
 import { GenomeParadigmLens } from './components/lenses/GenomeParadigmLens';
 import { LineageMirrorLens } from './components/lenses/LineageMirrorLens';
@@ -389,8 +400,11 @@ export default function App() {
   const [currentSituation, setCurrentSituation] = useState<{
     headline: string;
     narrative: string;
-    choices: CompiledSituationChoice[];
+    choices: ExperiencerChoice[];
   }>(() => buildInitialSituation(1, '无名观测者', '0号基准'));
+  const [tectonicState, setTectonicState] = useState<CulturalTectonicState>(() =>
+    createInitialTectonicState(INEVITABILITY_THESES[0]),
+  );
   const [nerveRailOpen, setNerveRailOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
   );
@@ -649,8 +663,9 @@ export default function App() {
         civilizationName: treeModel.culturalEvolution.displayCivilizationName,
         chaosMirror: treeModel.chaosMirror,
         treeModel,
+        tectonicState,
       }),
-    [simulationRun, overrides, selectedEpoch, treeModel],
+    [simulationRun, overrides, selectedEpoch, treeModel, tectonicState],
   );
 
   const mirrorTopology = useMemo(
@@ -1550,6 +1565,58 @@ export default function App() {
     [soundEnabled, handleApplyParadigm, emitMirrorComment],
   );
 
+  const handleStartInevitabilityThesis = useCallback(
+    (thesis: InevitabilityThesis) => {
+      const nextOverrides: Record<string, GeneControlState> = {};
+      for (const geneId of thesis.knockouts) {
+        nextOverrides[geneId] = { mode: 'knocked_out' };
+      }
+      setActivePresetId('custom');
+      setOverrides(nextOverrides);
+      setActiveParadigmId(thesis.paradigmId);
+      setTectonicState(createInitialTectonicState(thesis));
+      setLivingSeeds(createInitialSeedEcosystem(participant, thesis.paradigmId));
+      setSelectedEpoch(1);
+      setIsPlayingTimeline(false);
+      setUiMode('experiencer');
+      setGameState('playing');
+      setLocalDirectorStatus('idle');
+      storyMemoryRef.current = [
+        `E1 零号现场:[${thesis.question}] -> ${thesis.originSceneHeadline}`,
+      ];
+      setCurrentSituation({
+        headline: `${thesis.originEraLabel} · ${thesis.originSceneHeadline}`,
+        narrative: thesis.originSceneNarrative,
+        choices: thesis.initialProposals.map((p) => ({
+          id: p.id,
+          proposer: p.proposer,
+          label: p.label,
+          prompt: p.prompt,
+          tone: p.tone,
+        })),
+      });
+      setCivLmHistory([
+        { epoch: 1, token: 'ERA_E1', label: thesis.originEraLabel },
+        ...thesis.knockouts.map((k) => ({
+          epoch: 1 as EpochNumber,
+          token: (k === 'paper' ? 'KO_PAPER' : 'KO_SILICON') as CivLmEventRecord['token'],
+          label: `绕开${k}`,
+        })),
+      ]);
+      soundFx.setAmbientActive(soundEnabled);
+      soundFx.playMutation();
+      emitMirrorComment(
+        {
+          kind: 'trial_start',
+          scenarioTitle: thesis.targetThing,
+        },
+        1,
+      );
+      showFunToast('必然性实验开局', thesis.question, thesis.originEraLabel, 120);
+    },
+    [participant, soundEnabled, emitMirrorComment],
+  );
+
   const runCivLmTurn = useCallback(
     async (rawPrompt: string) => {
       const prompt = rawPrompt.trim();
@@ -1653,6 +1720,16 @@ export default function App() {
         epoch: selectedEpoch,
         note: compiled.sceneHeadline,
       });
+      const nextTectonic = evolveCulturalTectonics(tectonicState, {
+        prompt,
+        epoch: selectedEpoch,
+        nutrientKind: compiled.nutrientKind,
+        sampledOutcome: inference.sampledOutcome,
+        actor: participant?.name ?? '现场决策者',
+        headline: compiled.sceneHeadline,
+        narrative: compiled.sceneNarrative,
+      });
+      setTectonicState(nextTectonic);
       setCurrentSituation({
         headline: compiled.sceneHeadline,
         narrative: compiled.sceneNarrative,
@@ -1698,6 +1775,10 @@ export default function App() {
             mutationScore: Math.round(treeModel.chaosMirror.metrics.earthDivergence),
             activeSeeds: livingSeeds.slice(0, 4).map((s) => s.title),
             recentStory: recentSnapshot,
+            thesisQuestion: tectonicState.thesis.question,
+            activeTectonics: nextTectonic.materialTectonicsLabel,
+            socialFormLabel: nextTectonic.socialFormLabel,
+            convergenceScore: nextTectonic.convergenceScore,
             sampledOutcome: inference.outcomeLabel,
             topAttribution: inference.attributionSummary,
             locale,
@@ -1710,6 +1791,14 @@ export default function App() {
               ...storyMemoryRef.current.slice(-3),
               `E${selectedEpoch} 指令:[${prompt.slice(0, 24)}] -> 结果:[${beatHeadline}：${beatNarrative.slice(0, 48)}]`,
             ];
+            setTectonicState((prev) =>
+              enrichLatestStoryRecord(prev, {
+                tectonicShift: custom.tectonicShift,
+                verdict: custom.inevitabilityVerdict,
+                earthComparison: custom.earthComparison,
+                mechanism: beatNarrative,
+              }),
+            );
             setCurrentSituation((prev) => ({
               headline: custom.sceneHeadline || prev.headline,
               narrative: custom.sceneNarrative || prev.narrative,
@@ -1825,6 +1914,7 @@ export default function App() {
       currentSnapshot.hormones.cor,
       currentSnapshot.hormones.oxy,
       livingSeeds,
+      tectonicState,
       userSettings,
       locale,
       triggerMiracle,
@@ -1890,6 +1980,10 @@ export default function App() {
         activeSeeds: livingSeeds.slice(0, 4).map((s) => s.title),
         recentStory: recentSnapshot,
         isGenerationJump: true,
+        thesisQuestion: tectonicState.thesis.question,
+        activeTectonics: tectonicState.materialTectonicsLabel,
+        socialFormLabel: tectonicState.socialFormLabel,
+        convergenceScore: tectonicState.convergenceScore,
         sampledOutcome: '跨代回旋镖',
         topAttribution: recentSnapshot[recentSnapshot.length - 1] ?? `第${selectedEpoch}代留下的历史暗债`,
         locale,
@@ -1902,6 +1996,21 @@ export default function App() {
             ...storyMemoryRef.current.slice(-3),
             `E${nextEp} 跃迁30年 -> 奇观:[${beatHeadline}：${beatNarrative.slice(0, 48)}]`,
           ];
+          setTectonicState((prev) =>
+            evolveCulturalTectonics(prev, {
+              prompt: `跃迁30年：${beatHeadline}`,
+              epoch: nextEp,
+              nutrientKind: custom.inevitabilityVerdict === 'converging' ? 'stress' : 'paradigm',
+              sampledOutcome:
+                custom.inevitabilityVerdict === 'converging' ? 'OUT_BACKLASH_A' : 'OUT_MUTATE_D',
+              actor: nextGen.memberName,
+              headline: beatHeadline,
+              narrative: beatNarrative,
+              verdictHint: custom.inevitabilityVerdict,
+              tectonicNote: custom.tectonicShift,
+              earthComparison: custom.earthComparison,
+            }),
+          );
           setCurrentSituation((prev) => ({
             headline: custom.sceneHeadline || prev.headline,
             narrative: custom.sceneNarrative || prev.narrative,
@@ -1964,6 +2073,7 @@ export default function App() {
     treeModel.chaosMirror.metrics.earthDivergence,
     currentSnapshot.hormones.cor,
     currentSnapshot.hormones.oxy,
+    tectonicState,
     locale,
   ]);
 
@@ -3653,6 +3763,7 @@ export default function App() {
             mutationDelta={seedCounts.mutated * 12}
             situation={currentSituation}
             lastInference={lastCivLmInference}
+            tectonicState={tectonicState}
             seeds={livingSeeds}
             godHandTool={godHandTool}
             promptBusy={promptBusy}
@@ -3814,6 +3925,7 @@ export default function App() {
             soundFx.setAmbientActive(soundEnabled);
           }}
           onOpenParticipantForge={() => setParticipantModalOpen(true)}
+          onStartInevitabilityThesis={handleStartInevitabilityThesis}
           onLaunchMystery={handleLaunchMystery}
         />
       )}

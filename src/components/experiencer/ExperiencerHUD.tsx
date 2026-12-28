@@ -2,6 +2,9 @@ import { useState } from 'react';
 import {
   ArrowRight,
   Brain,
+  Building2,
+  ChevronDown,
+  ChevronUp,
   Dices,
   Droplets,
   Eye,
@@ -29,7 +32,10 @@ import type {
   LivingEventSeed,
   ParticipantPersona,
 } from '../../engine/livingSeedEngine';
+import type { CulturalTectonicState } from '../../engine/storyLogicEngine';
 import type { GodHandToolId } from '../../scene/livingWorldLoop';
+
+export type ExperiencerChoice = CompiledSituationChoice & { proposer?: string };
 
 interface ExperiencerHUDProps {
   participant: ParticipantPersona | null;
@@ -44,9 +50,10 @@ interface ExperiencerHUDProps {
   situation: {
     headline: string;
     narrative: string;
-    choices: CompiledSituationChoice[];
+    choices: ExperiencerChoice[];
   };
   lastInference: CivLmInferenceResult | null;
+  tectonicState?: CulturalTectonicState;
   seeds: LivingEventSeed[];
   godHandTool: GodHandToolId;
   promptBusy: boolean;
@@ -54,7 +61,7 @@ interface ExperiencerHUDProps {
   controlsLockedByCyano?: boolean;
   locale?: AppLocale;
   onSubmitPrompt: (prompt: string) => void;
-  onPickChoice: (choice: CompiledSituationChoice) => void;
+  onPickChoice: (choice: ExperiencerChoice) => void;
   onRollSurprise: () => void;
   onInteractSeed: (seedId: string, action: 'detonate' | 'nourish' | 'quarantine') => void;
   onSelectGodTool: (tool: GodHandToolId) => void;
@@ -91,6 +98,7 @@ export function ExperiencerHUD({
   mutationDelta,
   situation,
   lastInference,
+  tectonicState,
   seeds,
   godHandTool,
   promptBusy,
@@ -111,6 +119,7 @@ export function ExperiencerHUD({
   const t = getLocaleStrings(locale);
   const [inputText, setInputText] = useState('');
   const [selectedSeedId, setSelectedSeedId] = useState<string | null>(null);
+  const [chainOpen, setChainOpen] = useState(false);
 
   const selectedSeed = seeds.find((s) => s.id === selectedSeedId) ?? null;
 
@@ -236,12 +245,12 @@ export function ExperiencerHUD({
 
       {/* 2. MIDDLE OPEN 3D STAGE (Unobstructed Center Island + CIV-LM Attention Ribbon + 4 Tactile Body Tools) */}
       <div className="flex-1 min-h-0 relative px-3 sm:px-4 pt-2.5 pb-2 flex flex-col justify-between">
-        {/* Top-center: CIV-LM Causal Self-Attention Ribbon */}
-        <div className="flex justify-center">
+        {/* Top-center: CIV-LM Causal Self-Attention Ribbon + Compact Inevitability/Tectonic Strip */}
+        <div className="flex flex-col items-center gap-1.5">
           {lastInference ? (
             <div
               data-testid="civ-lm-feedback-ribbon"
-              className="pointer-events-auto max-w-[680px] w-full bg-[#090E1A]/95 border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] shadow-[0_12px_32px_rgba(0,0,0,0.65)]"
+              className="pointer-events-auto max-w-[740px] w-full bg-[#090E1A]/95 border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] shadow-[0_12px_32px_rgba(0,0,0,0.65)]"
               style={{ borderColor: `${outcomeColor}88` }}
             >
               <span className="flex items-center gap-1.5 text-[#FAF6EC] min-w-0">
@@ -256,6 +265,112 @@ export function ExperiencerHUD({
             <div className="hidden sm:flex items-center gap-2 px-3 py-1 bg-[#090E1A]/85 border border-[#D9B166]/28 text-[11px] font-mono text-[#CBD5E1]">
               <Brain className="w-3.5 h-3.5 text-[#5EEAD4]" />
               <span>{t.expReadyBanner}</span>
+            </div>
+          )}
+
+          {tectonicState && (
+            <div
+              data-testid="exp-tectonic-strip"
+              className="pointer-events-auto max-w-[820px] w-full bg-[#090F1D]/92 border border-[#D9B166]/30 px-2.5 py-1 flex flex-col gap-1"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10.5px]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Building2 className="w-3.5 h-3.5 text-[#FDE68A] shrink-0" />
+                  <span
+                    data-testid="exp-tectonic-label"
+                    className="text-[#FDE68A] font-semibold truncate"
+                  >
+                    {tectonicState.materialTectonicsLabel}
+                  </span>
+                  <span className="text-[#475569]">｜</span>
+                  <span
+                    data-testid="exp-social-label"
+                    className="text-[#99F6E4] font-mono truncate"
+                  >
+                    {tectonicState.socialFormLabel}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0 font-mono text-[10px]">
+                  <span className="text-[#5EEAD4]">
+                    破壁 {100 - tectonicState.convergenceScore}%
+                  </span>
+                  <div className="w-16 h-1.5 bg-[#1E293B] overflow-hidden flex">
+                    <div
+                      className="h-full bg-[#5EEAD4] transition-all duration-500"
+                      style={{ width: `${100 - tectonicState.convergenceScore}%` }}
+                    />
+                    <div
+                      className="h-full bg-[#FB7185] transition-all duration-500"
+                      style={{ width: `${tectonicState.convergenceScore}%` }}
+                    />
+                  </div>
+                  <span className="text-[#FDA4AF]">
+                    收敛 {tectonicState.convergenceScore}%
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="exp-chain-toggle-btn"
+                    onClick={() => setChainOpen((v) => !v)}
+                    className="px-1.5 py-0.5 bg-[#131C30] hover:bg-[#1E2C49] border border-[#D9B166]/35 text-[#E2E8F0] flex items-center gap-0.5 cursor-pointer"
+                  >
+                    <span>因果链 {tectonicState.chain.length}</span>
+                    {chainOpen ? (
+                      <ChevronUp className="w-3 h-3" />
+                    ) : (
+                      <ChevronDown className="w-3 h-3" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {chainOpen && (
+                <div
+                  data-testid="exp-causal-chain-drawer"
+                  className="pt-1.5 mt-0.5 border-t border-[#F4EFE3]/10 space-y-1 max-h-40 overflow-y-auto"
+                >
+                  <div className="text-[10px] font-mono text-[#CBD5E1]">
+                    本局命题：{tectonicState.thesis.question}
+                  </div>
+                  {tectonicState.chain.slice(-4).reverse().map((node) => (
+                    <div
+                      key={node.id}
+                      className="px-2 py-1 bg-[#0C1426] border-l-2 text-[10.5px] leading-snug"
+                      style={{
+                        borderColor:
+                          node.verdict === 'converging'
+                            ? '#FB7185'
+                            : node.verdict === 'diverging'
+                              ? '#5EEAD4'
+                              : '#D9B166',
+                      }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono">
+                        <span className="text-[#FDE68A]">
+                          E{node.epoch} · {node.inputAction}
+                        </span>
+                        <span
+                          className={
+                            node.verdict === 'converging'
+                              ? 'text-[#FDA4AF]'
+                              : node.verdict === 'diverging'
+                                ? 'text-[#5EEAD4]'
+                                : 'text-[#CBD5E1]'
+                          }
+                        >
+                          {node.verdict === 'converging'
+                            ? '↩ 宿命收敛'
+                            : node.verdict === 'diverging'
+                              ? '⚡ 历史破壁'
+                              : '◈ 拉锯'}
+                        </span>
+                      </div>
+                      <div className="text-[#E2E8F0]">{node.tectonicShift}</div>
+                      <div className="text-[#94A3B8] text-[10px]">{node.earthComparison}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -405,7 +520,7 @@ export function ExperiencerHUD({
                 type="button"
                 data-testid={`exp-choice-${ch.id}`}
                 onClick={() => onPickChoice(ch)}
-                className={`px-2 py-1 text-[10.5px] border cursor-pointer transition-colors ${
+                className={`px-2 py-1 text-[10.5px] border cursor-pointer transition-colors flex items-center gap-1 ${
                   ch.tone === 'kind'
                     ? 'bg-[#0C2624] hover:bg-[#133B38] border-[#5EEAD4]/50 text-[#CCFBF1]'
                     : ch.tone === 'shortcut'
@@ -413,7 +528,12 @@ export function ExperiencerHUD({
                       : 'bg-[#281218] hover:bg-[#3B1822] border-[#FB7185]/55 text-[#FFE4E6]'
                 }`}
               >
-                {ch.label}
+                {ch.proposer && (
+                  <span className="px-1 py-0 bg-[#080C16]/65 text-[9.5px] font-mono opacity-90">
+                    {ch.proposer}
+                  </span>
+                )}
+                <span>{ch.label}</span>
               </button>
             ))}
           </div>
@@ -473,7 +593,9 @@ export function ExperiencerHUD({
         >
           <div className="flex items-center justify-between text-[10.5px] font-mono">
             <label htmlFor="experiencer-prompt-input" className="text-[#5EEAD4]">
-              {t.expPromptLabel}
+              {locale === 'en'
+                ? 'You stand in history — how do you intervene?'
+                : '此刻身处历史现场，你如何介入？'}
             </label>
           </div>
 

@@ -142,21 +142,28 @@ test('parseLocalDirectorJson strips think tags, fences, and normalizes nextChoic
   const leaked = parseLocalDirectorJson(
     JSON.stringify({
       sceneHeadline: '赊账商品堆积成信用坟场',
+      tectonicShift: '菜市中央立起青铜公秤与木刻记账柱，外城形成露天信用集市',
+      inevitabilityVerdict: 'diverging',
+      earthComparison: '0号地球以国家央行记账，这里依靠熟人公秤互保。',
       citizenWhispers: [
         "王婶：这些补货根本不是买，是种债。' 老李：'我们欠的不是钱，是空气里的信用。",
         'nextChoices**：1) 尝试用赊账券兑换实物（偏温和）；2) 开发‘赊账抵债’系统',
       ],
       nextChoices: [
-        { label: '发石灰粉除霉', prompt: '免费给居民发石灰粉除霉', tone: 'kind' },
+        { proposer: '菜市摊主', label: '发石灰粉除霉', prompt: '免费给居民发石灰粉除霉', tone: 'kind' },
         { label: '激进实验', prompt: '激进实验', tone: 'bold' },
       ],
     }),
   );
+  assert.equal(leaked?.tectonicShift, '菜市中央立起青铜公秤与木刻记账柱，外城形成露天信用集市');
+  assert.equal(leaked?.inevitabilityVerdict, 'diverging');
+  assert.equal(leaked?.earthComparison, '0号地球以国家央行记账，这里依靠熟人公秤互保。');
   assert.equal(leaked?.citizenWhispers?.length, 2);
   assert.equal(leaked?.citizenWhispers?.[0], '王婶：这些补货根本不是买，是种债。');
   assert.equal(leaked?.citizenWhispers?.[1], '老李：我们欠的不是钱，是空气里的信用。');
   assert.equal(leaked?.nextChoices?.length, 1);
   assert.equal(leaked?.nextChoices?.[0].label, '发石灰粉除霉');
+  assert.equal(leaked?.nextChoices?.[0].proposer, '菜市摊主');
 });
 
 test('splitCitizenWhisper extracts Chinese/ASCII speakers and falls back cleanly', () => {

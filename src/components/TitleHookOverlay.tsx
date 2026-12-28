@@ -1,5 +1,11 @@
-import { ArrowRight, Compass, Dices, ExternalLink, Gavel, Globe, Layers, Play, Settings, Trophy, UserCheck, Users } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowRight, Compass, Dices, ExternalLink, Gavel, Globe, Layers, Play, HelpCircle, Settings, Trophy, UserCheck, Users } from 'lucide-react';
 import { isSteamDemoMode, openSteamStorePage } from '../config/releaseConfig';
+import {
+  createCustomInevitabilityThesis,
+  INEVITABILITY_THESES,
+  type InevitabilityThesis,
+} from '../engine/storyLogicEngine';
 import { getLocaleStrings, type AppLocale } from '../i18n/locale';
 import { MYSTERY_EXPERIMENTS, type MysteryExperimentMeta } from '../scene/narrativeTheatreModel';
 
@@ -18,6 +24,7 @@ interface TitleHookOverlayProps {
   onStartTrialModal?: (initialTab?: 'scenarios' | 'endings') => void;
   onStartSovereignProtocol?: () => void;
   onOpenParticipantForge?: () => void;
+  onStartInevitabilityThesis?: (thesis: InevitabilityThesis) => void;
   onLaunchMystery: (presetId: string) => void;
 }
 
@@ -36,13 +43,24 @@ export function TitleHookOverlay({
   onStartTrialModal,
   onStartSovereignProtocol,
   onOpenParticipantForge,
+  onStartInevitabilityThesis,
   onLaunchMystery,
 }: TitleHookOverlayProps) {
   const t = getLocaleStrings(locale);
   const isDemo = isSteamDemoMode();
+  const [customThing, setCustomThing] = useState('');
   const featuredHooks: MysteryExperimentMeta[] = MYSTERY_EXPERIMENTS.filter(
     (m) => m.featuredOnTitle,
   );
+
+  const handleCustomThesisSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onStartInevitabilityThesis) return;
+    const cleaned = customThing.trim();
+    if (!cleaned) return;
+    onStartInevitabilityThesis(createCustomInevitabilityThesis(cleaned));
+    setCustomThing('');
+  };
 
   return (
     <div
@@ -175,6 +193,67 @@ export function TitleHookOverlay({
                 <span>{unlockedEndingsCount}/{totalEndingsCount}</span>
               </button>
             )}
+          </div>
+        )}
+
+        {/* Inevitability Thesis Entry: "Is everything we have inevitable?" */}
+        {onStartInevitabilityThesis && (
+          <div
+            data-testid="title-thesis-panel"
+            className="mt-4 p-3 bg-[#09111E]/95 border border-[#5EEAD4]/40 space-y-2"
+          >
+            <div className="flex items-center justify-between text-[11px] font-mono">
+              <span className="flex items-center gap-1.5 text-[#5EEAD4]">
+                <HelpCircle className="w-3.5 h-3.5" />
+                <span>追问必然性 · 从历史零号现场入局</span>
+              </span>
+              <span className="text-[#94A3B8] text-[10px]">因果构造 3D 实时显影</span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-1.5">
+              {INEVITABILITY_THESES.map((thesis) => (
+                <button
+                  key={thesis.id}
+                  type="button"
+                  data-testid={`title-thesis-${thesis.id}`}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onStartInevitabilityThesis(thesis);
+                  }}
+                  className="group w-full text-left px-2.5 py-2 bg-[#0D182B] hover:bg-[#152844] border border-[#F4EFE3]/10 hover:border-[#5EEAD4]/70 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                    <span className="text-[#FDE68A]">{thesis.originEraLabel}</span>
+                    <span className="text-[#5EEAD4] opacity-80 group-hover:opacity-100">
+                      入局反证 →
+                    </span>
+                  </div>
+                  <div className="text-[12.5px] font-semibold text-[#FAF6EC] mt-0.5 leading-snug">
+                    {thesis.question}
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleCustomThesisSubmit} className="flex gap-1.5 pt-1">
+              <input
+                type="text"
+                maxLength={18}
+                data-testid="title-custom-thesis-input"
+                value={customThing}
+                onChange={(e) => setCustomThing(e.target.value)}
+                placeholder="输入任何现实事物（如：文字 / 学校 / 抗生素）"
+                className="flex-1 min-w-0 px-2.5 py-1.5 bg-[#060A13] border border-[#5EEAD4]/35 text-[11.5px] text-[#FAF6EC] placeholder-[#64748B] focus:outline-none focus:border-[#5EEAD4]"
+              />
+              <button
+                type="submit"
+                data-testid="title-custom-thesis-submit"
+                disabled={!customThing.trim()}
+                className="px-2.5 py-1.5 bg-[#5EEAD4] hover:bg-[#99F6E4] text-[#071412] font-bold text-[11px] cursor-pointer disabled:opacity-45 shrink-0"
+              >
+                开始反证
+              </button>
+            </form>
           </div>
         )}
 

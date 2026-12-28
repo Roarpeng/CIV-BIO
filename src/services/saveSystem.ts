@@ -60,11 +60,15 @@ export interface LocalDirectorChoice {
   label: string;
   prompt: string;
   tone: 'kind' | 'shortcut' | 'bold';
+  proposer?: string;
 }
 
 export interface LocalDirectorEnrichment {
   sceneHeadline?: string;
   sceneNarrative?: string;
+  tectonicShift?: string;
+  inevitabilityVerdict?: 'converging' | 'diverging' | 'tension';
+  earthComparison?: string;
   citizenWhispers?: string[];
   nextChoices?: LocalDirectorChoice[];
 }
@@ -95,10 +99,21 @@ export function splitCitizenWhisper(
 const DIRECTOR_RESPONSE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['sceneHeadline', 'sceneNarrative', 'citizenWhispers', 'nextChoices'],
+  required: [
+    'sceneHeadline',
+    'sceneNarrative',
+    'tectonicShift',
+    'inevitabilityVerdict',
+    'earthComparison',
+    'citizenWhispers',
+    'nextChoices',
+  ],
   properties: {
     sceneHeadline: { type: 'string' },
     sceneNarrative: { type: 'string' },
+    tectonicShift: { type: 'string' },
+    inevitabilityVerdict: { type: 'string', enum: ['converging', 'diverging', 'tension'] },
+    earthComparison: { type: 'string' },
     citizenWhispers: {
       type: 'array',
       minItems: 2,
@@ -112,8 +127,9 @@ const DIRECTOR_RESPONSE_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['label', 'prompt', 'tone'],
+        required: ['proposer', 'label', 'prompt', 'tone'],
         properties: {
+          proposer: { type: 'string' },
           label: { type: 'string' },
           prompt: { type: 'string' },
           tone: { type: 'string', enum: ['kind', 'shortcut', 'bold'] },
@@ -156,6 +172,20 @@ export function parseLocalDirectorJson(rawContent: string): LocalDirectorEnrichm
   const sceneNarrative =
     typeof obj.sceneNarrative === 'string' && obj.sceneNarrative.trim()
       ? obj.sceneNarrative.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 140)
+      : undefined;
+  const tectonicShift =
+    typeof obj.tectonicShift === 'string' && obj.tectonicShift.trim()
+      ? obj.tectonicShift.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 96)
+      : undefined;
+  const inevitabilityVerdict: LocalDirectorEnrichment['inevitabilityVerdict'] =
+    obj.inevitabilityVerdict === 'converging' ||
+    obj.inevitabilityVerdict === 'diverging' ||
+    obj.inevitabilityVerdict === 'tension'
+      ? obj.inevitabilityVerdict
+      : undefined;
+  const earthComparison =
+    typeof obj.earthComparison === 'string' && obj.earthComparison.trim()
+      ? obj.earthComparison.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 110)
       : undefined;
 
   const whisperLeakRe =
@@ -224,16 +254,35 @@ export function parseLocalDirectorJson(rawContent: string): LocalDirectorEnrichm
           : i === 1
             ? 'shortcut'
             : 'bold';
-    nextChoices.push({ id: `llm_ch_${i}_${ts}`, label, prompt, tone });
+    const proposer =
+      typeof rec.proposer === 'string' && rec.proposer.trim()
+        ? rec.proposer.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 10)
+        : undefined;
+    nextChoices.push({
+      id: `llm_ch_${i}_${ts}`,
+      label,
+      prompt,
+      tone,
+      ...(proposer && !placeholderRe.test(proposer) ? { proposer } : {}),
+    });
   }
 
-  if (!sceneHeadline && !sceneNarrative && !citizenWhispers?.length && nextChoices.length === 0) {
+  if (
+    !sceneHeadline &&
+    !sceneNarrative &&
+    !tectonicShift &&
+    !citizenWhispers?.length &&
+    nextChoices.length === 0
+  ) {
     return null;
   }
 
   return {
     sceneHeadline,
     sceneNarrative,
+    tectonicShift,
+    inevitabilityVerdict,
+    earthComparison,
     citizenWhispers: citizenWhispers?.length ? citizenWhispers : undefined,
     nextChoices: nextChoices.length > 0 ? nextChoices : undefined,
   };
@@ -351,6 +400,10 @@ export async function callOptionalCustomAiDirector(
     activeSeeds?: string[];
     recentStory?: string[];
     isGenerationJump?: boolean;
+    thesisQuestion?: string;
+    activeTectonics?: string;
+    socialFormLabel?: string;
+    convergenceScore?: number;
     sampledOutcome: string;
     topAttribution: string;
     locale?: 'zh' | 'en';
@@ -379,16 +432,16 @@ export async function callOptionalCustomAiDirector(
 
     const systemContent =
       payload.locale === 'en'
-        ? `You are the darkly funny, deadpan director of SPECULUM: Mirror World. Write ONLY concrete absurd consequences and everyday street complaints. Zero poetic clichés. ${continuityRuleEn}\n- sceneHeadline: punchy news headline (5-10 words)\n- sceneNarrative: 1-2 sharp concrete sentences (20-42 words)\n- citizenWhispers: exactly 2 complete spoken lines, each formatted with a real neighbor name followed by a colon and their complaint (no trailing commas)\n- nextChoices: exactly 3 fresh, concrete playable actions tied to THIS scene's specific object/mess: first is gentle repair, second is opportunistic profit, third is radical experiment. Give every button a vivid Chinese/English action label (never put the tone word in label).`
-        : `你是黑色幽默策略游戏《SPECULUM · 镜像世界》的毒舌导演。只用大白话写荒诞具体的连锁反应与普通人吐槽，严禁文艺腔（隐喻/暗涌/露珠/沉默），严禁照抄例句。${continuityRuleZh}\n- sceneHeadline: 10-16字新闻标题（写具体荒诞后果）\n- sceneNarrative: 1-2句辛辣具体的即时后果（35-65字）\n- citizenWhispers: 恰好2条完整口语句，开头写具体姓名或街坊身份（如老王、修鞋匠、王婶等，用全角冒号引出台词，禁止以逗号结尾，各10-24字）\n- nextChoices: 恰好3个紧扣本场具体物体的可执行按钮：第1项偏温和补救，第2项偏投机获利，第3项偏激进实验；label写5-10字中文短动作（绝不要填英文分类词），prompt写12-24字具体做法。`;
+        ? `You are the historical inevitability & architectural chronicler of SPECULUM: Mirror World. Every input and output MUST follow strict causal story logic: explain why human incentives and physical constraints turned the player action into this exact architectural and social order. Zero poetic clichés. ${continuityRuleEn}\n- sceneHeadline: punchy news headline (5-10 words)\n- sceneNarrative: 1-2 sharp sentences showing the causal chain (20-40 words)\n- tectonicShift: 1 concrete sentence describing how buildings, materials, and class space on the 3D city physically reshaped\n- inevitabilityVerdict: "converging" if history looped back to Earth-0 monopoly/order, "diverging" if a genuine new path emerged, else "tension"\n- earthComparison: 1 sharp sentence contrasting this world with real Earth-0\n- citizenWhispers: exactly 2 complete lines formatted as "NeighborName: spoken complaint" (no trailing commas)\n- nextChoices: exactly 3 in-world proposals, each with proposer (short stakeholder role), label (3-6 concrete words, never tone name), prompt (concrete action), tone ("kind", "shortcut", "bold").`
+        : `你是《SPECULUM · 镜像世界》的历史必然性与建筑社会形态史官。核心追问：我们今天拥有的一切都是必然的吗？每一次输入与输出都必须有严密故事逻辑——写清物理条件、人性利益如何把玩家选择变成具体的建筑构造与阶层空间。严禁文艺腔或照抄例句。${continuityRuleZh}\n- sceneHeadline: 10-16字后果标题\n- sceneNarrative: 1-2句因果链清晰的即时后果（35-65字）\n- tectonicShift: 1句具体说明3D城邦的建筑材料、地标构造与阶层空间布局如何变化（18-40字）\n- inevitabilityVerdict: 填 converging（绕回0号地球老路/垄断）、diverging（劈出全新平行路径）或 tension（拉锯）\n- earthComparison: 1句对照0号现实地球（18-42字）\n- citizenWhispers: 恰好2条完整口语句，开头写具体姓名或街坊身份（用全角冒号引出台词，禁止以逗号结尾，各10-24字）\n- nextChoices: 恰好3个现场利益方提案：proposer（2-5字真实人物身份，如摊主/老陶匠/管事）、label（5-10字中文短动作）、prompt（12-24字具体做法）；第1项偏温和补救，第2项偏投机获利，第3项偏激进异轨。`;
 
     const buildBody = (responseFormat: Record<string, unknown>) =>
       JSON.stringify({
         model: settings.customAiModel || 'minicpm',
-        temperature: 0.82,
+        temperature: 0.78,
         frequency_penalty: 0.3,
         presence_penalty: payload.isGenerationJump ? 0.5 : 0.25,
-        max_tokens: 380,
+        max_tokens: 460,
         chat_template_kwargs: { enable_thinking: false },
         response_format: responseFormat,
         messages: [
