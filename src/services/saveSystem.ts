@@ -80,7 +80,10 @@ export function splitCitizenWhisper(
   const stripTrailingPunct = (s: string) => s.replace(/[，,、;；:：]+$/g, '').trim();
   const match = cleaned.match(/^([^：:]{2,10})[：:]\s*(.+)$/);
   if (match) {
-    const speaker = match[1].trim();
+    const rawSpeaker = match[1].trim();
+    const speaker = /^(市井称呼|角色名|称呼|人物|路人名|Role)$/i.test(rawSpeaker)
+      ? fallbackSpeaker
+      : rawSpeaker;
     const text = stripTrailingPunct(match[2].replace(/^[「“"'"]+|[」”"'"]+$/g, '').trim());
     if (speaker && text) {
       return { speaker, text };
@@ -168,20 +171,24 @@ export function parseLocalDirectorJson(rawContent: string): LocalDirectorEnrichm
   const nextChoices: LocalDirectorChoice[] = [];
   const placeholderRe =
     /(字按钮|具体动作|短按钮|\.\.\.|待填|示例|加倍疯狂异变|温和兜底|激进加码|逐利方案|收租捷径)/;
+  const toneWordRe = /^(kind|shortcut|bold)$/i;
   for (let i = 0; i < rawChoices.length && nextChoices.length < 3; i += 1) {
     const item = rawChoices[i];
     if (!item || typeof item !== 'object') continue;
     const rec = item as Record<string, unknown>;
-    const label =
-      typeof rec.label === 'string'
-        ? rec.label.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 22)
-        : '';
-    if (!label || placeholderRe.test(label)) continue;
     const rawPrompt =
       typeof rec.prompt === 'string' && rec.prompt.trim()
         ? rec.prompt.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 44)
-        : label;
-    const prompt = placeholderRe.test(rawPrompt) ? label : rawPrompt;
+        : '';
+    let label =
+      typeof rec.label === 'string'
+        ? rec.label.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 22)
+        : '';
+    if (toneWordRe.test(label) && rawPrompt && !placeholderRe.test(rawPrompt)) {
+      label = rawPrompt.slice(0, 12);
+    }
+    if (!label || placeholderRe.test(label) || toneWordRe.test(label)) continue;
+    const prompt = rawPrompt && !placeholderRe.test(rawPrompt) ? rawPrompt : label;
     const tone: LocalDirectorChoice['tone'] =
       rec.tone === 'kind' || rec.tone === 'shortcut' || rec.tone === 'bold'
         ? rec.tone
@@ -345,8 +352,8 @@ export async function callOptionalCustomAiDirector(
 
     const systemContent =
       payload.locale === 'en'
-        ? `You are the darkly funny, deadpan director of SPECULUM: Mirror World. Write ONLY concrete absurd consequences and everyday street complaints. Zero poetic clichés. ${continuityRuleEn}\n- sceneHeadline: punchy news headline (5-10 words)\n- sceneNarrative: 1-2 sharp concrete sentences (20-42 words)\n- citizenWhispers: exactly 2 complete spoken lines strictly in "Role: complaint" format (no trailing commas)\n- nextChoices: exactly 3 fresh, concrete playable actions tied to THIS scene's specific object/mess (invent new names, never repeat prompt wording): [0] tone="kind" (gentle repair), [1] tone="shortcut" (opportunistic profit), [2] tone="bold" (radical experiment).`
-        : `你是黑色幽默策略游戏《SPECULUM · 镜像世界》的毒舌导演。只用大白话写荒诞具体的连锁反应与普通人吐槽，严禁文艺腔（隐喻/暗涌/露珠/沉默），严禁照抄例句。${continuityRuleZh}\n- sceneHeadline: 10-16字新闻标题（写具体荒诞后果）\n- sceneNarrative: 1-2句辛辣具体的即时后果（35-65字）\n- citizenWhispers: 恰好2条完整口语句，必须写成「市井称呼：具体吐槽」格式（禁止以逗号结尾，各10-24字）\n- nextChoices: 恰好3个紧扣本场具体物体的可执行按钮，必须自己起新名字、严禁复述提示词：第1个("kind")偏温和补救，第2个("shortcut")偏投机获利，第3个("bold")偏激进实验；每项 label 5-10字、prompt 12-24字。`;
+        ? `You are the darkly funny, deadpan director of SPECULUM: Mirror World. Write ONLY concrete absurd consequences and everyday street complaints. Zero poetic clichés. ${continuityRuleEn}\n- sceneHeadline: punchy news headline (5-10 words)\n- sceneNarrative: 1-2 sharp concrete sentences (20-42 words)\n- citizenWhispers: exactly 2 complete spoken lines, each formatted with a real neighbor name followed by a colon and their complaint (no trailing commas)\n- nextChoices: exactly 3 fresh, concrete playable actions tied to THIS scene's specific object/mess: first is gentle repair, second is opportunistic profit, third is radical experiment. Give every button a vivid Chinese/English action label (never put the tone word in label).`
+        : `你是黑色幽默策略游戏《SPECULUM · 镜像世界》的毒舌导演。只用大白话写荒诞具体的连锁反应与普通人吐槽，严禁文艺腔（隐喻/暗涌/露珠/沉默），严禁照抄例句。${continuityRuleZh}\n- sceneHeadline: 10-16字新闻标题（写具体荒诞后果）\n- sceneNarrative: 1-2句辛辣具体的即时后果（35-65字）\n- citizenWhispers: 恰好2条完整口语句，开头写具体姓名或街坊身份（如老王、修鞋匠、王婶等，用全角冒号引出台词，禁止以逗号结尾，各10-24字）\n- nextChoices: 恰好3个紧扣本场具体物体的可执行按钮：第1项偏温和补救，第2项偏投机获利，第3项偏激进实验；label写5-10字中文短动作（绝不要填英文分类词），prompt写12-24字具体做法。`;
 
     const buildBody = (responseFormat: Record<string, unknown>) =>
       JSON.stringify({
