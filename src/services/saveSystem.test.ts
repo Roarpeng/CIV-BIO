@@ -6,6 +6,7 @@ import {
   clearRunSnapshot,
   loadRunSnapshot,
   loadUserSettings,
+  parseLocalDirectorJson,
   RUN_SAVE_KEY,
   saveRunSnapshot,
   saveUserSettings,
@@ -94,4 +95,31 @@ test('user settings and Steam achievements persist locally', () => {
   assert.equal(ach.length, 2);
   assert.ok(ach.includes(STEAM_ACHIEVEMENT_MAP.carbon_retirement));
   assert.ok(ach.includes(STEAM_ACHIEVEMENT_MAP.chokehold_tycoon));
+});
+
+test('parseLocalDirectorJson strips think tags, fences, and normalizes nextChoices', () => {
+  const raw = `<think>先分析一下因果链</think>
+\`\`\`json
+{
+  "sceneHeadline": "树叶窗子亮瞎整条街",
+  "sceneNarrative": "砸完玻璃后全城改种荧光槐树，夜里睡觉都得戴木头墨镜。",
+  "citizenWhispers": ["蚊子开着派对撞进来", "至少电费省了一半"],
+  "nextChoices": [
+    {"label": "给每家发草编帘子", "prompt": "组织工匠编织遮光草帘分发", "tone": "kind"},
+    {"label": "垄断发光叶苗", "prompt": "收归官府按亮度收税", "tone": "shortcut"},
+    {"label": "引萤火虫当空调", "prompt": "全城培育变异发光虫群", "tone": "weird"}
+  ]
+}
+\`\`\``;
+  const parsed = parseLocalDirectorJson(raw);
+  assert.ok(parsed);
+  assert.equal(parsed?.sceneHeadline, '树叶窗子亮瞎整条街');
+  assert.equal(parsed?.citizenWhispers?.length, 2);
+  assert.equal(parsed?.nextChoices?.length, 3);
+  assert.equal(parsed?.nextChoices?.[0].tone, 'kind');
+  assert.equal(parsed?.nextChoices?.[1].tone, 'shortcut');
+  assert.equal(parsed?.nextChoices?.[2].tone, 'bold');
+
+  assert.equal(parseLocalDirectorJson('not json at all'), null);
+  assert.equal(parseLocalDirectorJson('<think>only thinking</think>'), null);
 });

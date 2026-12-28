@@ -50,6 +50,7 @@ interface ExperiencerHUDProps {
   seeds: LivingEventSeed[];
   godHandTool: GodHandToolId;
   promptBusy: boolean;
+  localDirectorStatus?: 'idle' | 'thinking' | 'live';
   controlsLockedByCyano?: boolean;
   locale?: AppLocale;
   onSubmitPrompt: (prompt: string) => void;
@@ -93,6 +94,7 @@ export function ExperiencerHUD({
   seeds,
   godHandTool,
   promptBusy,
+  localDirectorStatus = 'idle',
   controlsLockedByCyano,
   locale = 'zh',
   onSubmitPrompt,
@@ -361,8 +363,26 @@ export function ExperiencerHUD({
         >
           <div>
             <div className="flex items-center justify-between gap-2">
-              <div className="text-[11px] font-semibold text-[#FDE68A] truncate">
-                {situation.headline}
+              <div className="flex items-center gap-1.5 min-w-0">
+                <div className="text-[11px] font-semibold text-[#FDE68A] truncate">
+                  {situation.headline}
+                </div>
+                {localDirectorStatus === 'thinking' && (
+                  <span
+                    data-testid="exp-local-director-thinking"
+                    className="px-1.5 py-0.5 text-[9.5px] font-mono bg-[#261D0B] border border-[#FBBF24]/50 text-[#FDE68A] animate-pulse shrink-0 whitespace-nowrap"
+                  >
+                    {locale === 'en' ? 'Local AI thinking…' : '本地导演推演中…'}
+                  </span>
+                )}
+                {localDirectorStatus === 'live' && (
+                  <span
+                    data-testid="exp-local-director-live"
+                    className="px-1.5 py-0.5 text-[9.5px] font-mono bg-[#0D2523] border border-[#5EEAD4]/55 text-[#99F6E4] shrink-0 whitespace-nowrap"
+                  >
+                    {locale === 'en' ? '✦ Local AI Live' : '✦ 本地导演 · MiniCPM'}
+                  </span>
+                )}
               </div>
               <button
                 type="button"

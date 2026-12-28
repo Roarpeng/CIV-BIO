@@ -109,6 +109,12 @@ export function SettingsModal({
     window.setTimeout(() => setSavedFlag(false), 1800);
   };
 
+  const applyLocalSidecarPreset = () => {
+    setBaseUrl(LOCAL_AI_PRESETS.local_sidecar.baseUrl);
+    setModel(LOCAL_AI_PRESETS.local_sidecar.model);
+    setApiKey('');
+  };
+
   const applyMiniCpmPreset = () => {
     setBaseUrl(LOCAL_AI_PRESETS.ollama_minicpm.baseUrl);
     setModel(LOCAL_AI_PRESETS.ollama_minicpm.model);
@@ -427,7 +433,15 @@ export function SettingsModal({
                     : '可选：免费本地 Ollama / 自带 API 润色'}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="settings-local-sidecar-preset-btn"
+                  onClick={applyLocalSidecarPreset}
+                  className="px-2 py-0.5 text-[10.5px] font-mono bg-[#142318] border border-[#34D399]/55 text-[#6EE7B7] cursor-pointer"
+                >
+                  MiniCPM5 本地 (:18080)
+                </button>
                 <button
                   type="button"
                   data-testid="settings-minicpm-preset-btn"

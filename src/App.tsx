@@ -400,6 +400,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [userSettings, setUserSettings] = useState<AppUserSettings>(() => loadUserSettings());
   const [savedRun, setSavedRun] = useState<RunSaveSnapshot | null>(() => loadRunSnapshot());
+  const [localDirectorStatus, setLocalDirectorStatus] = useState<'idle' | 'thinking' | 'live'>('idle');
+  const directorReqSeqRef = useRef<number>(0);
   const [funToast, setFunToast] = useState<{
     id: number;
     tag: string;
@@ -1657,42 +1659,71 @@ export default function App() {
       soundFx.playMutation();
       bumpPulse();
 
-      // 5. Optional custom Ollama / BYOK or backend /api/world/act polish (zero errors offline on file://)
+      // 5. Release player immediately after 0.4ms CIV-LM + 3D world mutation (Dual-Beat non-blocking enrichment)
+      setPromptBusy(false);
+      const reqSeq = ++directorReqSeqRef.current;
+
       try {
         if (userSettings.customAiBaseUrl) {
+          setLocalDirectorStatus('thinking');
           const custom = await callOptionalCustomAiDirector(userSettings, {
             prompt,
             epoch: selectedEpoch,
             personaName: participant?.name ?? '无名观测者',
+            profession: participant?.profession ?? '自由探索者',
+            paradigmName: PARADIGM_TRACKS[activeParadigmId].name,
+            civilizationTitle: treeModel.culturalEvolution.displayCivilizationName,
+            orderScore: Math.round(currentSnapshot.hormones.cor),
+            heartScore: Math.round(currentSnapshot.hormones.oxy),
+            mutationScore: Math.round(treeModel.chaosMirror.metrics.earthDivergence),
+            activeSeeds: livingSeeds.slice(0, 4).map((s) => s.title),
             sampledOutcome: inference.outcomeLabel,
             topAttribution: inference.attributionSummary,
             locale,
           });
-          if (custom?.sceneHeadline) {
+          if (reqSeq !== directorReqSeqRef.current) return;
+          if (custom && (custom.sceneHeadline || custom.sceneNarrative || custom.nextChoices?.length)) {
             setCurrentSituation((prev) => ({
               headline: custom.sceneHeadline || prev.headline,
               narrative: custom.sceneNarrative || prev.narrative,
-              choices: prev.choices,
+              choices:
+                custom.nextChoices && custom.nextChoices.length > 0
+                  ? custom.nextChoices
+                  : prev.choices,
             }));
-          }
-          if (custom?.citizenWhispers && custom.citizenWhispers.length > 0) {
-            const whisperNow = Date.now();
-            setWhispers((prev) => [
-              ...prev.slice(-4),
-              ...custom.citizenWhispers!.slice(0, 2).map((text, idx) => ({
-                id: `local_llm_${whisperNow}_${idx}`,
-                speaker: locale === 'en' ? 'MiniCPM Director' : '本地神经导演',
-                tone: 'wonder' as const,
-                text,
-                worldPos: {
-                  x: (idx === 0 ? -1 : 1) * 3.2,
-                  y: 3.7 + idx * 0.45,
-                  z: idx === 0 ? 1.8 : -1.8,
-                },
-                createdAt: whisperNow,
-                durationMs: 6500,
-              })),
+            if (custom.citizenWhispers && custom.citizenWhispers.length > 0) {
+              const whisperNow = Date.now();
+              setWhispers((prev) => [
+                ...prev.slice(-4),
+                ...custom.citizenWhispers!.slice(0, 2).map((text, idx) => ({
+                  id: `local_llm_${whisperNow}_${idx}`,
+                  speaker: locale === 'en' ? 'MiniCPM Director' : '本地神经导演',
+                  tone: 'wonder' as const,
+                  text,
+                  worldPos: {
+                    x: (idx === 0 ? -1 : 1) * 3.2,
+                    y: 3.7 + idx * 0.45,
+                    z: idx === 0 ? 1.8 : -1.8,
+                  },
+                  createdAt: whisperNow,
+                  durationMs: 7500,
+                })),
+              ]);
+            }
+            setLiveFeed((prev) => [
+              {
+                id: Date.now() + 1,
+                tag: 'MiniCPM 本地导演',
+                text: `${custom.sceneHeadline || compiled.sceneHeadline} — ${custom.sceneNarrative || ''}`,
+                tone: 'mutation',
+                epoch: selectedEpoch,
+                elapsedSec: Math.round(Math.max(0, (Date.now() - runStartMsRef.current) / 1000)),
+              },
+              ...prev.slice(0, 29),
             ]);
+            setLocalDirectorStatus('live');
+          } else {
+            setLocalDirectorStatus('idle');
           }
         } else if (!isOfflineFileProtocol()) {
           const resp = await fetch('/api/world/act', {
@@ -1708,6 +1739,7 @@ export default function App() {
               topAttribution: inference.attributionSummary,
             }),
           });
+          if (reqSeq !== directorReqSeqRef.current) return;
           if (resp.ok) {
             const data = (await resp.json()) as {
               mode?: string;
@@ -1731,9 +1763,9 @@ export default function App() {
           }
         }
       } catch {
-        // Offline local CIV-LM already applied cleanly
-      } finally {
-        setPromptBusy(false);
+        if (reqSeq === directorReqSeqRef.current) {
+          setLocalDirectorStatus('idle');
+        }
       }
     },
     [
@@ -1746,6 +1778,11 @@ export default function App() {
       livingPulse.harmony,
       worldlineSeed,
       activeParadigmId,
+      treeModel.culturalEvolution.displayCivilizationName,
+      treeModel.chaosMirror.metrics.earthDivergence,
+      currentSnapshot.hormones.cor,
+      currentSnapshot.hormones.oxy,
+      livingSeeds,
       userSettings,
       locale,
       triggerMiracle,
@@ -3477,6 +3514,7 @@ export default function App() {
             seeds={livingSeeds}
             godHandTool={godHandTool}
             promptBusy={promptBusy}
+            localDirectorStatus={localDirectorStatus}
             controlsLockedByCyano={cyanobacteria.active}
             locale={locale}
             onSubmitPrompt={(p) => {

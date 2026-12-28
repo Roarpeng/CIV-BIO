@@ -11,6 +11,7 @@
     "build": "vite build",
     "build:steam": "VITE_ELECTRON=1 vite build",
     "build:demo": "VITE_ELECTRON=1 VITE_STEAM_DEMO=1 vite build",
+    "local-llm:start": "node scripts/run-local-minicpm.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist release server.js",
     "lint": "tsc --noEmit",

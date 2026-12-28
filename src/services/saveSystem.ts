@@ -41,6 +41,10 @@ export const DEFAULT_USER_SETTINGS: AppUserSettings = {
 };
 
 export const LOCAL_AI_PRESETS = {
+  local_sidecar: {
+    baseUrl: 'http://127.0.0.1:18080/v1',
+    model: 'minicpm',
+  },
   ollama_minicpm: {
     baseUrl: 'http://localhost:11434/v1',
     model: 'openbmb/minicpm4',
@@ -50,6 +54,104 @@ export const LOCAL_AI_PRESETS = {
     model: 'llama3.2',
   },
 } as const;
+
+export interface LocalDirectorChoice {
+  id: string;
+  label: string;
+  prompt: string;
+  tone: 'kind' | 'shortcut' | 'bold';
+}
+
+export interface LocalDirectorEnrichment {
+  sceneHeadline?: string;
+  sceneNarrative?: string;
+  citizenWhispers?: string[];
+  nextChoices?: LocalDirectorChoice[];
+}
+
+export function parseLocalDirectorJson(rawContent: string): LocalDirectorEnrichment | null {
+  if (typeof rawContent !== 'string' || !rawContent.trim()) return null;
+
+  let cleaned = rawContent
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  if (!cleaned) return null;
+
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+  }
+
+  let obj: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(cleaned);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    obj = parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+
+  const sceneHeadline =
+    typeof obj.sceneHeadline === 'string' && obj.sceneHeadline.trim()
+      ? obj.sceneHeadline.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 36)
+      : undefined;
+  const sceneNarrative =
+    typeof obj.sceneNarrative === 'string' && obj.sceneNarrative.trim()
+      ? obj.sceneNarrative.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 140)
+      : undefined;
+
+  const citizenWhispers = Array.isArray(obj.citizenWhispers)
+    ? obj.citizenWhispers
+        .filter((x): x is string => typeof x === 'string')
+        .map((x) => x.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 48))
+        .filter(Boolean)
+        .slice(0, 3)
+    : undefined;
+
+  const ts = Date.now().toString(36);
+  const rawChoices = Array.isArray(obj.nextChoices) ? obj.nextChoices : [];
+  const nextChoices: LocalDirectorChoice[] = [];
+  const placeholderRe = /(字按钮|具体动作|短按钮|\.\.\.|待填|示例)/;
+  for (let i = 0; i < rawChoices.length && nextChoices.length < 3; i += 1) {
+    const item = rawChoices[i];
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const label =
+      typeof rec.label === 'string'
+        ? rec.label.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 22)
+        : '';
+    if (!label || placeholderRe.test(label)) continue;
+    const rawPrompt =
+      typeof rec.prompt === 'string' && rec.prompt.trim()
+        ? rec.prompt.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 44)
+        : label;
+    const prompt = placeholderRe.test(rawPrompt) ? label : rawPrompt;
+    const tone: LocalDirectorChoice['tone'] =
+      rec.tone === 'kind' || rec.tone === 'shortcut' || rec.tone === 'bold'
+        ? rec.tone
+        : i === 0
+          ? 'kind'
+          : i === 1
+            ? 'shortcut'
+            : 'bold';
+    nextChoices.push({ id: `llm_ch_${i}_${ts}`, label, prompt, tone });
+  }
+
+  if (!sceneHeadline && !sceneNarrative && !citizenWhispers?.length && nextChoices.length === 0) {
+    return null;
+  }
+
+  return {
+    sceneHeadline,
+    sceneNarrative,
+    citizenWhispers: citizenWhispers?.length ? citizenWhispers : undefined,
+    nextChoices: nextChoices.length > 0 ? nextChoices : undefined,
+  };
+}
 
 export function saveRunSnapshot(snapshot: RunSaveSnapshot): boolean {
   try {
@@ -154,15 +256,18 @@ export async function callOptionalCustomAiDirector(
     prompt: string;
     epoch: number;
     personaName: string;
+    profession?: string;
+    paradigmName?: string;
+    civilizationTitle?: string;
+    orderScore?: number;
+    heartScore?: number;
+    mutationScore?: number;
+    activeSeeds?: string[];
     sampledOutcome: string;
     topAttribution: string;
     locale?: 'zh' | 'en';
   },
-): Promise<{
-  sceneHeadline?: string;
-  sceneNarrative?: string;
-  citizenWhispers?: string[];
-} | null> {
+): Promise<LocalDirectorEnrichment | null> {
   const baseUrl = settings.customAiBaseUrl.replace(/\/+$/, '');
   if (!baseUrl) return null;
   try {
@@ -179,15 +284,17 @@ export async function callOptionalCustomAiDirector(
     }
     const systemContent =
       payload.locale === 'en'
-        ? 'You are the sharp world narrator for SPECULUM: Mirror World. Respond in English with strict JSON only: {"sceneHeadline":"short punchy title","sceneNarrative":"1-2 sharp ironic sentences","citizenWhispers":["2 short citizen quips"]}'
-        : '你是《SPECULUM · 镜像世界》的犀利世界旁白导演。请仅使用简体中文返回严格 JSON：{"sceneHeadline":"简短有冲击力的标题","sceneNarrative":"1-2句辛辣精准的因果旁白","citizenWhispers":["2条简短市民低语"]}';
+        ? 'You are the darkly funny, deadpan director of SPECULUM: Mirror World. Write ONLY concrete absurd consequences and everyday complaints caused by the player command. No poetic clichés. Never echo placeholder text. Return strict JSON with 4 fields:\n- sceneHeadline: punchy headline (5-10 words, describe the absurd consequence)\n- sceneNarrative: 1-2 sharp concrete sentences (20-40 words)\n- citizenWhispers: array of 2 distinct street-level citizen complaints (6-16 words each)\n- nextChoices: array of 3 playable next actions tied to the consequence; each item has label (3-6 words), prompt (8-16 words), and tone (single string: "kind" for item 1, "shortcut" for item 2, "bold" for item 3)'
+        : '你是黑色幽默策略游戏《SPECULUM · 镜像世界》的毒舌导演。只用大白话写玩家命令导致的荒诞、具体的现实连锁反应和普通人抱怨。严禁抒情文艺腔（隐喻/暗涌/露珠/沉默），严禁照抄例句或把“字按钮”当内容。仅返回严格 JSON，包含4个字段：\n- sceneHeadline: 新闻标题(10-16字，写荒诞后果而非复述命令)\n- sceneNarrative: 1-2句辛辣具体的即时后果(35-65字)\n- citizenWhispers: 数组，2条不同街角路人的大白话吐槽(各10-22字)\n- nextChoices: 数组，3个紧扣本次后果的下一步按钮，每个含 label(6-12字)、prompt(12-24字动作)、tone(单个字符串，第1个填"kind"，第2个填"shortcut"，第3个填"bold")';
     const resp = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        model: settings.customAiModel || 'openbmb/minicpm4',
-        temperature: 0.75,
-        max_tokens: 260,
+        model: settings.customAiModel || 'minicpm',
+        temperature: 0.85,
+        frequency_penalty: 0.3,
+        max_tokens: 280,
+        chat_template_kwargs: { enable_thinking: false },
         response_format: { type: 'json_object' },
         messages: [
           {
@@ -197,25 +304,14 @@ export async function callOptionalCustomAiDirector(
           { role: 'user', content: JSON.stringify(payload) },
         ],
       }),
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(25_000),
     });
     if (!resp.ok) return null;
     const data = (await resp.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
-    const raw = (data.choices?.[0]?.message?.content ?? '')
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/i, '')
-      .trim();
-    if (!raw) return null;
-    const obj = JSON.parse(raw) as Record<string, unknown>;
-    return {
-      sceneHeadline: typeof obj.sceneHeadline === 'string' ? obj.sceneHeadline.slice(0, 40) : undefined,
-      sceneNarrative: typeof obj.sceneNarrative === 'string' ? obj.sceneNarrative.slice(0, 140) : undefined,
-      citizenWhispers: Array.isArray(obj.citizenWhispers)
-        ? obj.citizenWhispers.filter((x): x is string => typeof x === 'string').slice(0, 3)
-        : undefined,
-    };
+    const raw = data.choices?.[0]?.message?.content ?? '';
+    return parseLocalDirectorJson(raw);
   } catch {
     return null;
   }

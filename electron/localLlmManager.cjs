@@ -4,7 +4,25 @@ const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
+const os = require('node:os');
 const path = require('node:path');
+
+function buildSpawnEnv(binaryPath) {
+  const env = { ...process.env };
+  if (typeof binaryPath === 'string' && (binaryPath.includes('/') || binaryPath.includes('\\'))) {
+    const dir = path.dirname(path.resolve(binaryPath));
+    if (process.platform === 'darwin') {
+      env.DYLD_LIBRARY_PATH = env.DYLD_LIBRARY_PATH
+        ? `${dir}:${env.DYLD_LIBRARY_PATH}`
+        : dir;
+    } else if (process.platform !== 'win32') {
+      env.LD_LIBRARY_PATH = env.LD_LIBRARY_PATH
+        ? `${dir}:${env.LD_LIBRARY_PATH}`
+        : dir;
+    }
+  }
+  return env;
+}
 
 /**
  * Classify a GGUF model filename for UI badge and default sorting priority.
@@ -146,7 +164,17 @@ function findLlamaServerBinary(appRoot, resourcesPath) {
   for (const candidate of candidates) {
     try {
       if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-        return path.resolve(candidate);
+        const resolved = path.resolve(candidate);
+        const probe = spawnSync(resolved, ['--version'], {
+          stdio: 'ignore',
+          timeout: 2000,
+          windowsHide: true,
+          env: buildSpawnEnv(resolved),
+        });
+        if (!probe.error && probe.status === 0) {
+          return resolved;
+        }
+        return resolved;
       }
     } catch {
       // ignore inaccessible candidate
@@ -320,7 +348,7 @@ function createLocalLlmManager({ appRoot, userDataDir, resourcesPath }) {
     return getStatus();
   }
 
-  async function start(modelPath) {
+  async function start(modelPath, options = {}) {
     stop();
 
     ctx.binaryPath = findLlamaServerBinary(appRoot, resourcesPath);
@@ -344,14 +372,19 @@ function createLocalLlmManager({ appRoot, userDataDir, resourcesPath }) {
     }
 
     let port;
-    try {
-      port = await findFreeLocalPort();
-    } catch (err) {
-      ctx.state = 'error';
-      ctx.lastError = err instanceof Error ? err.message : 'Failed to allocate local port';
-      return getStatus();
+    if (typeof options?.port === 'number' && Number.isInteger(options.port) && options.port > 0) {
+      port = options.port;
+    } else {
+      try {
+        port = await findFreeLocalPort();
+      } catch (err) {
+        ctx.state = 'error';
+        ctx.lastError = err instanceof Error ? err.message : 'Failed to allocate local port';
+        return getStatus();
+      }
     }
 
+    const threads = Math.max(4, Math.min(12, (os.cpus().length || 4) - 2));
     const filename = path.basename(resolvedModel);
     const meta = classifyGgufModel(filename);
     const args = [
@@ -363,8 +396,12 @@ function createLocalLlmManager({ appRoot, userDataDir, resourcesPath }) {
       String(port),
       '-c',
       '4096',
+      '-t',
+      String(threads),
       '--n-gpu-layers',
       'auto',
+      '--alias',
+      'minicpm',
     ];
 
     const childRef = { alive: true };
@@ -374,6 +411,7 @@ function createLocalLlmManager({ appRoot, userDataDir, resourcesPath }) {
         stdio: ['ignore', 'ignore', 'pipe'],
         windowsHide: true,
         shell: false,
+        env: buildSpawnEnv(ctx.binaryPath),
       });
     } catch (err) {
       ctx.state = 'error';
@@ -423,7 +461,7 @@ function createLocalLlmManager({ appRoot, userDataDir, resourcesPath }) {
       }
     });
 
-    const healthy = await waitForHealth(port, childRef, 15000, 350);
+    const healthy = await waitForHealth(port, childRef, 30000, 350);
     if (healthy && ctx.child === child) {
       ctx.state = 'ready';
       ctx.lastError = '';
@@ -445,6 +483,7 @@ function createLocalLlmManager({ appRoot, userDataDir, resourcesPath }) {
 }
 
 module.exports = {
+  buildSpawnEnv,
   classifyGgufModel,
   getAllowedModelDirs,
   isPathWithinAllowedDirs,
