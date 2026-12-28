@@ -77,15 +77,16 @@ export function splitCitizenWhisper(
     .replace(/[\r\n\t]+/g, ' ')
     .replace(/^[「“"'"]+|[」”"'"]+$/g, '')
     .trim();
+  const stripTrailingPunct = (s: string) => s.replace(/[，,、;；:：]+$/g, '').trim();
   const match = cleaned.match(/^([^：:]{2,10})[：:]\s*(.+)$/);
   if (match) {
     const speaker = match[1].trim();
-    const text = match[2].replace(/^[「“"'"]+|[」”"'"]+$/g, '').trim();
+    const text = stripTrailingPunct(match[2].replace(/^[「“"'"]+|[」”"'"]+$/g, '').trim());
     if (speaker && text) {
       return { speaker, text };
     }
   }
-  return { speaker: fallbackSpeaker, text: cleaned };
+  return { speaker: fallbackSpeaker, text: stripTrailingPunct(cleaned) };
 }
 
 const DIRECTOR_RESPONSE_SCHEMA = {
@@ -165,7 +166,8 @@ export function parseLocalDirectorJson(rawContent: string): LocalDirectorEnrichm
   const ts = Date.now().toString(36);
   const rawChoices = Array.isArray(obj.nextChoices) ? obj.nextChoices : [];
   const nextChoices: LocalDirectorChoice[] = [];
-  const placeholderRe = /(字按钮|具体动作|短按钮|\.\.\.|待填|示例)/;
+  const placeholderRe =
+    /(字按钮|具体动作|短按钮|\.\.\.|待填|示例|加倍疯狂异变|温和兜底|激进加码|逐利方案|收租捷径)/;
   for (let i = 0; i < rawChoices.length && nextChoices.length < 3; i += 1) {
     const item = rawChoices[i];
     if (!item || typeof item !== 'object') continue;
@@ -343,8 +345,8 @@ export async function callOptionalCustomAiDirector(
 
     const systemContent =
       payload.locale === 'en'
-        ? `You are the darkly funny, deadpan director of SPECULUM: Mirror World. Write ONLY concrete absurd consequences and vivid street complaints. Zero poetic clichés. ${continuityRuleEn}\n- sceneHeadline: punchy news headline (5-10 words)\n- sceneNarrative: 1-2 sharp concrete sentences (20-42 words)\n- citizenWhispers: 2 strings strictly in "Role: complaint" format (e.g. "Roofer Bob: ...")\n- nextChoices: 3 concrete playable actions directly about THIS scene's specific object/mess: [0] tone="kind" (compassionate fix), [1] tone="shortcut" (lazy exploit/tax/monopoly), [2] tone="bold" (wild mutation double-down).`
-        : `你是黑色幽默策略游戏《SPECULUM · 镜像世界》的毒舌导演。只用大白话写荒诞具体的连锁反应与普通人吐槽，严禁文艺腔（隐喻/暗涌/露珠/沉默），严禁照抄例句。${continuityRuleZh}\n- sceneHeadline: 10-16字新闻标题（写具体荒诞后果）\n- sceneNarrative: 1-2句辛辣具体的即时后果（35-65字）\n- citizenWhispers: 恰好2条，每条必须写成「角色名：吐槽台词」格式（如「修窗老李：……」「房东大妈：……」），各12-26字\n- nextChoices: 恰好3个紧扣本场具体事物/事故的下一步按钮，label 6-12字、prompt 12-26字具体动作；[0] tone="kind"（真心补救底层）、[1] tone="shortcut"（收税/垄断/甩锅捷径）、[2] tone="bold"（加倍疯狂异变）。`;
+        ? `You are the darkly funny, deadpan director of SPECULUM: Mirror World. Write ONLY concrete absurd consequences and everyday street complaints. Zero poetic clichés. ${continuityRuleEn}\n- sceneHeadline: punchy news headline (5-10 words)\n- sceneNarrative: 1-2 sharp concrete sentences (20-42 words)\n- citizenWhispers: exactly 2 complete spoken lines strictly in "Role: complaint" format (no trailing commas)\n- nextChoices: exactly 3 fresh, concrete playable actions tied to THIS scene's specific object/mess (invent new names, never repeat prompt wording): [0] tone="kind" (gentle repair), [1] tone="shortcut" (opportunistic profit), [2] tone="bold" (radical experiment).`
+        : `你是黑色幽默策略游戏《SPECULUM · 镜像世界》的毒舌导演。只用大白话写荒诞具体的连锁反应与普通人吐槽，严禁文艺腔（隐喻/暗涌/露珠/沉默），严禁照抄例句。${continuityRuleZh}\n- sceneHeadline: 10-16字新闻标题（写具体荒诞后果）\n- sceneNarrative: 1-2句辛辣具体的即时后果（35-65字）\n- citizenWhispers: 恰好2条完整口语句，必须写成「市井称呼：具体吐槽」格式（禁止以逗号结尾，各10-24字）\n- nextChoices: 恰好3个紧扣本场具体物体的可执行按钮，必须自己起新名字、严禁复述提示词：第1个("kind")偏温和补救，第2个("shortcut")偏投机获利，第3个("bold")偏激进实验；每项 label 5-10字、prompt 12-24字。`;
 
     const buildBody = (responseFormat: Record<string, unknown>) =>
       JSON.stringify({

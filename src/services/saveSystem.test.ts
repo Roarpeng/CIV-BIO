@@ -123,12 +123,29 @@ test('parseLocalDirectorJson strips think tags, fences, and normalizes nextChoic
 
   assert.equal(parseLocalDirectorJson('not json at all'), null);
   assert.equal(parseLocalDirectorJson('<think>only thinking</think>'), null);
+
+  const echoed = parseLocalDirectorJson(
+    JSON.stringify({
+      sceneHeadline: '霉斑涨房租',
+      nextChoices: [
+        { label: '发除霉石灰', prompt: '免费给居民分发除霉石灰', tone: 'kind' },
+        { label: '收租捷径', prompt: '按霉斑收税', tone: 'shortcut' },
+        { label: '加倍疯狂异变', prompt: '把霉菌养大', tone: 'bold' },
+      ],
+    }),
+  );
+  assert.equal(echoed?.nextChoices?.length, 1);
+  assert.equal(echoed?.nextChoices?.[0].label, '发除霉石灰');
 });
 
 test('splitCitizenWhisper extracts Chinese/ASCII speakers and falls back cleanly', () => {
   assert.deepEqual(splitCitizenWhisper('修窗老李：这叶子夜里太晃眼！', '街角路人'), {
     speaker: '修窗老李',
     text: '这叶子夜里太晃眼！',
+  });
+  assert.deepEqual(splitCitizenWhisper('老张：树霉得像一层薄苔，', '街角路人'), {
+    speaker: '老张',
+    text: '树霉得像一层薄苔',
   });
   assert.deepEqual(splitCitizenWhisper('Bob: "My curtains caught fire."', 'Citizen'), {
     speaker: 'Bob',
