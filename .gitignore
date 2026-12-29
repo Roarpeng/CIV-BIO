@@ -11,3 +11,4 @@ coverage/
 dlc/local-ai/bin/
 dlc/local-ai/models/*.gguf
 tools/godot/
+godot-native/.godot/

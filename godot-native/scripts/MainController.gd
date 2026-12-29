@@ -1,11 +1,11 @@
 class_name MainController
-extends Node2D
+extends Node3D
 
-## 《碗口大的天》Godot 4.3 原生主控制器
-## 串联 SettlementEngine、IsometricRenderer、LocalMiniCpmClient、Camera2D 与极简 HUD。
+## 《碗口大的天》Godot 4.3 原生 3D 主控制器
+## 串联 SettlementEngine、World3DView、OrbitCamera3D、ToolIconFactory 与 LocalMiniCpmClient。
 
-@onready var camera: Camera2D = $Camera2D
-@onready var renderer: IsometricRenderer = $IsometricRenderer
+@onready var orbit_cam: OrbitCamera3D = $OrbitCamera3D
+@onready var world_view: World3DView = $World3DView
 @onready var ai_client: LocalMiniCpmClient = $LocalMiniCpmClient
 
 # 顶部极简生存 HUD
@@ -17,18 +17,33 @@ extends Node2D
 @onready var sky_label: Label = $HUD/TopBar/HBox/SkyLabel
 @onready var kiln_alert: Label = $HUD/TopBar/HBox/KilnAlert
 @onready var ai_badge: Label = $HUD/TopBar/HBox/AiBadge
+@onready var cam_close_btn: Button = $HUD/TopBar/HBox/CamCloseBtn
+@onready var cam_std_btn: Button = $HUD/TopBar/HBox/CamStdBtn
+@onready var cam_over_btn: Button = $HUD/TopBar/HBox/CamOverBtn
 @onready var speed_btn: Button = $HUD/TopBar/HBox/SpeedBtn
 @onready var pause_btn: Button = $HUD/TopBar/HBox/PauseBtn
 @onready var advance_btn: Button = $HUD/TopBar/HBox/AdvanceBtn
 @onready var reopen_epiphany_btn: Button = $HUD/TopBar/HBox/ReopenEpiphanyBtn
 
-# 底部建造栏与事件条
-@onready var tool_buttons_box: HBoxContainer = $HUD/Toolbar/ToolButtons
-@onready var event_label: Label = $HUD/EventBanner/EventLabel
+# 居民分工与悬停条
+@onready var labor_label: Label = $HUD/LaborBar/LaborLabel
+@onready var hover_tip_label: Label = $HUD/HoverTipPanel/HoverTipLabel
 
-# 居民搭话卡
+# 工具说明卡与图文建造栏
+@onready var tool_desc_card: PanelContainer = $HUD/ToolDescCard
+@onready var desc_icon: TextureRect = $HUD/ToolDescCard/HBox/DescIcon
+@onready var desc_title: Label = $HUD/ToolDescCard/HBox/TextVBox/DescTitle
+@onready var desc_effect: Label = $HUD/ToolDescCard/HBox/TextVBox/DescEffect
+@onready var desc_tradeoff: Label = $HUD/ToolDescCard/HBox/TextVBox/DescTradeoff
+@onready var toolbar_panel: PanelContainer = $HUD/Toolbar
+@onready var tool_buttons_box: HBoxContainer = $HUD/Toolbar/ToolButtons
+
+# 居民详情卡
 @onready var citizen_card: PanelContainer = $HUD/CitizenCard
 @onready var citizen_title: Label = $HUD/CitizenCard/VBox/HeaderRow/CitizenTitle
+@onready var citizen_action_detail: Label = $HUD/CitizenCard/VBox/ActionDetail
+@onready var warmth_bar: ProgressBar = $HUD/CitizenCard/VBox/BarsRow/WarmthBar
+@onready var mood_bar: ProgressBar = $HUD/CitizenCard/VBox/BarsRow/MoodBar
 @onready var citizen_stats: Label = $HUD/CitizenCard/VBox/CitizenStats
 @onready var citizen_thought: Label = $HUD/CitizenCard/VBox/CitizenThought
 @onready var citizen_input: LineEdit = $HUD/CitizenCard/VBox/InputRow/CitizenInput
@@ -48,48 +63,54 @@ extends Node2D
 
 var engine: SettlementEngine
 var earth0_engine: SettlementEngine
-var active_tool: String = "inspect"
+var active_tool: String = "clay_vault"
+var hovered_tool_id: String = ""
 var selected_citizen_id: String = ""
 var _epiphany_collapsed: bool = false
 var _epiphany_letter_requested: bool = false
 var _dragging_build: bool = false
+var _orbit_dragging: bool = false
+var _pan_dragging: bool = false
+var _right_down_pos: Vector2 = Vector2.ZERO
+var _right_moved_dist: float = 0.0
 var _last_painted_key: String = ""
-var _dragging_camera: bool = false
 var _last_crisis_seq: int = 0
 var _last_crisis_ai_sec: float = -20.0
 var _tool_buttons: Dictionary = {}
+var _tool_icons: Dictionary = {}
 var _last_tool_sig: String = ""
 var _hud_refresh_accum: float = 0.0
 var _health_check_accum: float = 0.0
+
+# 自动化截图自审模式（--audit-shots=<dir>）
+var _audit_dir: String = ""
+var _audit_frame: int = 0
 
 
 func _ready() -> void:
 	engine = SettlementEngine.new()
 	earth0_engine = SettlementEngine.create_earth0_showcase()
 
-	var cjk_font: Font = _load_cjk_font()
-	if cjk_font != null:
-		renderer.ui_font = cjk_font
-		var hud_theme := Theme.new()
-		hud_theme.default_font = cjk_font
-		var hud_layer: Node = get_node_or_null("HUD")
-		if hud_layer != null:
-			for child: Node in hud_layer.get_children():
-				if child is Control:
-					(child as Control).theme = hud_theme
+	_apply_cjk_theme()
 
-	renderer.engine = engine
-	renderer.earth0_engine = earth0_engine
-	renderer.active_tool = active_tool
-	_update_viewport_metrics()
-	get_viewport().size_changed.connect(_update_viewport_metrics)
+	world_view.engine = engine
+	world_view.earth0_engine = earth0_engine
+	world_view.active_tool = active_tool
 
-	# 绑定 AI 客户端信号
+	# 预生成全部 48×48 彩色等距建筑图标
+	for spec: Dictionary in SettlementEngine.BUILD_TOOLS:
+		var tid: String = str(spec["id"])
+		_tool_icons[tid] = ToolIconFactory.create_icon(tid, str(spec["accent_hex"]))
+
+	# 绑定 AI 信号
 	ai_client.citizen_voice_received.connect(_on_citizen_voice_received)
 	ai_client.epiphany_letter_received.connect(_on_epiphany_letter_received)
 	ai_client.server_health_checked.connect(_on_ai_health_checked)
 
-	# 绑定 HUD 按钮信号
+	# 绑定 HUD 按钮
+	cam_close_btn.pressed.connect(func() -> void: orbit_cam.set_preset("closeup"))
+	cam_std_btn.pressed.connect(func() -> void: orbit_cam.set_preset("standard"))
+	cam_over_btn.pressed.connect(func() -> void: orbit_cam.set_preset("overview"))
 	speed_btn.pressed.connect(_on_speed_pressed)
 	pause_btn.pressed.connect(_on_pause_pressed)
 	advance_btn.pressed.connect(_on_advance_pressed)
@@ -107,8 +128,50 @@ func _ready() -> void:
 	reopen_epiphany_btn.visible = false
 
 	_rebuild_toolbar()
+	_refresh_tool_desc_card()
 	_refresh_hud()
 	ai_client.check_health()
+
+	# 检测是否携带 --audit-shots 参数
+	for arg: String in OS.get_cmdline_args():
+		if arg.begins_with("--audit-shots="):
+			_audit_dir = arg.trim_prefix("--audit-shots=")
+			DirAccess.make_dir_recursive_absolute(_audit_dir)
+
+
+func _apply_cjk_theme() -> void:
+	var cjk_font: Font = _load_cjk_font()
+	if cjk_font != null:
+		world_view.ui_font = cjk_font
+	var theme := Theme.new()
+	if cjk_font != null:
+		theme.default_font = cjk_font
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.035, 0.055, 0.102, 0.90)
+	sb.border_color = Color(0.85, 0.69, 0.40, 0.45)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	theme.set_stylebox("panel", "PanelContainer", sb)
+
+	var hud_layer: Node = get_node_or_null("HUD")
+	if hud_layer != null:
+		for child: Node in hud_layer.get_children():
+			if child is Control:
+				(child as Control).theme = theme
+
+	# Color the citizen progress bars clearly (amber warmth, teal mood)
+	var wb_fill := StyleBoxFlat.new()
+	wb_fill.bg_color = Color("fb923c")
+	wb_fill.set_corner_radius_all(3)
+	warmth_bar.add_theme_stylebox_override("fill", wb_fill)
+	var mb_fill := StyleBoxFlat.new()
+	mb_fill.bg_color = Color("34d399")
+	mb_fill.set_corner_radius_all(3)
+	mood_bar.add_theme_stylebox_override("fill", mb_fill)
 
 
 func _load_cjk_font() -> Font:
@@ -126,8 +189,6 @@ func _load_cjk_font() -> Font:
 	var sf := SystemFont.new()
 	sf.font_names = PackedStringArray([
 		"Noto Sans CJK SC",
-		"Noto Serif CJK SC",
-		"WenQuanYi Micro Hei",
 		"Microsoft YaHei",
 		"PingFang SC",
 		"Droid Sans Fallback",
@@ -135,51 +196,45 @@ func _load_cjk_font() -> Font:
 	return sf
 
 
-func _update_viewport_metrics() -> void:
-	var vs: Vector2 = get_viewport().get_visible_rect().size
-	if vs.x < 320.0 or vs.y < 240.0:
-		vs = Vector2(1280.0, 720.0)
-	renderer.viewport_size = vs
-	if camera != null and camera.position == Vector2.ZERO:
-		camera.position = vs * 0.5
-
-
 func _process(delta: float) -> void:
 	engine.step_tick(delta)
 
-	# 键盘平移镜头（WASD / 方向键）
-	var pan := Vector2.ZERO
+	# 键盘平移与旋转（WASD 平移 / Q,E 360° 旋转 / R,F 俯仰）
 	if not citizen_input.has_focus():
-		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
-			pan.y -= 1.0
-		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
-			pan.y += 1.0
+		var right_in: float = 0.0
+		var fwd_in: float = 0.0
 		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
-			pan.x -= 1.0
+			right_in -= 1.0
 		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
-			pan.x += 1.0
-	if pan != Vector2.ZERO:
-		camera.position += pan.normalized() * (340.0 * delta / camera.zoom.x)
+			right_in += 1.0
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+			fwd_in += 1.0
+		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+			fwd_in -= 1.0
+		if right_in != 0.0 or fwd_in != 0.0:
+			orbit_cam.pan_local(right_in * 8.5 * delta, fwd_in * 8.5 * delta)
+		if Input.is_key_pressed(KEY_Q):
+			orbit_cam.orbit(-58.0 * delta, 0.0)
+		if Input.is_key_pressed(KEY_E):
+			orbit_cam.orbit(58.0 * delta, 0.0)
+		if Input.is_key_pressed(KEY_R):
+			orbit_cam.orbit(0.0, -38.0 * delta)
+		if Input.is_key_pressed(KEY_F):
+			orbit_cam.orbit(0.0, 38.0 * delta)
 
-	# 危机事件监听：节流 >= 10s 异步触发居民活人吐槽
+	# 危机事件监听
 	if not engine.last_crisis_event.is_empty():
 		var seq: int = int(engine.last_crisis_event.get("seq", 0))
 		if seq > _last_crisis_seq:
 			_last_crisis_seq = seq
-			if engine.total_elapsed_sec - _last_crisis_ai_sec >= 10.0 and not engine.citizens.is_empty():
+			if engine.total_elapsed_sec - _last_crisis_ai_sec >= 10.0:
 				_last_crisis_ai_sec = engine.total_elapsed_sec
-				var speaker: Dictionary = engine.citizens[0]
-				_request_voice_for_citizen(speaker, str(engine.last_crisis_event.get("text", "")))
-
-	# 第 5 代自动弹出终幕照见（支持随时收起看双岛再展开）
-	if engine.generation == 5 and not _epiphany_letter_requested:
-		_epiphany_letter_requested = true
-		_epiphany_collapsed = false
-		_show_epiphany_panel()
+				_trigger_crisis_citizen_voice(engine.last_crisis_event)
 
 	_hud_refresh_accum += delta
-	if _hud_refresh_accum >= 0.15:
+	if _hud_refresh_accum >= 0.16:
 		_hud_refresh_accum = 0.0
+		_rebuild_toolbar()
 		_refresh_hud()
 
 	_health_check_accum += delta
@@ -187,185 +242,338 @@ func _process(delta: float) -> void:
 		_health_check_accum = 0.0
 		ai_client.check_health()
 
+	if not _audit_dir.is_empty():
+		_step_audit_capture()
 
-func _screen_to_renderer_pos(screen_pos: Vector2) -> Vector2:
-	return renderer.get_global_transform_with_canvas().affine_inverse() * screen_pos
+
+func _step_audit_capture() -> void:
+	_audit_frame += 1
+	if _audit_frame == 20:
+		# Shot 1: Overview + visual icon toolbar + tool desc card
+		_save_shot("01_3d_overview.png")
+		selected_citizen_id = str(engine.citizens[0]["id"])
+		world_view.selected_citizen_id = selected_citizen_id
+		world_view.hover_tile = Vector2i(6, 5)
+		orbit_cam.target_yaw_deg = 132.0
+		orbit_cam.set_preset("closeup", true)
+		_refresh_hud()
+	elif _audit_frame == 38:
+		# Shot 2: Close-up rotated 3D view + selected citizen card & path dots + kiln heat ring
+		_save_shot("02_3d_closeup_orbit.png")
+		# Trigger Gen 3 Mutation D + place 2 glowing bio leaf domes
+		engine.advance_generation(true)
+		engine.advance_generation(true)
+		for i: int in range(48):
+			engine.step_tick(0.1)
+		engine.apply_tool(5, 6, "bio_leaf_dome")
+		engine.apply_tool(8, 6, "bio_leaf_dome")
+		engine.apply_tool(5, 5, "clay_vault")
+		active_tool = "bio_leaf_dome"
+		world_view.active_tool = active_tool
+		world_view.hover_tile = Vector2i(7, 5)
+		orbit_cam.set_preset("standard", true)
+		orbit_cam.target_yaw_deg = 28.0
+		orbit_cam.current_yaw_deg = 28.0
+		_rebuild_toolbar()
+		_refresh_tool_desc_card()
+		_refresh_hud()
+	elif _audit_frame == 58:
+		# Shot 3: Gen 3 Mutation D glowing leaf domes in winter valley
+		_save_shot("03_3d_gen3_mutation_d.png")
+		engine.advance_generation(true)
+		engine.advance_generation(true)
+		selected_citizen_id = ""
+		world_view.selected_citizen_id = ""
+		orbit_cam.set_preset("dual", true)
+		_refresh_hud()
+	elif _audit_frame == 78:
+		# Shot 4: Gen 5 Dual 3D Valley Comparison
+		_save_shot("04_3d_gen5_dual.png")
+		get_tree().quit()
+
+
+func _save_shot(filename: String) -> void:
+	var img: Image = get_viewport().get_texture().get_image()
+	if img != null:
+		img.save_png(_audit_dir.path_join(filename))
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion:
-		var mm := event as InputEventMouseMotion
-		if _dragging_camera:
-			camera.position -= mm.relative / camera.zoom.x
+	if event is InputEventKey and event.pressed and not event.echo:
+		if citizen_input.has_focus():
 			return
-		var local_pos: Vector2 = _screen_to_renderer_pos(mm.position)
-		var g: Vector2i = renderer.pick_tile(local_pos)
-		renderer.hover_tile = g
-		if _dragging_build and active_tool != "inspect" and g.x >= 0:
-			var key: String = "%d,%d" % [g.x, g.y]
-			if key != _last_painted_key:
-				_last_painted_key = key
-				_apply_tile_action(g.x, g.y)
+		var key_ev := event as InputEventKey
+		var key_str: String = OS.get_keycode_string(key_ev.keycode).to_upper()
+		for spec: Dictionary in SettlementEngine.BUILD_TOOLS:
+			if str(spec["hotkey"]) == key_str and engine.is_tool_available(str(spec["id"])):
+				_select_tool(str(spec["id"]))
+				return
+		return
 
-	elif event is InputEventMouseButton:
+	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			var z: float = clampf(camera.zoom.x * 1.12, 0.70, 2.20)
-			camera.zoom = Vector2(z, z)
+			orbit_cam.zoom(-1.25)
 			return
 		if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			var z2: float = clampf(camera.zoom.x * 0.89, 0.70, 2.20)
-			camera.zoom = Vector2(z2, z2)
+			orbit_cam.zoom(1.25)
 			return
 		if mb.button_index == MOUSE_BUTTON_MIDDLE:
-			_dragging_camera = mb.pressed
+			_pan_dragging = mb.pressed
 			return
-
-		var local_pos: Vector2 = _screen_to_renderer_pos(mb.position)
-
-		# 任意建造工具下右键点击小人直接搭话（判定半径 34px）
-		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			var hit_c: Dictionary = renderer.pick_citizen_at(local_pos, 34.0)
-			if not hit_c.is_empty():
-				_open_citizen_card(hit_c)
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			if mb.pressed:
+				_orbit_dragging = true
+				_right_down_pos = mb.position
+				_right_moved_dist = 0.0
 			else:
-				selected_citizen_id = ""
-				renderer.selected_citizen_id = ""
-				citizen_card.visible = false
+				_orbit_dragging = false
+				# Short right-click picks a citizen directly in any tool!
+				if _right_moved_dist < 7.0:
+					var off_x: float = world_view.get_active_player_offset_x()
+					var cid: String = orbit_cam.pick_citizen_3d(mb.position, engine, off_x, 44.0)
+					if not cid.is_empty():
+						_select_citizen(cid)
 			return
-
 		if mb.button_index == MOUSE_BUTTON_LEFT:
-			if not mb.pressed:
+			if mb.pressed:
+				var off_x: float = world_view.get_active_player_offset_x()
+				if active_tool == "inspect":
+					var cid_l: String = orbit_cam.pick_citizen_3d(mb.position, engine, off_x, 46.0)
+					_select_citizen(cid_l)
+					return
+				var gp: Vector2i = orbit_cam.screen_to_grid(mb.position, off_x)
+				if gp.x >= 0 and gp.x < SettlementEngine.GRID_SIZE and gp.y >= 0 and gp.y < SettlementEngine.GRID_SIZE:
+					_dragging_build = true
+					_last_painted_key = "%d,%d" % [gp.x, gp.y]
+					_apply_tool_at(gp.x, gp.y)
+			else:
 				_dragging_build = false
 				_last_painted_key = ""
-				return
-			if active_tool == "inspect":
-				var picked_c: Dictionary = renderer.pick_citizen_at(local_pos, 34.0)
-				if not picked_c.is_empty():
-					_open_citizen_card(picked_c)
-				else:
-					selected_citizen_id = ""
-					renderer.selected_citizen_id = ""
-					citizen_card.visible = false
-				return
-			var g: Vector2i = renderer.pick_tile(local_pos)
-			if g.x >= 0:
-				_dragging_build = true
-				_last_painted_key = "%d,%d" % [g.x, g.y]
-				_apply_tile_action(g.x, g.y)
-
-	elif event is InputEventKey and event.pressed and not event.echo:
-		if citizen_input.has_focus():
-			if event.keycode == KEY_ESCAPE:
-				citizen_input.release_focus()
-				_on_citizen_close_pressed()
 			return
-		var key_event := event as InputEventKey
-		match key_event.keycode:
-			KEY_0: _select_tool("inspect")
-			KEY_1: _select_tool("clay_vault")
-			KEY_2: _select_tool("kiln")
-			KEY_3: _select_tool("sky_corridor")
-			KEY_4: _select_tool("segregation_wall")
-			KEY_5: _select_tool("lime_brush")
-			KEY_6: _select_tool("bio_leaf_dome")
-			KEY_7: _select_tool("a_prime_tower")
-			KEY_X: _select_tool("demolish")
-			KEY_SPACE: _on_pause_pressed()
-			KEY_F: _on_speed_pressed()
-			KEY_ESCAPE: _on_citizen_close_pressed()
 
-
-func _apply_tile_action(gx: int, gy: int) -> void:
-	var res: Dictionary = engine.apply_tool(gx, gy, active_tool)
-	if not bool(res.get("ok", false)):
-		var reason: String = str(res.get("reason", ""))
-		if not reason.is_empty():
-			event_label.text = "⚠ %s" % reason
-	_refresh_hud()
+	if event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		if _orbit_dragging:
+			_right_moved_dist += mm.relative.length()
+			orbit_cam.orbit(-mm.relative.x * 0.35, mm.relative.y * 0.28)
+			return
+		if _pan_dragging:
+			orbit_cam.pan_local(-mm.relative.x * 0.025, mm.relative.y * 0.025)
+			return
+		var off_x: float = world_view.get_active_player_offset_x()
+		var gp: Vector2i = orbit_cam.screen_to_grid(mm.position, off_x)
+		if gp.x >= 0 and gp.x < SettlementEngine.GRID_SIZE and gp.y >= 0 and gp.y < SettlementEngine.GRID_SIZE:
+			world_view.hover_tile = gp
+			if _dragging_build and active_tool != "inspect":
+				var key: String = "%d,%d" % [gp.x, gp.y]
+				if _last_painted_key != key:
+					_last_painted_key = key
+					_apply_tool_at(gp.x, gp.y)
+		else:
+			world_view.hover_tile = Vector2i(-1, -1)
 
 
 func _select_tool(tool_id: String) -> void:
-	if not engine.is_tool_available(tool_id):
-		return
 	active_tool = tool_id
-	renderer.active_tool = tool_id
-	for tid: String in _tool_buttons.keys():
-		var btn: Button = _tool_buttons[tid]
-		btn.button_pressed = (tid == active_tool)
+	world_view.active_tool = tool_id
+	_refresh_tool_desc_card()
+	_refresh_tool_button_highlights()
+
+
+func _select_citizen(cid: String) -> void:
+	selected_citizen_id = cid
+	world_view.selected_citizen_id = cid
+	_refresh_citizen_card()
+
+
+func _apply_tool_at(gx: int, gy: int) -> void:
+	var res: Dictionary = engine.apply_tool(gx, gy, active_tool)
+	if bool(res.get("ok", false)):
+		_rebuild_toolbar()
+		_refresh_hud()
 
 
 func _rebuild_toolbar() -> void:
+	var avail: Array[Dictionary] = []
+	var sig: String = ""
+	for spec: Dictionary in SettlementEngine.BUILD_TOOLS:
+		var tid: String = str(spec["id"])
+		if engine.is_tool_available(tid):
+			avail.append(spec)
+			sig += tid + ","
+	if sig == _last_tool_sig:
+		return
+	_last_tool_sig = sig
+
 	for child: Node in tool_buttons_box.get_children():
 		child.queue_free()
 	_tool_buttons.clear()
 
-	for spec: Dictionary in SettlementEngine.BUILD_TOOLS:
+	for spec: Dictionary in avail:
 		var tid: String = str(spec["id"])
-		if not engine.is_tool_available(tid):
-			continue
 		var btn := Button.new()
 		btn.toggle_mode = true
 		btn.button_pressed = (tid == active_tool)
-		var w_cost: int = int(spec["wood_cost"])
-		var c_cost: int = int(spec["clay_cost"])
-		var cost_text: String = ""
-		if w_cost > 0 or c_cost > 0:
-			cost_text = " (%d柴/%d陶)" % [w_cost, c_cost]
-		btn.text = "[%s] %s%s" % [str(spec["hotkey"]), str(spec["name"]), cost_text]
-		btn.tooltip_text = str(spec["short_desc"])
+		btn.icon = _tool_icons.get(tid)
+		btn.expand_icon = true
+		btn.custom_minimum_size = Vector2(114, 62)
+		var cost_str: String = (
+			"%d陶 %d柴" % [int(spec["clay_cost"]), int(spec["wood_cost"])]
+			if (int(spec["clay_cost"]) > 0 or int(spec["wood_cost"]) > 0)
+			else ("[%s]" % str(spec["hotkey"]))
+		)
+		btn.text = "%s\n%s\n%s" % [str(spec["name"]), str(spec["tag"]), cost_str]
+		btn.tooltip_text = "%s\n%s" % [str(spec["effect_detail"]), str(spec["tradeoff_detail"])]
 		btn.pressed.connect(func() -> void: _select_tool(tid))
+		btn.mouse_entered.connect(func() -> void:
+			hovered_tool_id = tid
+			_refresh_tool_desc_card()
+		)
+		btn.mouse_exited.connect(func() -> void:
+			hovered_tool_id = ""
+			_refresh_tool_desc_card()
+		)
 		tool_buttons_box.add_child(btn)
 		_tool_buttons[tid] = btn
 
-	_last_tool_sig = _compute_tool_signature()
+
+func _refresh_tool_button_highlights() -> void:
+	for tid: String in _tool_buttons.keys():
+		var btn: Button = _tool_buttons[tid]
+		if is_instance_valid(btn):
+			btn.button_pressed = (tid == active_tool)
 
 
-func _compute_tool_signature() -> String:
-	var ids: PackedStringArray = PackedStringArray()
-	for spec: Dictionary in SettlementEngine.BUILD_TOOLS:
-		if engine.is_tool_available(str(spec["id"])):
-			ids.append(str(spec["id"]))
-	return ",".join(ids)
+func _refresh_tool_desc_card() -> void:
+	var shown_id: String = hovered_tool_id if not hovered_tool_id.is_empty() else active_tool
+	var spec: Dictionary = engine.get_tool_spec(shown_id)
+	if spec.is_empty():
+		return
+	desc_icon.texture = _tool_icons.get(shown_id)
+	desc_title.text = "[%s] %s · %s" % [str(spec["hotkey"]), str(spec["name"]), str(spec["tag"])]
+	desc_effect.text = str(spec["effect_detail"])
+	desc_tradeoff.text = "%s  |  右键拖动 360° 旋转 · 滚轮缩放细节" % str(spec["tradeoff_detail"])
 
 
-func _open_citizen_card(c: Dictionary) -> void:
-	selected_citizen_id = str(c["id"])
-	renderer.selected_citizen_id = selected_citizen_id
-	citizen_card.visible = true
+func _refresh_hud() -> void:
+	gen_label.text = "第%d代 · %s" % [engine.generation, engine.get_leader_name()]
+	wood_label.text = "木柴 %d" % int(roundf(engine.wood))
+	clay_label.text = "陶土 %d" % int(roundf(engine.clay))
+	temp_label.text = "%d°C" % int(roundf(engine.ambient_temp))
+	cold_bar.value = engine.cold_snap_progress * 100.0
+	sky_label.text = "天光 %d%%" % int(roundf(engine.city_sky_ratio * 100.0))
+	kiln_alert.visible = not engine.kiln_lit
+	speed_btn.text = "%dx" % engine.speed
+	pause_btn.text = "继续" if engine.paused else "暂停"
+
+	# 居民实时分工微条
+	var labor: Dictionary = engine.get_labor_summary()
+	labor_label.text = "居民分工：伐木 %d · 采泥 %d · 取暖 %d · 冻伤 %d · 抗议 %d · 巡巷 %d" % [
+		int(labor["wood"]),
+		int(labor["clay"]),
+		int(labor["warm"]),
+		int(labor["cold"]),
+		int(labor["protest"]),
+		int(labor["other"]),
+	]
+
+	# 悬停地块实时温度与说明
+	var ht: Vector2i = world_view.hover_tile
+	if ht.x >= 0 and ht.x < SettlementEngine.GRID_SIZE and ht.y >= 0 and ht.y < SettlementEngine.GRID_SIZE:
+		var t: Dictionary = engine.tiles[ht.y][ht.x]
+		hover_tip_label.text = "%s · %d°C" % [engine.get_tile_hover_label(t), int(roundf(float(t["temperature"])))]
+	else:
+		hover_tip_label.text = "右键拖动 360° 旋转 · 滚轮拉近 · 中键平移"
+
+	# 第 5 代终幕与防软锁
+	var is_gen5: bool = (engine.generation == 5)
+	advance_btn.visible = not is_gen5
+	toolbar_panel.visible = not is_gen5
+	tool_desc_card.visible = not is_gen5
+	if not is_gen5:
+		var block: String = engine.get_advance_block_reason()
+		advance_btn.disabled = not block.is_empty()
+		advance_btn.text = "双岛照见 · 120年后" if engine.generation == 4 else "熬过寒夜 → 30年后"
+		advance_btn.tooltip_text = block if not block.is_empty() else "条件已满足，可推进至下一代"
+		epiphany_panel.visible = false
+		reopen_epiphany_btn.visible = false
+		_epiphany_letter_requested = false
+	else:
+		epiphany_panel.visible = not _epiphany_collapsed
+		reopen_epiphany_btn.visible = _epiphany_collapsed
+		_populate_epiphany_panel()
+
 	_refresh_citizen_card()
 
 
 func _refresh_citizen_card() -> void:
-	if not citizen_card.visible or selected_citizen_id.is_empty():
+	if selected_citizen_id.is_empty() or engine.generation == 5:
+		citizen_card.visible = false
 		return
 	var c: Dictionary = engine.find_citizen_by_id(selected_citizen_id)
 	if c.is_empty():
 		citizen_card.visible = false
 		return
+	citizen_card.visible = true
+	var badge: Dictionary = engine.get_citizen_action_badge(c)
 	citizen_title.text = "%s · %s" % [str(c["name"]), str(c["role"])]
-	var status_tag: String = "冻倒" if bool(c.get("downed", false)) else ("冻伤" if bool(c.get("frostbitten", false)) else ("抗议中" if bool(c.get("protesting", false)) else "正常"))
-	citizen_stats.text = "体温 %d  |  心情 %d  |  状态：%s" % [roundi(float(c["warmth"])), roundi(float(c["mood"])), status_tag]
-	citizen_thought.text = "「%s」" % str(c["thought"])
+	citizen_action_detail.text = "正在做：【%s】%s" % [str(badge["label"]), str(badge["detail"])]
+	citizen_action_detail.add_theme_color_override("font_color", badge["color"])
+	warmth_bar.value = float(c["warmth"])
+	mood_bar.value = float(c["mood"])
+	citizen_stats.text = "体温 %d° · 心情 %d" % [int(roundf(float(c["warmth"]))), int(roundf(float(c["mood"])))]
+	var shown: String = str(c.get("bubble_text", ""))
+	if shown.is_empty():
+		shown = str(c.get("thought", "……"))
+	citizen_thought.text = "「%s」" % shown
 
 
-func _request_voice_for_citizen(c: Dictionary, player_message: String = "") -> void:
-	var gx: int = clampi(roundi(float(c["x"])), 0, SettlementEngine.GRID_SIZE - 1)
-	var gy: int = clampi(roundi(float(c["y"])), 0, SettlementEngine.GRID_SIZE - 1)
-	var tile: Dictionary = engine.get_tile(gx, gy)
-	var payload: Dictionary = {
-		"citizen_name": str(c["name"]),
-		"citizen_role": str(c["role"]),
-		"warmth": roundi(float(c["warmth"])),
-		"mood": roundi(float(c["mood"])),
-		"standing_tile_label": engine.get_tile_hover_label(tile),
-		"generation": engine.generation,
-		"player_motto": engine.player_motto,
+func _populate_epiphany_panel() -> void:
+	var ep: Dictionary = engine.build_epiphany()
+	epiphany_title.text = str(ep["verdict_title"])
+	epiphany_subtitle.text = "%s\n%s" % [str(ep["verdict_subtitle"]), str(ep["controlling_idea"])]
+	var parts: Array[String] = []
+	for item: Dictionary in ep["stats"]:
+		parts.append("%s：%s" % [str(item["label"]), str(item["value"])])
+	epiphany_stats.text = "   |   ".join(parts)
+	if not _epiphany_letter_requested:
+		_epiphany_letter_requested = true
+		epiphany_letter.text = "第五代后人 %s 正在写信……\n「%s」" % [str(ep["descendant_name"]), str(ep["descendant_words"])]
+		ai_client.request_epiphany_letter({
+			"player_name": engine.player_name,
+			"player_motto": engine.player_motto,
+			"descendant_name": str(ep["descendant_name"]),
+			"city_sky_pct": roundi(engine.city_sky_ratio * 100.0),
+			"vault_count": engine.vault_count,
+			"leaf_dome_count": engine.leaf_dome_count,
+		})
+
+
+func _trigger_crisis_citizen_voice(crisis: Dictionary) -> void:
+	var target_c: Dictionary = {}
+	var best_d: float = 999.0
+	var cx: float = float(crisis.get("x", 6))
+	var cy: float = float(crisis.get("y", 6))
+	for c: Dictionary in engine.citizens:
+		if bool(c.get("downed", false)):
+			continue
+		var d: float = Vector2(float(c["x"]) - cx, float(c["y"]) - cy).length()
+		if d < best_d:
+			best_d = d
+			target_c = c
+	if target_c.is_empty():
+		return
+	var tile: Dictionary = engine.get_tile(roundi(float(target_c["x"])), roundi(float(target_c["y"])))
+	ai_client.request_citizen_voice(str(target_c["id"]), {
+		"citizen_name": str(target_c["name"]),
+		"citizen_role": str(target_c["role"]),
+		"warmth": roundi(float(target_c["warmth"])),
 		"city_sky_pct": roundi(engine.city_sky_ratio * 100.0),
 		"mutation_d_active": engine.moss_unlocked_mutation_d,
-		"player_message": player_message,
-	}
-	ai_client.request_citizen_voice(str(c["id"]), payload)
+		"standing_tile_label": engine.get_tile_hover_label(tile),
+		"crisis_event": str(crisis.get("text", "")),
+	})
 
 
 func _on_citizen_send_pressed() -> void:
@@ -376,145 +584,91 @@ func _on_citizen_send_pressed() -> void:
 		return
 	var msg: String = citizen_input.text.strip_edges()
 	citizen_input.text = ""
-	citizen_thought.text = "（%s 正在哈着白气回话……）" % str(c["name"])
-	_request_voice_for_citizen(c, msg)
+	var tile: Dictionary = engine.get_tile(roundi(float(c["x"])), roundi(float(c["y"])))
+	ai_client.request_citizen_voice(selected_citizen_id, {
+		"citizen_name": str(c["name"]),
+		"citizen_role": str(c["role"]),
+		"warmth": roundi(float(c["warmth"])),
+		"city_sky_pct": roundi(engine.city_sky_ratio * 100.0),
+		"mutation_d_active": engine.moss_unlocked_mutation_d,
+		"standing_tile_label": engine.get_tile_hover_label(tile),
+		"player_message": msg,
+	})
 
 
 func _on_citizen_voice_received(citizen_id: String, line: String, _is_fallback: bool) -> void:
-	var tone: String = "wonder" if engine.moss_unlocked_mutation_d else "normal"
-	engine.set_citizen_live_speech(citizen_id, line, tone, 9.0)
-	if citizen_card.visible and selected_citizen_id == citizen_id:
-		_refresh_citizen_card()
+	engine.set_citizen_live_speech(citizen_id, line, "wonder" if engine.moss_unlocked_mutation_d else "normal", 8.5)
+	_refresh_citizen_card()
 
 
-func _on_citizen_close_pressed() -> void:
-	citizen_card.visible = false
-	selected_citizen_id = ""
-	renderer.selected_citizen_id = ""
+func _on_epiphany_letter_received(letter: String, _is_fallback: bool) -> void:
+	epiphany_letter.text = "第五代后人来信：「%s」" % letter
+
+
+func _on_ai_health_checked(online: bool) -> void:
+	ai_badge.text = "MiniCPM5 在线" if online else "离线兜底"
+	ai_badge.add_theme_color_override("font_color", Color("34d399") if online else Color("94a3b8"))
 
 
 func _on_speed_pressed() -> void:
 	engine.speed = 2 if engine.speed == 1 else 1
-	speed_btn.text = "%dx" % engine.speed
+	_refresh_hud()
 
 
 func _on_pause_pressed() -> void:
 	engine.paused = not engine.paused
-	pause_btn.text = "继续" if engine.paused else "暂停"
-
-
-func _on_advance_pressed() -> void:
-	if not engine.can_advance_generation():
-		return
-	engine.advance_generation(false)
-	_epiphany_letter_requested = false
-	_rebuild_toolbar()
 	_refresh_hud()
 
 
-func _show_epiphany_panel() -> void:
-	var ep: Dictionary = engine.build_epiphany()
-	epiphany_title.text = str(ep["verdict_title"])
-	epiphany_subtitle.text = "%s\n主旨：%s" % [str(ep["verdict_subtitle"]), str(ep["controlling_idea"])]
-	var stat_lines := PackedStringArray()
-	for s: Dictionary in ep["stats"]:
-		stat_lines.append("%s：%s" % [str(s["label"]), str(s["value"])])
-	epiphany_stats.text = "  |  ".join(stat_lines)
-	epiphany_letter.text = "%s：%s" % [str(ep["descendant_name"]), str(ep["descendant_words"])]
-	rewind_g2_btn.disabled = not engine.snapshots.has(2)
-	rewind_g3_btn.disabled = not engine.snapshots.has(3)
-	epiphany_panel.visible = true
-	reopen_epiphany_btn.visible = false
-
-	ai_client.request_epiphany_letter({
-		"player_name": engine.player_name,
-		"player_motto": engine.player_motto,
-		"city_sky_pct": roundi(engine.city_sky_ratio * 100.0),
-		"vault_count": engine.vault_count,
-		"leaf_dome_count": engine.leaf_dome_count,
-		"moss_unlocked_mutation_d": engine.moss_unlocked_mutation_d,
-	})
-
-
-func _on_epiphany_letter_received(letter: String, _is_fallback: bool) -> void:
-	if engine.generation == 5:
-		var ep: Dictionary = engine.build_epiphany()
-		epiphany_letter.text = "%s：%s" % [str(ep["descendant_name"]), letter]
+func _on_advance_pressed() -> void:
+	if engine.advance_generation(false):
+		_epiphany_collapsed = false
+		_epiphany_letter_requested = false
+		selected_citizen_id = ""
+		world_view.selected_citizen_id = ""
+		if engine.generation == 2:
+			_select_tool("lime_brush")
+		elif engine.generation == 4:
+			_select_tool("demolish")
+		elif engine.generation == 5:
+			orbit_cam.set_preset("dual")
+		_rebuild_toolbar()
+		_refresh_hud()
 
 
 func _on_collapse_epiphany_pressed() -> void:
 	_epiphany_collapsed = true
-	epiphany_panel.visible = false
-	reopen_epiphany_btn.visible = true
+	_refresh_hud()
 
 
 func _on_reopen_epiphany_pressed() -> void:
 	_epiphany_collapsed = false
-	epiphany_panel.visible = true
-	reopen_epiphany_btn.visible = false
+	_refresh_hud()
 
 
 func _on_rewind_pressed(target_gen: int) -> void:
 	if engine.rewind_to_generation(target_gen):
-		epiphany_panel.visible = false
-		reopen_epiphany_btn.visible = false
 		_epiphany_collapsed = false
 		_epiphany_letter_requested = false
+		selected_citizen_id = ""
+		world_view.selected_citizen_id = ""
+		orbit_cam.set_preset("standard")
+		_select_tool("lime_brush" if target_gen == 2 else "inspect")
 		_rebuild_toolbar()
 		_refresh_hud()
 
 
 func _on_restart_pressed() -> void:
 	engine.init_settlement()
-	active_tool = "inspect"
-	renderer.active_tool = "inspect"
-	selected_citizen_id = ""
-	renderer.selected_citizen_id = ""
-	citizen_card.visible = false
-	epiphany_panel.visible = false
-	reopen_epiphany_btn.visible = false
 	_epiphany_collapsed = false
 	_epiphany_letter_requested = false
-	_last_crisis_seq = 0
+	selected_citizen_id = ""
+	world_view.selected_citizen_id = ""
+	orbit_cam.set_preset("standard")
+	_select_tool("clay_vault")
 	_rebuild_toolbar()
 	_refresh_hud()
 
 
-func _on_ai_health_checked(online: bool) -> void:
-	ai_badge.text = "AI 在线" if online else "AI 离线"
-	ai_badge.modulate = Color("34d399") if online else Color("94a3b8")
-
-
-func _refresh_hud() -> void:
-	if _compute_tool_signature() != _last_tool_sig:
-		_rebuild_toolbar()
-
-	gen_label.text = "第 %d 代 · %d年 (%s)" % [engine.generation, engine.years_elapsed, engine.get_leader_name()]
-	wood_label.text = "柴 %.0f" % engine.wood
-	clay_label.text = "陶 %.0f" % engine.clay
-	temp_label.text = "%d°C" % roundi(engine.ambient_temp)
-	cold_bar.value = engine.cold_snap_progress * 100.0
-	sky_label.text = "核心天空 %d%%" % roundi(engine.city_sky_ratio * 100.0)
-	kiln_alert.visible = not engine.kiln_lit
-
-	if engine.generation >= 5:
-		advance_btn.visible = false
-		reopen_epiphany_btn.visible = _epiphany_collapsed
-	else:
-		advance_btn.visible = true
-		reopen_epiphany_btn.visible = false
-		var block_reason: String = engine.get_advance_block_reason()
-		if block_reason.is_empty():
-			advance_btn.disabled = false
-			advance_btn.text = "熬过寒夜 → 30年后"
-			advance_btn.tooltip_text = "推进至下一代"
-		else:
-			advance_btn.disabled = true
-			advance_btn.text = block_reason
-			advance_btn.tooltip_text = block_reason
-
-	if not engine.events_log.is_empty():
-		var latest: Dictionary = engine.events_log[engine.events_log.size() - 1]
-		event_label.text = str(latest["text"])
-
-	_refresh_citizen_card()
+func _on_citizen_close_pressed() -> void:
+	_select_citizen("")

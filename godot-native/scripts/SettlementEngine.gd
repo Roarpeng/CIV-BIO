@@ -21,7 +21,11 @@ const BUILD_TOOLS: Array[Dictionary] = [
 		"id": "inspect",
 		"hotkey": "0",
 		"name": "查看",
+		"tag": "点选搭话",
 		"short_desc": "点选居民搭话或查看地块温度",
+		"effect_detail": "左键点击任意居民查看他正在做什么、体温与心情；右键随时搭话",
+		"tradeoff_detail": "不消耗资源 · 悬停地块可看实时温度与天光状态",
+		"heat_radius": 0.0,
 		"wood_cost": 0,
 		"clay_cost": 0,
 		"min_gen": 1,
@@ -33,7 +37,11 @@ const BUILD_TOOLS: Array[Dictionary] = [
 		"id": "clay_vault",
 		"hotkey": "1",
 		"name": "厚壁陶拱",
+		"tag": "锁温·无窗",
 		"short_desc": "低耗锁温 +14°C · 屋顶封闭无窗",
+		"effect_detail": "最便宜的过冬庇护：在寒潮中迅速给周边 2 格升温保温 +14°C",
+		"tradeoff_detail": "代价：屋顶几乎完全封死，只在中央留一个碗口大的烟孔",
+		"heat_radius": 1.8,
 		"wood_cost": 2,
 		"clay_cost": 4,
 		"min_gen": 1,
@@ -45,7 +53,11 @@ const BUILD_TOOLS: Array[Dictionary] = [
 		"id": "kiln",
 		"hotkey": "2",
 		"name": "红陶火窑",
+		"tag": "供暖核心",
 		"short_desc": "半径 4 格供暖 · 持续消耗木柴",
+		"effect_detail": "点燃全城暖源：向半径 4 格辐射强力炉火，是寒潮夜的保命心脏",
+		"tradeoff_detail": "代价：持续消耗木柴；若木柴归零将熄火降温",
+		"heat_radius": 4.2,
 		"wood_cost": 4,
 		"clay_cost": 6,
 		"min_gen": 1,
@@ -57,7 +69,11 @@ const BUILD_TOOLS: Array[Dictionary] = [
 		"id": "sky_corridor",
 		"hotkey": "3",
 		"name": "天窗连廊",
+		"tag": "透光·净化",
 		"short_desc": "透天光提士气 · 寒夜漏风耗柴",
+		"effect_detail": "保持 100% 透天光并提升附近居民心情，还可净化邻格腐败孢子",
+		"tradeoff_detail": "代价：四面敞风，冬夜散失热量并增加木柴消耗",
+		"heat_radius": 0.0,
 		"wood_cost": 5,
 		"clay_cost": 3,
 		"min_gen": 1,
@@ -69,7 +85,11 @@ const BUILD_TOOLS: Array[Dictionary] = [
 		"id": "segregation_wall",
 		"hotkey": "4",
 		"name": "隔离高墙",
+		"tag": "挡风·阻隔",
 		"short_desc": "真阻挡寒风与寻路 · 外侧积怨",
+		"effect_detail": "物理阻断热流与居民穿行，用来强行围护核心暖区节约燃料",
+		"tradeoff_detail": "代价：墙外居民受冻抗议，并会在墙脚滋生怨气腐败孢子",
+		"heat_radius": 0.0,
 		"wood_cost": 0,
 		"clay_cost": 4,
 		"min_gen": 1,
@@ -81,7 +101,11 @@ const BUILD_TOOLS: Array[Dictionary] = [
 		"id": "lime_brush",
 		"hotkey": "5",
 		"name": "生石灰刷",
+		"tag": "洁净·除苔",
 		"short_desc": "刷净湿苔或孢子 · 整洁 +秩序",
+		"effect_detail": "泼洒生石灰彻底烧净墙缝湿苔或腐败孢子，立刻提升整洁与秩序",
+		"tradeoff_detail": "代价：把一切看似脏污的东西都抹平，地面变得干冷惨白",
+		"heat_radius": 0.0,
 		"wood_cost": 0,
 		"clay_cost": 1,
 		"min_gen": 2,
@@ -93,7 +117,11 @@ const BUILD_TOOLS: Array[Dictionary] = [
 		"id": "bio_leaf_dome",
 		"hotkey": "6",
 		"name": "发光叶膜穹顶",
+		"tag": "保温·透星",
 		"short_desc": "保温 +16°C · 100% 透星光免玻璃",
+		"effect_detail": "由发光菌丝演变出的活体穹顶：温暖 2.8 格的同时完全透出银河星光",
+		"tradeoff_detail": "无需玻璃与高耗木柴，证明「保命」与「看天」不必二选一",
+		"heat_radius": 2.8,
 		"wood_cost": 2,
 		"clay_cost": 3,
 		"min_gen": 3,
@@ -105,7 +133,11 @@ const BUILD_TOOLS: Array[Dictionary] = [
 		"id": "a_prime_tower",
 		"hotkey": "7",
 		"name": "玻璃硅片高塔",
+		"tag": "高产·隔离",
 		"short_desc": "高产高温 · 周边高墙阴影隔离",
+		"effect_detail": "商团带来的高效率玻璃硅片方案：提供强力供暖与额外柴陶产能",
+		"tradeoff_detail": "代价：遮蔽天光并固化高墙分治，重新锁回老路",
+		"heat_radius": 3.4,
 		"wood_cost": 6,
 		"clay_cost": 8,
 		"min_gen": 4,
@@ -117,7 +149,11 @@ const BUILD_TOOLS: Array[Dictionary] = [
 		"id": "demolish",
 		"hotkey": "X",
 		"name": "拆除 / 拆桩",
+		"tag": "拆除·退材",
 		"short_desc": "拆除建筑、孢子或拔除施工桩",
+		"effect_detail": "拆掉已有建筑（退还部分陶土/木柴）、铲除孢子或拔除商团施工桩",
+		"tradeoff_detail": "至少保留 1 座火窑以免全城失温",
+		"heat_radius": 0.0,
 		"wood_cost": 0,
 		"clay_cost": 0,
 		"min_gen": 1,
@@ -1326,6 +1362,93 @@ func rewind_to_generation(target_gen: int) -> bool:
 	_push_log("时光回溯至第 %d 代 · 你可以亲手重修这座城。" % target_gen, "wonder")
 	recompute_fields()
 	return true
+
+
+func get_citizen_action_badge(c: Dictionary) -> Dictionary:
+	if bool(c.get("downed", false)):
+		return {
+			"label": "冻倒! 急救",
+			"detail": "失温倒地动弹不得！快在他附近拍下厚壁陶拱或红陶火窑抢救回暖",
+			"color": Color("fb7185"),
+		}
+	if bool(c.get("frostbitten", false)):
+		return {
+			"label": "冻伤! 寻火",
+			"detail": "体温跌破安全线，正在发抖寻找最近的热源保命",
+			"color": Color("38bdf8"),
+		}
+	if bool(c.get("protesting", false)):
+		return {
+			"label": "抗议·墙外",
+			"detail": "被隔离高墙挡在寒风外侧，正在聚集抗议并滋生怨气孢子",
+			"color": Color("f97316"),
+		}
+	if bool(c.get("is_envoy", false)):
+		return {
+			"label": "游说·A′使者",
+			"detail": "正在广场周围徘徊，搬出先祖口头禅劝你建起玻璃硅片高塔",
+			"color": Color("38bdf8"),
+		}
+	var task: String = str(c.get("task", "idle"))
+	var carry: String = str(c.get("carry", "none"))
+	match task:
+		"chop_wood":
+			return {
+				"label": "伐木·扛柴" if carry == "wood" else "去伐木",
+				"detail": "前往外围松林砍伐木柴，为红陶火窑补充燃料",
+				"color": Color("a3e635"),
+			}
+		"dig_clay":
+			return {
+				"label": "采泥·运土" if carry == "clay" else "去挖泥",
+				"detail": "前往河岸泥坑挖掘陶土，用于砌筑陶拱与火窑",
+				"color": Color("fdba74"),
+			}
+		"warm_up":
+			return {
+				"label": "烤火·取暖",
+				"detail": "体温偏低，正主动靠拢火窑、厚壁陶拱或叶膜穹顶取暖",
+				"color": Color("fb923c"),
+			}
+		"inspect_moss":
+			return {
+				"label": "观光·看光" if moss_unlocked_mutation_d else "驻足·看苔",
+				"detail": "正停在墙缝发光菌丝旁惊叹观望" if moss_unlocked_mutation_d else "在温热墙缝边的暗绿湿苔旁停步打量",
+				"color": Color("34d399"),
+			}
+		_:
+			return {
+				"label": "巡看巷道",
+				"detail": "暂时没有紧急差事，正在聚落巷道里走动巡看",
+				"color": Color("cbd5e1"),
+			}
+
+
+func get_labor_summary() -> Dictionary:
+	var counts: Dictionary = {
+		"wood": 0,
+		"clay": 0,
+		"warm": 0,
+		"cold": 0,
+		"protest": 0,
+		"other": 0,
+	}
+	for c: Dictionary in citizens:
+		if bool(c.get("downed", false)) or bool(c.get("frostbitten", false)):
+			counts["cold"] = int(counts["cold"]) + 1
+		elif bool(c.get("protesting", false)):
+			counts["protest"] = int(counts["protest"]) + 1
+		else:
+			var task: String = str(c.get("task", "idle"))
+			if task == "chop_wood":
+				counts["wood"] = int(counts["wood"]) + 1
+			elif task == "dig_clay":
+				counts["clay"] = int(counts["clay"]) + 1
+			elif task == "warm_up":
+				counts["warm"] = int(counts["warm"]) + 1
+			else:
+				counts["other"] = int(counts["other"]) + 1
+	return counts
 
 
 func build_epiphany() -> Dictionary:

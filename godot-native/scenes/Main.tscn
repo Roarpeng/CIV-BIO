@@ -1,55 +1,52 @@
-[gd_scene load_steps=4 format=3 uid="uid://c6b0w1sky1414"]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/MainController.gd" id="1_main"]
-[ext_resource type="Script" path="res://scripts/IsometricRenderer.gd" id="2_renderer"]
-[ext_resource type="Script" path="res://scripts/LocalMiniCpmClient.gd" id="3_ai"]
+[ext_resource type="Script" path="res://scripts/OrbitCamera3D.gd" id="2_cam"]
+[ext_resource type="Script" path="res://scripts/World3DView.gd" id="3_world"]
+[ext_resource type="Script" path="res://scripts/LocalMiniCpmClient.gd" id="4_ai"]
 
-[node name="Main" type="Node2D"]
+[node name="Main" type="Node3D"]
 script = ExtResource("1_main")
 
-[node name="Camera2D" type="Camera2D" parent="."]
-position = Vector2(640, 360)
-enabled = true
+[node name="OrbitCamera3D" type="Node3D" parent="."]
+script = ExtResource("2_cam")
 
-[node name="IsometricRenderer" type="Node2D" parent="."]
-script = ExtResource("2_renderer")
+[node name="World3DView" type="Node3D" parent="."]
+script = ExtResource("3_world")
 
 [node name="LocalMiniCpmClient" type="Node" parent="."]
-script = ExtResource("3_ai")
+script = ExtResource("4_ai")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 
 [node name="TopBar" type="PanelContainer" parent="HUD"]
 anchors_preset = 10
 anchor_right = 1.0
-offset_left = 12.0
-offset_top = 10.0
-offset_right = -12.0
-offset_bottom = 52.0
+offset_bottom = 48.0
 grow_horizontal = 2
 
 [node name="HBox" type="HBoxContainer" parent="HUD/TopBar"]
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
 
 [node name="GenLabel" type="Label" parent="HUD/TopBar/HBox"]
 layout_mode = 2
-text = "第 1 代 · 0年 (沈元)"
+text = "第1代 · 沈元"
 
 [node name="WoodLabel" type="Label" parent="HUD/TopBar/HBox"]
 layout_mode = 2
-text = "柴 42"
+text = "木柴 42"
 
 [node name="ClayLabel" type="Label" parent="HUD/TopBar/HBox"]
 layout_mode = 2
-text = "陶 46"
+text = "陶土 46"
 
 [node name="TempLabel" type="Label" parent="HUD/TopBar/HBox"]
 layout_mode = 2
 text = "-18°C"
 
 [node name="ColdSnapBar" type="ProgressBar" parent="HUD/TopBar/HBox"]
-custom_minimum_size = Vector2(100, 18)
+custom_minimum_size = Vector2(96, 14)
 layout_mode = 2
 size_flags_vertical = 4
 max_value = 100.0
@@ -57,21 +54,34 @@ show_percentage = false
 
 [node name="SkyLabel" type="Label" parent="HUD/TopBar/HBox"]
 layout_mode = 2
-text = "核心天空 90%"
+text = "天光 88%"
 
 [node name="KilnAlert" type="Label" parent="HUD/TopBar/HBox"]
 visible = false
-modulate = Color(0.984, 0.443, 0.522, 1)
 layout_mode = 2
-text = "火窑熄灭"
+theme_override_colors/font_color = Color(0.984, 0.443, 0.522, 1)
+text = "火窑熄灭!"
+
+[node name="AiBadge" type="Label" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.58, 0.64, 0.72, 1)
+text = "AI检测中"
 
 [node name="Spacer" type="Control" parent="HUD/TopBar/HBox"]
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="AiBadge" type="Label" parent="HUD/TopBar/HBox"]
+[node name="CamCloseBtn" type="Button" parent="HUD/TopBar/HBox"]
 layout_mode = 2
-text = "AI 离线"
+text = "贴近细节"
+
+[node name="CamStdBtn" type="Button" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "标准视角"
+
+[node name="CamOverBtn" type="Button" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "俯瞰全局"
 
 [node name="SpeedBtn" type="Button" parent="HUD/TopBar/HBox"]
 layout_mode = 2
@@ -83,37 +93,95 @@ text = "暂停"
 
 [node name="AdvanceBtn" type="Button" parent="HUD/TopBar/HBox"]
 layout_mode = 2
-disabled = true
-text = "寒潮峰值未过"
+text = "熬过寒夜"
 
 [node name="ReopenEpiphanyBtn" type="Button" parent="HUD/TopBar/HBox"]
 visible = false
 layout_mode = 2
 text = "展开双岛照见"
 
-[node name="EventBanner" type="PanelContainer" parent="HUD"]
-anchors_preset = 5
-anchor_left = 0.5
-anchor_right = 0.5
-offset_left = -360.0
-offset_top = 58.0
-offset_right = 360.0
-offset_bottom = 88.0
-grow_horizontal = 2
+[node name="LaborBar" type="PanelContainer" parent="HUD"]
+anchors_preset = 0
+offset_left = 14.0
+offset_top = 56.0
+offset_right = 540.0
+offset_bottom = 86.0
 
-[node name="EventLabel" type="Label" parent="HUD/EventBanner"]
+[node name="LaborLabel" type="Label" parent="HUD/LaborBar"]
 layout_mode = 2
-horizontal_alignment = 1
-text = "右键任意居民可直接搭话；左键拖拽建造。"
+theme_override_font_sizes/font_size = 13
+text = "居民分工：伐木 0 · 采泥 0 · 取暖 0 · 冻伤 0 · 抗议 0"
+
+[node name="HoverTipPanel" type="PanelContainer" parent="HUD"]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -330.0
+offset_top = 56.0
+offset_right = -14.0
+offset_bottom = 86.0
+grow_horizontal = 0
+
+[node name="HoverTipLabel" type="Label" parent="HUD/HoverTipPanel"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "悬停地块查看温度 · 右键拖动 360° 旋转"
+
+[node name="ToolDescCard" type="PanelContainer" parent="HUD"]
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -380.0
+offset_top = -152.0
+offset_right = 380.0
+offset_bottom = -94.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="HBox" type="HBoxContainer" parent="HUD/ToolDescCard"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="DescIcon" type="TextureRect" parent="HUD/ToolDescCard/HBox"]
+custom_minimum_size = Vector2(44, 44)
+layout_mode = 2
+size_flags_vertical = 4
+expand_mode = 1
+stretch_mode = 5
+
+[node name="TextVBox" type="VBoxContainer" parent="HUD/ToolDescCard/HBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 2
+
+[node name="DescTitle" type="Label" parent="HUD/ToolDescCard/HBox/TextVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.992, 0.902, 0.541, 1)
+theme_override_font_sizes/font_size = 15
+text = "厚壁陶拱 · 锁温·无窗"
+
+[node name="DescEffect" type="Label" parent="HUD/ToolDescCard/HBox/TextVBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "最便宜的过冬庇护：迅速给周边 2 格升温保温 +14°C"
+
+[node name="DescTradeoff" type="Label" parent="HUD/ToolDescCard/HBox/TextVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.58, 0.64, 0.72, 1)
+theme_override_font_sizes/font_size = 11
+text = "代价：屋顶封死仅留碗口大的烟孔 · 右键拖动旋转 · 滚轮拉近细节"
 
 [node name="Toolbar" type="PanelContainer" parent="HUD"]
-anchors_preset = 12
+anchors_preset = 7
+anchor_left = 0.5
 anchor_top = 1.0
-anchor_right = 1.0
+anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = 12.0
-offset_top = -54.0
-offset_right = -12.0
+offset_left = -560.0
+offset_top = -86.0
+offset_right = 560.0
 offset_bottom = -10.0
 grow_horizontal = 2
 grow_vertical = 0
@@ -121,18 +189,21 @@ grow_vertical = 0
 [node name="ToolButtons" type="HBoxContainer" parent="HUD/Toolbar"]
 layout_mode = 2
 alignment = 1
-theme_override_constants/separation = 8
+theme_override_constants/separation = 6
 
 [node name="CitizenCard" type="PanelContainer" parent="HUD"]
 visible = false
-anchors_preset = 1
+anchors_preset = 3
 anchor_left = 1.0
+anchor_top = 1.0
 anchor_right = 1.0
+anchor_bottom = 1.0
 offset_left = -336.0
-offset_top = 98.0
-offset_right = -16.0
-offset_bottom = 264.0
+offset_top = -356.0
+offset_right = -14.0
+offset_bottom = -164.0
 grow_horizontal = 0
+grow_vertical = 0
 
 [node name="VBox" type="VBoxContainer" parent="HUD/CitizenCard"]
 layout_mode = 2
@@ -144,20 +215,61 @@ layout_mode = 2
 [node name="CitizenTitle" type="Label" parent="HUD/CitizenCard/VBox/HeaderRow"]
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.992, 0.902, 0.541, 1)
+theme_override_font_sizes/font_size = 15
 text = "老陶匠 · 制陶长工"
 
 [node name="CloseBtn" type="Button" parent="HUD/CitizenCard/VBox/HeaderRow"]
 layout_mode = 2
 text = "关闭"
 
+[node name="ActionDetail" type="Label" parent="HUD/CitizenCard/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.369, 0.918, 0.831, 1)
+theme_override_font_sizes/font_size = 12
+text = "正在做的事：前往松林砍伐木柴"
+autowrap_mode = 2
+
+[node name="BarsRow" type="HBoxContainer" parent="HUD/CitizenCard/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="WarmthLbl" type="Label" parent="HUD/CitizenCard/VBox/BarsRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "体温"
+
+[node name="WarmthBar" type="ProgressBar" parent="HUD/CitizenCard/VBox/BarsRow"]
+custom_minimum_size = Vector2(90, 12)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 100.0
+show_percentage = false
+
+[node name="MoodLbl" type="Label" parent="HUD/CitizenCard/VBox/BarsRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+text = "心情"
+
+[node name="MoodBar" type="ProgressBar" parent="HUD/CitizenCard/VBox/BarsRow"]
+custom_minimum_size = Vector2(90, 12)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 100.0
+show_percentage = false
+
 [node name="CitizenStats" type="Label" parent="HUD/CitizenCard/VBox"]
 layout_mode = 2
-text = "体温 72  |  心情 66  |  状态：正常"
+theme_override_font_sizes/font_size = 11
+text = "体温 72° · 心情 66"
 
 [node name="CitizenThought" type="Label" parent="HUD/CitizenCard/VBox"]
 layout_mode = 2
-autowrap_mode = 3
-text = "「雪越下越紧，先把窑边围暖。」"
+theme_override_font_sizes/font_size = 12
+text = "「……」"
+autowrap_mode = 2
 
 [node name="InputRow" type="HBoxContainer" parent="HUD/CitizenCard/VBox"]
 layout_mode = 2
@@ -166,7 +278,7 @@ theme_override_constants/separation = 6
 [node name="CitizenInput" type="LineEdit" parent="HUD/CitizenCard/VBox/InputRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-placeholder_text = "和居民说一句话…"
+placeholder_text = "和他说句话（MiniCPM5 实时回复）"
 
 [node name="SendBtn" type="Button" parent="HUD/CitizenCard/VBox/InputRow"]
 layout_mode = 2
@@ -174,14 +286,15 @@ text = "搭话"
 
 [node name="EpiphanyPanel" type="PanelContainer" parent="HUD"]
 visible = false
-anchors_preset = 12
+anchors_preset = 7
+anchor_left = 0.5
 anchor_top = 1.0
-anchor_right = 1.0
+anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = 120.0
-offset_top = -258.0
-offset_right = -120.0
-offset_bottom = -64.0
+offset_left = -520.0
+offset_top = -280.0
+offset_right = 520.0
+offset_bottom = -14.0
 grow_horizontal = 2
 grow_vertical = 0
 
@@ -191,30 +304,27 @@ theme_override_constants/separation = 8
 
 [node name="VerdictTitle" type="Label" parent="HUD/EpiphanyPanel/VBox"]
 layout_mode = 2
-horizontal_alignment = 1
+theme_override_colors/font_color = Color(0.992, 0.902, 0.541, 1)
+theme_override_font_sizes/font_size = 19
 text = "双岛照见"
 
 [node name="VerdictSubtitle" type="Label" parent="HUD/EpiphanyPanel/VBox"]
 layout_mode = 2
-horizontal_alignment = 1
-autowrap_mode = 3
 text = ""
 
 [node name="StatsLabel" type="Label" parent="HUD/EpiphanyPanel/VBox"]
 layout_mode = 2
-horizontal_alignment = 1
-autowrap_mode = 3
 text = ""
+autowrap_mode = 2
 
 [node name="LetterLabel" type="Label" parent="HUD/EpiphanyPanel/VBox"]
 layout_mode = 2
-autowrap_mode = 3
 text = ""
+autowrap_mode = 2
 
 [node name="BtnRow" type="HBoxContainer" parent="HUD/EpiphanyPanel/VBox"]
 layout_mode = 2
-alignment = 1
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
 
 [node name="CollapseBtn" type="Button" parent="HUD/EpiphanyPanel/VBox/BtnRow"]
 layout_mode = 2
@@ -222,11 +332,11 @@ text = "收起面板看双岛"
 
 [node name="RewindG2Btn" type="Button" parent="HUD/EpiphanyPanel/VBox/BtnRow"]
 layout_mode = 2
-text = "回溯第 2 代"
+text = "回到第二代重修"
 
 [node name="RewindG3Btn" type="Button" parent="HUD/EpiphanyPanel/VBox/BtnRow"]
 layout_mode = 2
-text = "回溯第 3 代"
+text = "回到第三代看小禾"
 
 [node name="RestartBtn" type="Button" parent="HUD/EpiphanyPanel/VBox/BtnRow"]
 layout_mode = 2
