@@ -10,3 +10,4 @@ coverage/
 .aistudio/
 dlc/local-ai/bin/
 dlc/local-ai/models/*.gguf
+tools/godot/

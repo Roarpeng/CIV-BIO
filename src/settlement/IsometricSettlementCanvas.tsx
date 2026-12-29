@@ -25,6 +25,8 @@ interface Projection {
   tileH: number;
 }
 
+const CITIZEN_PICK_RADIUS_PX = 34;
+
 function project(gx: number, gy: number, gz: number, proj: Projection): { sx: number; sy: number } {
   return {
     sx: proj.originX + (gx - gy) * (proj.tileW * 0.5),
@@ -62,7 +64,7 @@ function computeProjection(
   const tileW = Math.max(36, Math.min(availW / (GRID_SIZE * 1.06), availH / (GRID_SIZE * 0.56)));
   const tileH = tileW * 0.5;
   const originX = w * 0.5;
-  const originY = Math.max(76, (h - 90) * 0.5 - (GRID_SIZE - 1) * tileH * 0.47);
+  const originY = Math.max(78, (h - 86) * 0.5 - (GRID_SIZE - 1) * tileH * 0.47);
   return { originX, originY, tileW, tileH };
 }
 
@@ -127,6 +129,34 @@ function drawIsoBox(
   if (strokeColor) ctx.stroke();
 }
 
+function findNearestCitizen(
+  citizens: CitizenAgent[],
+  px: number,
+  py: number,
+  proj: Projection,
+  maxDistPx: number,
+): string | null {
+  let bestId: string | null = null;
+  let bestD = maxDistPx;
+  for (const c of citizens) {
+    const pt = project(c.x, c.y, c.downed ? 0.1 : 0.45, proj);
+    const d = Math.hypot(pt.sx - px, pt.sy - py);
+    if (d < bestD) {
+      bestD = d;
+      bestId = c.id;
+    }
+  }
+  return bestId;
+}
+
+function hasPipeNeighbor(state: SettlementState, x: number, y: number, dx: number, dy: number): boolean {
+  const nx = x + dx;
+  const ny = y + dy;
+  if (nx < 0 || ny < 0 || nx >= GRID_SIZE || ny >= GRID_SIZE) return false;
+  const kind = state.tiles[ny][nx].kind;
+  return kind === 'pneumatic_pipe' || kind === 'kiln' || kind === 'bio_leaf_dome';
+}
+
 function drawWorldScene(
   ctx: CanvasRenderingContext2D,
   state: SettlementState,
@@ -178,37 +208,43 @@ function drawWorldScene(
       const { sx, sy } = project(x, y, 0, proj);
 
       // Subtle thermal color shift: cold slate-blue -> warm ember snow
-      const tNorm = Math.max(0, Math.min(1, (tile.temperature + 22) / 40));
+      const tNorm = Math.max(0, Math.min(1, (tile.temperature + 26) / 44));
       let baseFill =
         tNorm > 0.55
-          ? `rgba(116, 108, 102, 0.94)`
+          ? 'rgba(116, 108, 102, 0.94)'
           : tNorm > 0.25
-            ? `rgba(68, 86, 114, 0.94)`
-            : `rgba(43, 58, 84, 0.95)`;
+            ? 'rgba(68, 86, 114, 0.94)'
+            : 'rgba(36, 51, 78, 0.96)';
       if (tile.kind === 'lime_washed') {
         baseFill = '#CFD6DE';
       } else if (tile.kind === 'clay_pit') {
         baseFill = '#5E3D2A';
+      } else if (tile.kind === 'rot_spore') {
+        baseFill = tile.dormant ? '#3A3A44' : '#321D3E';
       }
 
       drawDiamond(ctx, sx, sy, tileW, tileH);
       ctx.fillStyle = baseFill;
       ctx.fill();
 
-      // Subtle warm glow overlay from hearth kilns
-      if (tNorm > 0.42 && tile.kind !== 'lime_washed') {
-        ctx.fillStyle = `rgba(249, 145, 65, ${(tNorm - 0.35) * 0.28})`;
+      // Subtle warm glow overlay from lit hearth kilns
+      if (tNorm > 0.42 && tile.kind !== 'lime_washed' && tile.kind !== 'rot_spore') {
+        ctx.fillStyle = `rgba(249, 145, 65, ${(tNorm - 0.35) * 0.26})`;
         ctx.fill();
       }
 
       ctx.strokeStyle =
         tile.kind === 'lime_washed'
           ? 'rgba(100,116,139,0.28)'
-          : 'rgba(148,163,184,0.14)';
-      ctx.lineWidth = 0.7;
+          : tile.kind === 'rot_spore'
+            ? tile.dormant
+              ? 'rgba(148,163,184,0.35)'
+              : 'rgba(192,132,252,0.52)'
+            : 'rgba(148,163,184,0.14)';
+      ctx.lineWidth = tile.kind === 'rot_spore' && !tile.dormant ? 1.05 : 0.7;
       ctx.stroke();
 
-      // Flat ground details (moss / clay pit / lime seams)
+      // Flat ground details (moss / clay pit / rot spore)
       if (tile.kind === 'clay_pit') {
         drawDiamond(ctx, sx, sy + 1, tileW * 0.58, tileH * 0.58);
         ctx.fillStyle = '#3B2518';
@@ -246,8 +282,70 @@ function drawWorldScene(
           ctx.fillStyle = isGlow ? '#34D399' : '#2D5A3D';
           ctx.fill();
         }
+      } else if (tile.kind === 'rot_spore') {
+        const isDormant = Boolean(tile.dormant);
+        const charge = Math.max(0.2, Math.min(1, tile.sporeCharge ?? 0.5));
+        const pulse = 0.78 + Math.sin(timeSec * (isDormant ? 1.2 : 4.2) + x * 1.1 + y * 0.8) * 0.22;
+
+        if (!isDormant) {
+          const rg = ctx.createRadialGradient(sx, sy, 2, sx, sy, tileW * (0.62 + charge * 0.28));
+          rg.addColorStop(0, `rgba(168, 85, 247, ${0.44 * pulse})`);
+          rg.addColorStop(0.55, `rgba(88, 28, 135, ${0.22 * pulse})`);
+          rg.addColorStop(1, 'rgba(88, 28, 135, 0)');
+          ctx.fillStyle = rg;
+          ctx.beginPath();
+          ctx.arc(sx, sy, tileW * (0.62 + charge * 0.28), 0, Math.PI * 2);
+          ctx.fill();
+
+          // Dark-violet radiating veins showing contagious pressure
+          ctx.strokeStyle = `rgba(192, 132, 252, ${0.55 * pulse})`;
+          ctx.lineWidth = 1.1;
+          for (let v = 0; v < 4; v += 1) {
+            const ang = (Math.PI * 0.5) * v + 0.35 + Math.sin(timeSec * 1.7 + v) * 0.08;
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(sx + Math.cos(ang) * tileW * 0.34, sy + Math.sin(ang) * tileH * 0.34);
+            ctx.stroke();
+          }
+        }
+
+        // Spore pustules (dormant muted gray vs active pulsing dark purple)
+        const count = isDormant ? 4 : 6;
+        for (let s = 0; s < count; s += 1) {
+          const ox = ((s * 19 + x * 11) % 11 - 5) * tileW * 0.052;
+          const oy = ((s * 13 + y * 7) % 9 - 4) * tileH * 0.048;
+          const r = tileW * (isDormant ? 0.068 : 0.072 + charge * 0.032) * (isDormant ? 1 : pulse);
+          ctx.beginPath();
+          ctx.ellipse(sx + ox, sy + oy, r, r * 0.72, 0, 0, Math.PI * 2);
+          ctx.fillStyle = isDormant ? '#6B7280' : s % 2 === 0 ? '#7E22CE' : '#C084FC';
+          ctx.fill();
+        }
       }
     }
+  }
+
+  // Crisis spatial ripple ring (brief directional highlight on canvas)
+  if (state.lastCrisisEvent) {
+    const evt = state.lastCrisisEvent;
+    const { sx, sy } = project(evt.x, evt.y, 0.05, proj);
+    const wave = (timeSec * 1.4) % 1;
+    const color =
+      evt.kind === 'kiln_out'
+        ? `rgba(249, 115, 22, ${0.75 * (1 - wave)})`
+        : evt.kind === 'rot_spread'
+          ? `rgba(192, 132, 252, ${0.8 * (1 - wave)})`
+          : evt.kind === 'frostbite'
+            ? `rgba(56, 189, 248, ${0.8 * (1 - wave)})`
+            : evt.kind === 'mutation_d'
+              ? `rgba(52, 211, 153, ${0.8 * (1 - wave)})`
+              : `rgba(244, 63, 94, ${0.8 * (1 - wave)})`;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, tileW * (0.35 + wave * 1.1), tileH * (0.35 + wave * 1.1), 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Painter's depth-sorted pass: buildings + citizens together!
@@ -257,7 +355,13 @@ function drawWorldScene(
   for (let y = 0; y < GRID_SIZE; y += 1) {
     for (let x = 0; x < GRID_SIZE; x += 1) {
       const tile = state.tiles[y][x];
-      if (tile.kind === 'snow' || tile.kind === 'lime_washed' || tile.kind === 'clay_pit' || tile.kind === 'moss_patch') {
+      if (
+        tile.kind === 'snow' ||
+        tile.kind === 'lime_washed' ||
+        tile.kind === 'clay_pit' ||
+        tile.kind === 'moss_patch' ||
+        tile.kind === 'rot_spore'
+      ) {
         continue;
       }
       items.push({
@@ -290,31 +394,61 @@ function drawWorldScene(
       ctx.fillStyle = isDanger ? 'rgba(251,113,133,0.18)' : 'rgba(253,230,138,0.16)';
       ctx.fill();
 
-      // Ghost preview box for build tools
-      if (opts.activeTool === 'clay_vault' || opts.activeTool === 'segregation_wall') {
-        ctx.save();
-        ctx.globalAlpha = 0.45;
+      // Ghost preview for build tools
+      ctx.save();
+      ctx.globalAlpha = 0.48;
+      if (opts.activeTool === 'clay_vault' || opts.activeTool === 'segregation_wall' || opts.activeTool === 'kiln') {
         drawIsoBox(
           ctx,
           sx,
           sy,
           tileW * 0.84,
           tileH * 0.84,
-          opts.activeTool === 'segregation_wall' ? tileH * 1.4 : tileH * 0.92,
-          opts.activeTool === 'segregation_wall' ? '#475569' : '#B86B43',
-          opts.activeTool === 'segregation_wall' ? '#334155' : '#8A482A',
-          opts.activeTool === 'segregation_wall' ? '#1E293B' : '#6A351D',
+          opts.activeTool === 'segregation_wall' ? tileH * 1.45 : tileH * 0.92,
+          opts.activeTool === 'segregation_wall'
+            ? '#475569'
+            : opts.activeTool === 'kiln'
+              ? '#EA580C'
+              : '#B86B43',
+          opts.activeTool === 'segregation_wall'
+            ? '#334155'
+            : opts.activeTool === 'kiln'
+              ? '#C2410C'
+              : '#8A482A',
+          opts.activeTool === 'segregation_wall'
+            ? '#1E293B'
+            : opts.activeTool === 'kiln'
+              ? '#9A3412'
+              : '#6A351D',
         );
-        ctx.restore();
       } else if (opts.activeTool === 'bio_leaf_dome') {
-        ctx.save();
-        ctx.globalAlpha = 0.45;
         ctx.beginPath();
         ctx.arc(sx, sy - tileH * 0.25, tileW * 0.36, Math.PI, 0);
         ctx.fillStyle = '#34D399';
         ctx.fill();
-        ctx.restore();
+      } else if (opts.activeTool === 'market_stall') {
+        drawDiamond(ctx, sx, sy - tileH * 0.82, tileW * 0.82, tileH * 0.82);
+        ctx.fillStyle = '#F59E0B';
+        ctx.fill();
+      } else if (opts.activeTool === 'crystal_pillar') {
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - tileH * 1.65);
+        ctx.lineTo(sx - tileW * 0.16, sy - tileH * 0.2);
+        ctx.lineTo(sx + tileW * 0.16, sy - tileH * 0.2);
+        ctx.closePath();
+        ctx.fillStyle = '#22D3EE';
+        ctx.fill();
+      } else if (opts.activeTool === 'pneumatic_pipe') {
+        ctx.beginPath();
+        ctx.arc(sx, sy - tileH * 0.28, tileW * 0.22, Math.PI, 0);
+        ctx.fillStyle = '#D97706';
+        ctx.fill();
+      } else if (opts.activeTool === 'sky_corridor') {
+        drawDiamond(ctx, sx, sy - tileH * 0.52, tileW * 0.84, tileH * 0.84);
+        ctx.fillStyle = '#BAE6FD';
+        ctx.fill();
       }
+      ctx.restore();
 
       // Crisp small hover tag right under tile
       const tile = state.tiles[y][x];
@@ -352,7 +486,7 @@ function drawWorldScene(
   // Snow, spores & build dust particles
   for (const p of state.particles) {
     const { sx, sy } = project(p.x, p.y, p.z, proj);
-    const alpha = p.kind === 'snow' ? 0.68 : 1 - p.life / p.maxLife;
+    const alpha = p.kind === 'snow' ? 0.72 : 1 - p.life / p.maxLife;
     ctx.save();
     ctx.globalAlpha = Math.max(0, alpha);
     ctx.fillStyle = p.color;
@@ -369,13 +503,13 @@ function drawWorldScene(
       .slice(0, 3);
     for (let i = 0; i < active.length; i += 1) {
       const c = active[i];
-      const { sx, sy } = project(c.x, c.y, c.isChild ? 0.95 : 1.15, proj);
+      const { sx, sy } = project(c.x, c.y, c.downed ? 0.75 : c.isChild ? 0.95 : 1.18, proj);
       const text = `${c.name}：${c.bubbleText}`;
       ctx.font = '11.5px system-ui, -apple-system, sans-serif';
       const padX = 8;
       const bw = Math.min(280, ctx.measureText(text).width + padX * 2);
       const bx = sx - bw * 0.5;
-      const by = sy - 30 - (i % 2) * 18;
+      const by = sy - 32 - (i % 2) * 19;
       const border =
         c.bubbleTone === 'wonder'
           ? '#34D399'
@@ -384,7 +518,7 @@ function drawWorldScene(
             : c.bubbleTone === 'cold'
               ? '#7DD3FC'
               : '#D9B166';
-      ctx.fillStyle = 'rgba(8, 12, 22, 0.94)';
+      ctx.fillStyle = 'rgba(8, 12, 22, 0.95)';
       ctx.fillRect(bx, by, bw, 22);
       ctx.strokeStyle = border;
       ctx.lineWidth = 1.2;
@@ -397,10 +531,10 @@ function drawWorldScene(
   // Dual-island pane label
   if (opts.label && opts.paneW) {
     const lx = (opts.paneOffsetX ?? 0) + 18;
-    const ly = 72;
+    const ly = 64;
     ctx.font = 'bold 12px ui-monospace, SFMono-Regular, monospace';
     const lw = ctx.measureText(opts.label).width + 18;
-    ctx.fillStyle = 'rgba(8, 12, 22, 0.88)';
+    ctx.fillStyle = 'rgba(8, 12, 22, 0.9)';
     ctx.fillRect(lx, ly, lw, 24);
     ctx.strokeStyle = opts.labelAccent || '#D9B166';
     ctx.lineWidth = 1;
@@ -443,24 +577,28 @@ function drawTileStructure(
     ctx.lineTo(sx - tileW * 0.1, sy - tileH * 1.05);
     ctx.lineTo(sx + tileW * 0.1, sy - tileH * 1.05);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.78)';
     ctx.fill();
     return;
   }
 
   if (tile.kind === 'kiln') {
-    // Warm hearth radial halo
-    const flicker = 0.86 + Math.sin(timeSec * 5.2 + tile.x) * 0.14;
-    const rg = ctx.createRadialGradient(sx, sy - tileH * 0.3, 4, sx, sy, tileW * 2.1);
-    rg.addColorStop(0, `rgba(251, 146, 60, ${0.42 * flicker})`);
-    rg.addColorStop(0.5, `rgba(234, 88, 12, ${0.14 * flicker})`);
-    rg.addColorStop(1, 'rgba(234, 88, 12, 0)');
-    ctx.fillStyle = rg;
-    ctx.beginPath();
-    ctx.arc(sx, sy, tileW * 2.1, 0, Math.PI * 2);
-    ctx.fill();
+    const isLit = state.kilnLit && tile.lit !== false;
 
-    // Terracotta dome kiln
+    if (isLit) {
+      // Warm hearth radial halo
+      const flicker = 0.86 + Math.sin(timeSec * 5.2 + tile.x) * 0.14;
+      const rg = ctx.createRadialGradient(sx, sy - tileH * 0.3, 4, sx, sy, tileW * 2.15);
+      rg.addColorStop(0, `rgba(251, 146, 60, ${0.46 * flicker})`);
+      rg.addColorStop(0.5, `rgba(234, 88, 12, ${0.16 * flicker})`);
+      rg.addColorStop(1, 'rgba(234, 88, 12, 0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(sx, sy, tileW * 2.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Terracotta dome kiln (cold gray ash when extinguished!)
     drawIsoBox(
       ctx,
       sx,
@@ -468,22 +606,38 @@ function drawTileStructure(
       tileW * 0.82,
       tileH * 0.82,
       tileH * 0.9,
-      tile.ancient ? '#8C4D32' : '#C26133',
-      tile.ancient ? '#6B3822' : '#964320',
-      tile.ancient ? '#4F2817' : '#703016',
-      'rgba(0,0,0,0.35)',
+      isLit ? (tile.ancient ? '#8C4D32' : '#C26133') : '#4B5563',
+      isLit ? (tile.ancient ? '#6B3822' : '#964320') : '#374151',
+      isLit ? (tile.ancient ? '#4F2817' : '#703016') : '#1F2937',
+      isLit ? 'rgba(0,0,0,0.35)' : 'rgba(148,163,184,0.3)',
     );
-    // Glowing hearth door
+
+    // Hearth door: glowing ember vs dead ash
     ctx.beginPath();
     ctx.arc(sx - tileW * 0.18, sy - tileH * 0.08, tileW * 0.11, Math.PI, 0);
-    ctx.fillStyle = '#FDBA74';
+    ctx.fillStyle = isLit ? '#FDBA74' : '#0F172A';
     ctx.fill();
-    // Chimney smoke puff
-    const puffY = (timeSec * 14 + tile.x * 9) % 24;
-    ctx.fillStyle = `rgba(226, 232, 240, ${Math.max(0, 0.36 - puffY / 68)})`;
-    ctx.beginPath();
-    ctx.arc(sx + puffY * 0.28, sy - tileH * 1.1 - puffY, 4 + puffY * 0.22, 0, Math.PI * 2);
-    ctx.fill();
+
+    if (isLit) {
+      // Chimney smoke puff
+      const puffY = (timeSec * 14 + tile.x * 9) % 24;
+      ctx.fillStyle = `rgba(226, 232, 240, ${Math.max(0, 0.38 - puffY / 68)})`;
+      ctx.beginPath();
+      ctx.arc(sx + puffY * 0.28, sy - tileH * 1.1 - puffY, 4 + puffY * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Extinguished frost cross indicator above chimney
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.9)';
+      ctx.lineWidth = 1.6;
+      const fx = sx;
+      const fy = sy - tileH * 1.38 + Math.sin(timeSec * 4) * 1.5;
+      ctx.beginPath();
+      ctx.moveTo(fx - 4, fy - 4);
+      ctx.lineTo(fx + 4, fy + 4);
+      ctx.moveTo(fx + 4, fy - 4);
+      ctx.lineTo(fx - 4, fy + 4);
+      ctx.stroke();
+    }
     return;
   }
 
@@ -526,7 +680,7 @@ function drawTileStructure(
       'rgba(148,163,184,0.22)',
     );
     // Thin crimson boundary trim
-    ctx.fillStyle = 'rgba(244, 63, 94, 0.55)';
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.6)';
     ctx.fillRect(sx - tileW * 0.26, sy - tileH * 1.55, tileW * 0.52, 2);
     return;
   }
@@ -590,6 +744,188 @@ function drawTileStructure(
     return;
   }
 
+  if (tile.kind === 'market_stall') {
+    // Warm wooden awning & communal credit scale (no-money bazaar!)
+    const h = tileH * 0.95;
+    const rg = ctx.createRadialGradient(sx, sy - tileH * 0.35, 2, sx, sy, tileW * 1.15);
+    rg.addColorStop(0, 'rgba(245, 158, 11, 0.28)');
+    rg.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(sx, sy, tileW * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Counter table
+    drawIsoBox(ctx, sx, sy, tileW * 0.62, tileH * 0.62, tileH * 0.28, '#92400E', '#78350F', '#451A03');
+
+    // 4 timber posts
+    ctx.strokeStyle = '#78350F';
+    ctx.lineWidth = 2;
+    for (const [ox, oy] of [
+      [-tileW * 0.32, 0],
+      [tileW * 0.32, 0],
+      [0, -tileH * 0.3],
+      [0, tileH * 0.3],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(sx + ox, sy + oy);
+      ctx.lineTo(sx + ox, sy + oy - h);
+      ctx.stroke();
+    }
+
+    // Warm yellow striped awning roof
+    drawDiamond(ctx, sx, sy - h, tileW * 0.88, tileH * 0.88);
+    ctx.fillStyle = '#F59E0B';
+    ctx.fill();
+    ctx.strokeStyle = '#FEF3C7';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Accent awning band
+    drawDiamond(ctx, sx, sy - h, tileW * 0.48, tileH * 0.48);
+    ctx.fillStyle = '#FDE68A';
+    ctx.fill();
+
+    // Tiny hanging brass balance scale under center eaves
+    const sway = Math.sin(timeSec * 2.2 + tile.x) * 1.4;
+    ctx.strokeStyle = '#FCD34D';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - h * 0.9);
+    ctx.lineTo(sx + sway, sy - h * 0.56);
+    ctx.moveTo(sx + sway - 5.5, sy - h * 0.56);
+    ctx.lineTo(sx + sway + 5.5, sy - h * 0.56);
+    ctx.stroke();
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.arc(sx + sway - 5.5, sy - h * 0.49, 2.1, 0, Math.PI * 2);
+    ctx.arc(sx + sway + 5.5, sy - h * 0.49, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (tile.kind === 'crystal_pillar') {
+    // Hexagonal cyan acoustic memory crystal pillar (pacifies rot spores!)
+    const pulse = 0.82 + Math.sin(timeSec * 3.0 + tile.x + tile.y) * 0.18;
+    const rg = ctx.createRadialGradient(sx, sy - tileH * 0.65, 2, sx, sy - tileH * 0.4, tileW * 1.35);
+    rg.addColorStop(0, `rgba(34, 211, 238, ${0.42 * pulse})`);
+    rg.addColorStop(1, 'rgba(6, 182, 212, 0)');
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(sx, sy - tileH * 0.4, tileW * 1.35, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Expanding acoustic resonance ring
+    const ring = (timeSec * 0.85 + tile.x * 0.37) % 1;
+    ctx.strokeStyle = `rgba(103, 232, 249, ${0.55 * (1 - ring)})`;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, tileW * (0.28 + ring * 1.05), tileH * (0.28 + ring * 1.05), 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Stone pedestal
+    drawIsoBox(ctx, sx, sy, tileW * 0.56, tileH * 0.56, tileH * 0.25, '#475569', '#334155', '#1E293B');
+
+    // Tall faceted hexagonal cyan prism
+    const topY = sy - tileH * 1.78;
+    const baseY = sy - tileH * 0.25;
+    const rw = tileW * 0.16;
+    ctx.beginPath();
+    ctx.moveTo(sx, topY);
+    ctx.lineTo(sx - rw, baseY - tileH * 0.12);
+    ctx.lineTo(sx - rw * 0.4, baseY + tileH * 0.08);
+    ctx.lineTo(sx + rw * 0.4, baseY + tileH * 0.08);
+    ctx.lineTo(sx + rw, baseY - tileH * 0.12);
+    ctx.closePath();
+    ctx.fillStyle = '#06B6D4';
+    ctx.fill();
+    ctx.strokeStyle = '#CFFAFE';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Bright center facet highlight
+    ctx.beginPath();
+    ctx.moveTo(sx, topY);
+    ctx.lineTo(sx - rw * 0.4, baseY + tileH * 0.08);
+    ctx.lineTo(sx + rw * 0.4, baseY + tileH * 0.08);
+    ctx.closePath();
+    ctx.fillStyle = '#67E8F9';
+    ctx.fill();
+    return;
+  }
+
+  if (tile.kind === 'pneumatic_pipe') {
+    // Brass pneumatic conduit & thermal accumulator dome (no-fossil heating grid!)
+    const active = tile.glow > 0.05 && state.kilnLit;
+    const pulse = active ? 0.72 + Math.sin(timeSec * 4.5 + tile.x * 0.8 + tile.y * 0.8) * 0.28 : 0.35;
+
+    // Draw brass connector segments toward adjacent pipes / kilns / domes
+    const dirs: Array<[number, number]> = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    for (const [dx, dy] of dirs) {
+      if (!hasPipeNeighbor(state, tile.x, tile.y, dx, dy)) continue;
+      const npt = project(tile.x + dx * 0.5, tile.y + dy * 0.5, 0.2, proj);
+      const cpt = project(tile.x, tile.y, 0.2, proj);
+      ctx.strokeStyle = active ? '#F59E0B' : '#78350F';
+      ctx.lineWidth = Math.max(3.5, tileW * 0.11);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cpt.sx, cpt.sy);
+      ctx.lineTo(npt.sx, npt.sy);
+      ctx.stroke();
+
+      ctx.strokeStyle = active ? `rgba(254, 240, 138, ${0.75 * pulse})` : 'rgba(217, 119, 6, 0.35)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cpt.sx, cpt.sy - 1);
+      ctx.lineTo(npt.sx, npt.sy - 1);
+      ctx.stroke();
+    }
+
+    // Center brass accumulator dome
+    const rg = active
+      ? ctx.createRadialGradient(sx, sy - tileH * 0.2, 2, sx, sy, tileW * 1.1)
+      : null;
+    if (rg) {
+      rg.addColorStop(0, `rgba(251, 191, 36, ${0.38 * pulse})`);
+      rg.addColorStop(1, 'rgba(217, 119, 6, 0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(sx, sy, tileW * 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Base brass flange
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, tileW * 0.28, tileH * 0.3, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#78350F';
+    ctx.fill();
+    ctx.strokeStyle = '#FCD34D';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    // Dome cap
+    ctx.beginPath();
+    ctx.arc(sx, sy - tileH * 0.18, tileW * 0.2, Math.PI, 0);
+    ctx.closePath();
+    ctx.fillStyle = active ? '#D97706' : '#57534E';
+    ctx.fill();
+    ctx.strokeStyle = active ? '#FDE68A' : '#A8A29E';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Pressure gauge glow dot
+    ctx.beginPath();
+    ctx.arc(sx, sy - tileH * 0.32, 2.2, 0, Math.PI * 2);
+    ctx.fillStyle = active ? '#FEF08A' : '#334155';
+    ctx.fill();
+    return;
+  }
+
   if (tile.kind === 'a_prime_stake') {
     // Red-gold construction stake planted by A' syndicate
     const blink = Math.sin(timeSec * 5) > 0;
@@ -647,22 +983,66 @@ function drawCitizen(
   selected: boolean,
 ): void {
   const { sx, sy } = project(c.x, c.y, 0, proj);
-  const bob = Math.abs(Math.sin(c.walkPhase)) * (c.isChild ? 2.8 : 3.4);
-  const shiver = c.warmth < 32 ? Math.sin(timeSec * 28 + c.x * 5) * 1.4 : 0;
-  const px = sx + shiver;
-  const py = sy - bob;
   const scale = c.isChild ? 0.74 : 1;
 
-  // Ground shadow / selection ring
+  // Ground shadow / selection / frostbite halo
   ctx.beginPath();
-  ctx.ellipse(sx, sy + 2, 7.5 * scale, 4 * scale, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0,0,0,0.42)';
+  ctx.ellipse(sx, sy + 2, (c.downed ? 11.5 : 7.5) * scale, (c.downed ? 5 : 4) * scale, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.46)';
   ctx.fill();
+
+  if (c.frostbitten || c.downed) {
+    const pulse = 0.65 + Math.sin(timeSec * 6.2 + c.x * 3) * 0.35;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy + 2, 12.5 * scale, 7 * scale, 0, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(56, 189, 248, ${0.22 * pulse})`;
+    ctx.fill();
+    ctx.strokeStyle = `rgba(125, 211, 252, ${0.88 * pulse})`;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  }
+
   if (selected) {
+    ctx.beginPath();
+    ctx.ellipse(sx, sy + 2, 10.5 * scale, 5.8 * scale, 0, 0, Math.PI * 2);
     ctx.strokeStyle = '#FDE68A';
     ctx.lineWidth = 2;
     ctx.stroke();
   }
+
+  // Collapsed lying posture when downed by extreme cold
+  if (c.downed) {
+    ctx.fillStyle = '#475569';
+    ctx.beginPath();
+    ctx.roundRect(sx - 9 * scale, sy - 4.5 * scale, 16 * scale, 7 * scale, 3);
+    ctx.fill();
+    ctx.fillStyle = c.robeColor;
+    ctx.beginPath();
+    ctx.roundRect(sx - 8 * scale, sy - 4 * scale, 11 * scale, 6 * scale, 2);
+    ctx.fill();
+    ctx.fillStyle = '#D8E8F4';
+    ctx.beginPath();
+    ctx.arc(sx + 7.5 * scale, sy - 1.5 * scale, 3.6 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Urgent SOS badge above downed citizen
+    const by = sy - 15 + Math.sin(timeSec * 7) * 1.5;
+    ctx.fillStyle = '#0EA5E9';
+    ctx.fillRect(sx - 6, by - 9, 12, 11);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = 'bold 9.5px ui-monospace, monospace';
+    ctx.fillText('!', sx - 2, by);
+    return;
+  }
+
+  const bob = Math.abs(Math.sin(c.walkPhase)) * (c.isChild ? 2.8 : 3.4);
+  const shiver = c.frostbitten
+    ? Math.sin(timeSec * 36 + c.x * 5) * 2.1
+    : c.warmth < 32
+      ? Math.sin(timeSec * 28 + c.x * 5) * 1.4
+      : 0;
+  const px = sx + shiver;
+  const py = sy - bob;
 
   // Body cloak
   ctx.fillStyle = c.robeColor;
@@ -671,16 +1051,86 @@ function drawCitizen(
   ctx.fill();
 
   // Head
-  ctx.fillStyle = '#F6D5B0';
+  ctx.fillStyle = c.frostbitten ? '#DCEEFB' : '#F6D5B0';
   ctx.beginPath();
   ctx.arc(px, py - 18.5 * scale, 4.2 * scale, 0, Math.PI * 2);
   ctx.fill();
+
+  // Frostbite distress pip
+  if (c.frostbitten) {
+    ctx.fillStyle = '#38BDF8';
+    ctx.beginPath();
+    ctx.arc(px + 6 * scale, py - 22 * scale, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#082F49';
+    ctx.font = 'bold 7.5px ui-monospace, monospace';
+    ctx.fillText('❄', px + 3.2 * scale, py - 19.3 * scale);
+  }
+
+  // Protest red flag held outside the segregation wall
+  if (c.protesting) {
+    const wave = Math.sin(timeSec * 8 + c.x) * 2;
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(px - 5 * scale, py - 8 * scale);
+    ctx.lineTo(px - 5 * scale, py - 29 * scale);
+    ctx.stroke();
+
+    ctx.fillStyle = '#F43F5E';
+    ctx.beginPath();
+    ctx.moveTo(px - 5 * scale, py - 29 * scale);
+    ctx.lineTo(px - 15 * scale, py - 26 * scale + wave * 0.5);
+    ctx.lineTo(px - 5 * scale, py - 22 * scale);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   // Carried wood or clay dot
   if (c.carry !== 'none') {
     ctx.fillStyle = c.carry === 'wood' ? '#92400E' : '#D97742';
     ctx.fillRect(px + 4 * scale, py - 12 * scale, 5 * scale, 5 * scale);
   }
+}
+
+function drawBlizzardOverlay(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  state: SettlementState,
+  timeSec: number,
+): void {
+  // Compute pure physical blizzard intensity from current ambient temperature relative to cold snap peak
+  const tempDrop = Math.max(0, state.baseAmbientTemp - state.ambientTemp);
+  const peakRange = Math.max(6, state.baseAmbientTemp - state.coldSnapPeakTemp);
+  const intensity = Math.max(0, Math.min(1, tempDrop / peakRange));
+  if (intensity < 0.12) return;
+
+  // Cold vignette around edges during deep cold snaps
+  const vig = ctx.createRadialGradient(w * 0.5, h * 0.45, Math.min(w, h) * 0.28, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+  vig.addColorStop(0, 'rgba(186, 230, 253, 0)');
+  vig.addColorStop(1, `rgba(12, 34, 62, ${0.42 * intensity})`);
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, w, h);
+
+  // Diagonal wind-driven snow streaks (deterministic, zero allocation)
+  const streakCount = Math.floor(18 + intensity * 46);
+  ctx.save();
+  ctx.strokeStyle = `rgba(224, 242, 254, ${0.14 + intensity * 0.26})`;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  for (let i = 0; i < streakCount; i += 1) {
+    const seedX = ((i * 197.3) % 1000) / 1000;
+    const seedY = ((i * 311.7) % 1000) / 1000;
+    const speed = 150 + (i % 5) * 42 + intensity * 140;
+    const x = ((seedX * (w + 200) - timeSec * speed * 0.85) % (w + 200) + (w + 200)) % (w + 200) - 100;
+    const y = ((seedY * (h + 120) + timeSec * speed * 0.55) % (h + 120) + (h + 120)) % (h + 120) - 60;
+    const len = 10 + intensity * 18 + (i % 3) * 4;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - len * 0.75, y + len * 0.45);
+  }
+  ctx.stroke();
+  ctx.restore();
 }
 
 export function IsometricSettlementCanvas({
@@ -710,9 +1160,23 @@ export function IsometricSettlementCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const getCanvasPoint = (e: PointerEvent) => {
+    const getCanvasPoint = (e: MouseEvent | PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
       return { px: e.clientX - rect.left, py: e.clientY - rect.top, w: rect.width, h: rect.height };
+    };
+
+    const handleContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+      if (!interactiveRef.current) return;
+      const { px, py, w, h } = getCanvasPoint(e);
+      const st = stateRef.current;
+      const isDual = st.generation === 5;
+      if (isDual && px < w * 0.5) return;
+      const proj = computeProjection(w, h, isDual, isDual ? 'right' : 'center');
+      const picked = findNearestCitizen(st.citizens, px, py, proj, CITIZEN_PICK_RADIUS_PX);
+      if (picked) {
+        onSelectCitizen(picked);
+      }
     };
 
     const handlePointerMove = (e: PointerEvent) => {
@@ -741,26 +1205,27 @@ export function IsometricSettlementCanvas({
     };
 
     const handlePointerDown = (e: PointerEvent) => {
-      if (e.button !== 0 || !interactiveRef.current) return;
+      if (!interactiveRef.current) return;
       const { px, py, w, h } = getCanvasPoint(e);
       const st = stateRef.current;
       const isDual = st.generation === 5;
       if (isDual && px < w * 0.5) return;
       const proj = computeProjection(w, h, isDual, isDual ? 'right' : 'center');
 
-      // Check direct citizen click first when inspecting or clicking directly on a person
+      // Right-click from ANY build tool directly selects the citizen for dialogue!
+      if (e.button === 2) {
+        e.preventDefault();
+        const picked = findNearestCitizen(st.citizens, px, py, proj, CITIZEN_PICK_RADIUS_PX);
+        if (picked) onSelectCitizen(picked);
+        return;
+      }
+
+      if (e.button !== 0) return;
+
+      // Left-click with inspect tool uses relaxed 34px pick radius
       if (toolRef.current === 'inspect') {
-        let bestId: string | null = null;
-        let bestD = 22;
-        for (const c of st.citizens) {
-          const pt = project(c.x, c.y, 0.45, proj);
-          const d = Math.hypot(pt.sx - px, pt.sy - py);
-          if (d < bestD) {
-            bestD = d;
-            bestId = c.id;
-          }
-        }
-        onSelectCitizen(bestId);
+        const picked = findNearestCitizen(st.citizens, px, py, proj, CITIZEN_PICK_RADIUS_PX);
+        onSelectCitizen(picked);
         return;
       }
 
@@ -777,6 +1242,7 @@ export function IsometricSettlementCanvas({
       lastPaintedRef.current = '';
     };
 
+    canvas.addEventListener('contextmenu', handleContextMenu);
     canvas.addEventListener('pointermove', handlePointerMove);
     canvas.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('pointerup', handlePointerUp);
@@ -800,6 +1266,9 @@ export function IsometricSettlementCanvas({
       if (st.mossUnlockedMutationD) {
         bgGrad.addColorStop(0, '#10242A');
         bgGrad.addColorStop(1, '#050810');
+      } else if (!st.kilnLit) {
+        bgGrad.addColorStop(0, '#0E1420');
+        bgGrad.addColorStop(1, '#03050B');
       } else {
         bgGrad.addColorStop(0, '#111B2E');
         bgGrad.addColorStop(1, '#050810');
@@ -848,7 +1317,7 @@ export function IsometricSettlementCanvas({
             activeTool: toolRef.current,
             selectedCitizenId: selectedRef.current,
             showBubbles: true,
-            label: '你的五代镜像城邦 ▶',
+            label: `你的五代镜像城邦 · 核心天空 ${Math.round(st.citySkyRatio * 100)}% ▶`,
             labelAccent: '#34D399',
             paneOffsetX: w * 0.5,
             paneW: w * 0.5,
@@ -876,6 +1345,11 @@ export function IsometricSettlementCanvas({
             showBubbles: interactiveRef.current,
           },
         );
+
+        // Intensified blizzard streaks during cold snap peak
+        if (interactiveRef.current) {
+          drawBlizzardOverlay(ctx, w, h, st, timeSec);
+        }
       }
 
       rafId = window.requestAnimationFrame(render);
@@ -885,6 +1359,7 @@ export function IsometricSettlementCanvas({
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      canvas.removeEventListener('contextmenu', handleContextMenu);
       canvas.removeEventListener('pointermove', handlePointerMove);
       canvas.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('pointerup', handlePointerUp);

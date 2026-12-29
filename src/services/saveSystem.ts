@@ -629,6 +629,8 @@ export async function callSettlementCitizenVoice(
     citySkyPct: number;
     mutationDActive: boolean;
     playerMessage?: string;
+    crisisEvent?: string;
+    scenarioTitle?: string;
   },
 ): Promise<{ line: string } | null> {
   const baseUrl = settings.customAiBaseUrl.replace(/\/+$/, '');
@@ -647,7 +649,7 @@ export async function callSettlementCitizenVoice(
     }
 
     const systemContent =
-      '你是寒冬活体聚落里一个有血有肉的居民，直接用口语回一句话（12-34字，不要加姓名冒号前缀，不要说教，不要剧透未来剧情，也不要重复提示词）。紧扣你当下的冷暖体温、头顶看见的天空比例与脚下建筑说话。';
+      '你是寒冬活体聚落里一个有血有肉的居民，必须用第一人称“我”直接开口说话，严禁第三人称旁白描述自己，直接用口语回一句话（12-34字，不要加姓名冒号前缀，不要说教，不要剧透未来剧情，也不要重复提示词）。紧扣你当下的冷暖体温、头顶看见的天空比例与脚下建筑说话。';
 
     const buildBody = (responseFormat: Record<string, unknown>) =>
       JSON.stringify({
@@ -706,6 +708,7 @@ export async function callSettlementCitizenVoice(
             .replace(/[\r\n\t]+/g, ' ')
             .replace(/^[「“"'"]+|[」”"'"]+$/g, '')
             .replace(/^[^：:]{2,8}[：:]\s*/, '')
+            .replace(/^[。，、；：,.!?\s]+/, '')
             .trim()
             .slice(0, 64)
         : '';

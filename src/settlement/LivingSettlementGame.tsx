@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Compass,
   FastForward,
   Flame,
+  FlameKindling,
   MessageSquare,
   RotateCcw,
   Send,
@@ -27,17 +29,23 @@ import { IsometricSettlementCanvas } from './IsometricSettlementCanvas';
 import {
   BUILD_TOOLS,
   GRID_SIZE,
+  SETTLEMENT_SCENARIOS,
   advanceSettlementGeneration,
   applySettlementTool,
   buildSettlementEpiphany,
   createEarth0ShowcaseState,
   createInitialSettlementState,
+  getAdvanceBlockReason,
   getSettlementLeaderName,
   getTileHoverLabel,
   isToolAvailable,
   rewindSettlementToGeneration,
+  setCitizenLiveSpeech,
   stepSettlementTick,
   type BuildToolId,
+  type CitizenAgent,
+  type ScenarioId,
+  type SettlementCrisisEvent,
   type SettlementState,
 } from './settlementEngine';
 
@@ -49,6 +57,55 @@ interface LivingSettlementGameProps {
   onOpenLegacySandbox: () => void;
 }
 
+const CRISIS_VOICE_THROTTLE_MS = 10_000;
+
+function pickDefaultToolForScenario(scenarioId: ScenarioId): BuildToolId {
+  if (scenarioId === 'no_money_bazaar') return 'market_stall';
+  if (scenarioId === 'no_fossil_pneumatic') return 'pneumatic_pipe';
+  return 'clay_vault';
+}
+
+function getScenarioTitle(scenarioId: ScenarioId, customThing: string): string {
+  if (scenarioId === 'custom') {
+    const trimmed = customThing.trim() || '某种现代发明';
+    return `没有「${trimmed}」的世界`;
+  }
+  return SETTLEMENT_SCENARIOS.find((s) => s.id === scenarioId)?.title ?? '碗口大的天';
+}
+
+function findCrisisSpeaker(state: SettlementState, evt: SettlementCrisisEvent): CitizenAgent | null {
+  let best: CitizenAgent | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const c of state.citizens) {
+    const dist = Math.hypot(c.x - evt.x, c.y - evt.y);
+    let bias = 0;
+    if (evt.kind === 'frostbite' && (c.frostbitten || c.downed)) bias = -4;
+    if (evt.kind === 'protest' && c.protesting) bias = -5;
+    if (c.downed && evt.kind !== 'frostbite') bias += 5;
+    const score = dist + bias;
+    if (score < bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
+  return best;
+}
+
+function getCrisisFallbackLine(evt: SettlementCrisisEvent): string {
+  switch (evt.kind) {
+    case 'kiln_out':
+      return '柴火烧光了！窑火熄了，快去林子砍柴！';
+    case 'rot_spread':
+      return '那片紫斑又往里渗了，得想办法净掉！';
+    case 'protest':
+      return '把我们关在高墙外头吹冷风，凭什么！';
+    case 'frostbite':
+      return '手脚没知觉了……谁来搭把手围点暖！';
+    case 'mutation_d':
+      return '天哪，墙缝里的绿光竟然能暖住整间屋子！';
+  }
+}
+
 export function LivingSettlementGame({
   userSettings,
   soundEnabled,
@@ -57,12 +114,19 @@ export function LivingSettlementGame({
   onOpenLegacySandbox,
 }: LivingSettlementGameProps) {
   const [started, setStarted] = useState(false);
+  const [introScenarioId, setIntroScenarioId] = useState<ScenarioId>('bowl_sky');
+  const [introCustomThing, setIntroCustomThing] = useState('玻璃');
   const [introName, setIntroName] = useState('沈元');
   const [introRole, setIntroRole] = useState('掌灶人');
   const [introMotto, setIntroMotto] = useState('先活过今晚再说');
 
   const stateRef = useRef<SettlementState>(
-    createInitialSettlementState({ playerName: '沈元', playerRole: '掌灶人', playerMotto: '先活过今晚再说' }),
+    createInitialSettlementState({
+      playerName: '沈元',
+      playerRole: '掌灶人',
+      playerMotto: '先活过今晚再说',
+      scenarioId: 'bowl_sky',
+    }),
   );
   const earth0Ref = useRef<SettlementState>(createEarth0ShowcaseState());
 
@@ -78,16 +142,82 @@ export function LivingSettlementGame({
   const [closingInput, setClosingInput] = useState('');
   const [closingBusy, setClosingBusy] = useState(false);
   const [epiphanyCollapsed, setEpiphanyCollapsed] = useState(false);
+  const [epiphanyCustomThing, setEpiphanyCustomThing] = useState('纸币');
 
   const [, setHudTick] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
+  const userSettingsRef = useRef(userSettings);
+  userSettingsRef.current = userSettings;
+  const startedRef = useRef(started);
+  startedRef.current = started;
+  const lastCrisisSeqRef = useRef<number>(0);
+  const lastCrisisVoiceMsRef = useRef<number>(0);
+  const crisisVoiceBusyRef = useRef<boolean>(false);
+
   const flashToast = useCallback((msg: string) => {
     setToastMsg(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 3600);
+    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 3800);
   }, []);
+
+  const triggerCrisisCitizenVoice = useCallback(
+    async (evt: SettlementCrisisEvent) => {
+      const st = stateRef.current;
+      const speaker = findCrisisSpeaker(st, evt);
+      if (!speaker) return;
+
+      const tone: CitizenAgent['bubbleTone'] =
+        evt.kind === 'mutation_d'
+          ? 'wonder'
+          : evt.kind === 'frostbite'
+            ? 'cold'
+            : 'warn';
+
+      const settings = userSettingsRef.current;
+      if (!settings.customAiBaseUrl) {
+        setCitizenLiveSpeech(speaker, getCrisisFallbackLine(evt), st.totalElapsedSec, tone, 7.5);
+        setHudTick((v) => v + 1);
+        return;
+      }
+
+      if (crisisVoiceBusyRef.current) return;
+      crisisVoiceBusyRef.current = true;
+      try {
+        const gx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(speaker.x)));
+        const gy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(speaker.y)));
+        const tile = st.tiles[gy][gx];
+        const res = await callSettlementCitizenVoice(settings, {
+          citizenName: speaker.name,
+          citizenRole: speaker.role,
+          warmth: Math.round(speaker.warmth),
+          mood: Math.round(speaker.mood),
+          standingTileLabel: getTileHoverLabel(tile, st.mossUnlockedMutationD),
+          generation: st.generation,
+          playerMotto: st.playerMotto,
+          citySkyPct: Math.round(st.citySkyRatio * 100),
+          mutationDActive: st.mossUnlockedMutationD,
+          crisisEvent: evt.text,
+          scenarioTitle: getScenarioTitle(st.scenarioId, st.customThing),
+        });
+        setCitizenLiveSpeech(
+          speaker,
+          res?.line || getCrisisFallbackLine(evt),
+          st.totalElapsedSec,
+          tone,
+          8.5,
+        );
+        setHudTick((v) => v + 1);
+      } catch {
+        // Silent fallback so 60fps loop is never disrupted
+        setCitizenLiveSpeech(speaker, getCrisisFallbackLine(evt), st.totalElapsedSec, tone, 7.5);
+      } finally {
+        crisisVoiceBusyRef.current = false;
+      }
+    },
+    [],
+  );
 
   // Main 60fps simulation tick loop
   useEffect(() => {
@@ -96,24 +226,61 @@ export function LivingSettlementGame({
     let rafId = 0;
     let prevMutationD = stateRef.current.mossUnlockedMutationD;
     let prevXiaoheSpoke = stateRef.current.xiaoheSpoke;
+    let prevKilnLit = stateRef.current.kilnLit;
 
     const loop = (nowMs: number) => {
       const dt = Math.min(0.08, (nowMs - lastMs) / 1000);
       lastMs = nowMs;
 
-      stepSettlementTick(stateRef.current, dt);
+      const st = stateRef.current;
+      stepSettlementTick(st, dt);
       stepSettlementTick(earth0Ref.current, dt * 0.45);
 
-      if (!prevMutationD && stateRef.current.mossUnlockedMutationD) {
-        prevMutationD = true;
-        soundFx.playMutation();
-        flashToast('夜里墙缝湿苔突然绽放冷绿荧光，已解锁「发光叶膜穹顶」！');
-        setActiveTool('bio_leaf_dome');
-      }
-      if (!prevXiaoheSpoke && stateRef.current.xiaoheSpoke) {
-        prevXiaoheSpoke = true;
-        if (!stateRef.current.mossUnlockedMutationD) {
-          flashToast('小禾仰着头问：「爹，外面的天，本来就只有碗口大吗？」');
+      if (startedRef.current) {
+        if (!prevMutationD && st.mossUnlockedMutationD) {
+          prevMutationD = true;
+          soundFx.playMutation();
+          flashToast('夜里墙缝湿苔突然绽放冷绿荧光，已解锁「发光叶膜穹顶」！');
+          setActiveTool('bio_leaf_dome');
+        }
+        if (prevMutationD && !st.mossUnlockedMutationD) {
+          prevMutationD = false;
+        }
+        if (!prevXiaoheSpoke && st.xiaoheSpoke) {
+          prevXiaoheSpoke = true;
+          if (!st.mossUnlockedMutationD && st.scenarioId === 'bowl_sky') {
+            flashToast('小禾仰着头问：「爹，外面的天，本来就只有碗口大吗？」');
+          }
+        }
+        if (prevXiaoheSpoke && !st.xiaoheSpoke) {
+          prevXiaoheSpoke = false;
+        }
+        if (prevKilnLit && !st.kilnLit) {
+          prevKilnLit = false;
+          soundFx.playGavelStrike();
+          flashToast('余柴耗尽·火窑熄灭！等伐木回补木柴 ≥ 4 即可复燃');
+        } else if (!prevKilnLit && st.kilnLit) {
+          prevKilnLit = true;
+          soundFx.playToggle(true);
+          flashToast('火窑重新复燃，暖橙火光回到街巷');
+        }
+
+        // Throttled async citizen voice reaction on major physical crises (min 10s interval)
+        const crisisEvt = st.lastCrisisEvent;
+        if (crisisEvt && crisisEvt.seq > lastCrisisSeqRef.current) {
+          lastCrisisSeqRef.current = crisisEvt.seq;
+          const nowWall = Date.now();
+          if (nowWall - lastCrisisVoiceMsRef.current >= CRISIS_VOICE_THROTTLE_MS) {
+            lastCrisisVoiceMsRef.current = nowWall;
+            void triggerCrisisCitizenVoice(crisisEvt);
+          }
+        }
+      } else {
+        prevMutationD = st.mossUnlockedMutationD;
+        prevXiaoheSpoke = st.xiaoheSpoke;
+        prevKilnLit = st.kilnLit;
+        if (st.lastCrisisEvent) {
+          lastCrisisSeqRef.current = st.lastCrisisEvent.seq;
         }
       }
 
@@ -130,9 +297,9 @@ export function LivingSettlementGame({
       window.cancelAnimationFrame(rafId);
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
-  }, [flashToast]);
+  }, [flashToast, triggerCrisisCitizenVoice]);
 
-  // Number hotkeys 0..7 & X
+  // Number/letter hotkeys 0..9, P, X
   useEffect(() => {
     if (!started) return;
     const onKey = (e: KeyboardEvent) => {
@@ -147,39 +314,84 @@ export function LivingSettlementGame({
     return () => window.removeEventListener('keydown', onKey);
   }, [started]);
 
-  const handleStart = useCallback(
-    (e: React.FormEvent) => {
-      e.preventDefault();
-      stateRef.current = createInitialSettlementState({
-        playerName: introName,
-        playerRole: introRole,
-        playerMotto: introMotto,
+  const launchScenario = useCallback(
+    (opts: {
+      scenarioId: ScenarioId;
+      customThing?: string;
+      playerName?: string;
+      playerRole?: string;
+      playerMotto?: string;
+    }) => {
+      const spec = SETTLEMENT_SCENARIOS.find((s) => s.id === opts.scenarioId) ?? SETTLEMENT_SCENARIOS[0];
+      const nextState = createInitialSettlementState({
+        scenarioId: opts.scenarioId,
+        customThing: opts.scenarioId === 'custom' ? (opts.customThing?.trim() || '玻璃') : undefined,
+        playerName: opts.playerName ?? introName,
+        playerRole: opts.playerRole ?? spec.defaultRole,
+        playerMotto: opts.playerMotto ?? spec.defaultMotto,
       });
+      stateRef.current = nextState;
+      lastCrisisSeqRef.current = nextState.lastCrisisEvent?.seq ?? 0;
+      lastCrisisVoiceMsRef.current = 0;
+      setIntroScenarioId(opts.scenarioId);
+      if (opts.customThing) setIntroCustomThing(opts.customThing);
       setStarted(true);
-      setActiveTool('clay_vault');
+      setActiveTool(pickDefaultToolForScenario(opts.scenarioId));
       setSelectedCitizenId(null);
       setEpiphanyLiveReply(null);
       setEpiphanyCollapsed(false);
       soundFx.setAmbientActive(soundEnabled);
       soundFx.playEpochAdvance(1);
-      flashToast('暴雪封门——先在火窑旁砌几座厚壁陶拱保温，别让乡亲冻僵');
+
+      if (opts.scenarioId === 'no_money_bazaar') {
+        flashToast('已进入自由反证「无纸币市集」：挂起赊账公秤与声波晶柱抵御寒潮');
+      } else if (opts.scenarioId === 'no_fossil_pneumatic') {
+        flashToast('已进入自由反证「无化石气动城」：铺设黄铜气压管网传递火窑余热');
+      } else if (opts.scenarioId === 'custom') {
+        flashToast(`已进入自定义反证：抽掉「${nextState.customThing}」，观察聚落自发长出替代品`);
+      } else {
+        flashToast('暴雪封门——先在火窑旁砌几座厚壁陶拱保温，熬过这波寒潮峰值');
+      }
       setHudTick((v) => v + 1);
     },
-    [introName, introRole, introMotto, soundEnabled, flashToast],
+    [introName, soundEnabled, flashToast],
+  );
+
+  const handleSelectIntroScenario = useCallback((scenarioId: ScenarioId) => {
+    setIntroScenarioId(scenarioId);
+    const spec = SETTLEMENT_SCENARIOS.find((s) => s.id === scenarioId);
+    if (spec) {
+      setIntroRole(spec.defaultRole);
+      setIntroMotto(spec.defaultMotto);
+    }
+  }, []);
+
+  const handleStart = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      launchScenario({
+        scenarioId: introScenarioId,
+        customThing: introCustomThing,
+        playerName: introName,
+        playerRole: introRole,
+        playerMotto: introMotto,
+      });
+    },
+    [launchScenario, introScenarioId, introCustomThing, introName, introRole, introMotto],
   );
 
   const handleTileAction = useCallback(
     (x: number, y: number, tool: BuildToolId) => {
       const res = applySettlementTool(stateRef.current, x, y, tool);
       if (res.ok) {
-        if (tool === 'bio_leaf_dome') {
+        if (tool === 'bio_leaf_dome' || tool === 'crystal_pillar') {
           soundFx.playMutation();
         } else if (tool === 'demolish') {
           soundFx.playGavelStrike();
         } else if (tool === 'lime_brush') {
           soundFx.playToggle(true);
         } else {
-          soundFx.playScaleNote(tool === 'sky_corridor' ? 0.72 : 0.35, 'click');
+          soundFx.playScaleNote(tool === 'sky_corridor' || tool === 'pneumatic_pipe' ? 0.72 : 0.35, 'click');
         }
         setHudTick((v) => v + 1);
       } else if (res.reason) {
@@ -195,7 +407,18 @@ export function LivingSettlementGame({
       setEpiphanyCollapsed(false);
       return;
     }
+    const blockReason = getAdvanceBlockReason(st);
+    if (blockReason && !st.canAdvanceGeneration) {
+      flashToast(`暂时无法推进：${blockReason}`);
+      return;
+    }
+    const prevGen = st.generation;
     advanceSettlementGeneration(st);
+    if (st.generation === prevGen) {
+      flashToast(getAdvanceBlockReason(st) ?? '尚未满足推进条件');
+      return;
+    }
+
     soundFx.playEpochAdvance(st.generation);
     setSelectedCitizenId(null);
     if (st.generation === 2) {
@@ -225,7 +448,7 @@ export function LivingSettlementGame({
         soundFx.playEpochAdvance(targetGen);
         flashToast(
           targetGen === 2
-            ? '已回到第二代 · 这次你可以决定是否留住墙缝里的湿苔'
+            ? '已回到第二代 · 这次你可以决定如何对待墙缝里的一切'
             : '已回到第三代 · 重新看看小禾眼里的天空',
         );
         setHudTick((v) => v + 1);
@@ -238,7 +461,7 @@ export function LivingSettlementGame({
   const availableTools = useMemo(
     () => BUILD_TOOLS.filter((t) => isToolAvailable(st, t.id)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [st.generation, st.mossUnlockedMutationD, st.aPrimeStakePlaced],
+    [st.generation, st.mossUnlockedMutationD, st.aPrimeStakePlaced, st.scenarioId, st.crystalUnlocked],
   );
 
   const selectedCitizen = useMemo(
@@ -250,8 +473,26 @@ export function LivingSettlementGame({
   const epiphany = useMemo(
     () => (st.generation === 5 ? buildSettlementEpiphany(st) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [st.generation, st.vaultCount, st.leafDomeCount, st.mossUnlockedMutationD, st.mossEverPurgedAll, st.aPrimeAccepted, st.aPrimeDemolished, st.citySkyRatio],
+    [
+      st.generation,
+      st.vaultCount,
+      st.leafDomeCount,
+      st.mossUnlockedMutationD,
+      st.mossEverPurgedAll,
+      st.aPrimeAccepted,
+      st.aPrimeDemolished,
+      st.citySkyRatio,
+      st.scenarioId,
+      st.marketStallCount,
+      st.crystalPillarCount,
+      st.pneumaticPipeCount,
+      st.rotCount,
+    ],
   );
+
+  const advanceBlockReason = st.generation < 5 ? getAdvanceBlockReason(st) : null;
+  const coldRemainingSec = Math.max(0, Math.ceil(st.genMinDurationSec - st.genElapsedSec));
+  const coldPct = Math.max(0, Math.min(100, Math.round(st.coldSnapProgress * 100)));
 
   const handleAskCitizen = useCallback(
     async (e: React.FormEvent) => {
@@ -262,12 +503,26 @@ export function LivingSettlementGame({
       const gx = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(selectedCitizen.x)));
       const gy = Math.max(0, Math.min(GRID_SIZE - 1, Math.round(selectedCitizen.y)));
       const tile = st.tiles[gy][gx];
-      const fallback = `${selectedCitizen.thought}`;
+      const fallback = selectedCitizen.downed
+        ? '太冷了，身子动不了，快在我旁边围点暖……'
+        : selectedCitizen.frostbitten
+          ? '手脚冻僵了，火窑那边还暖和吗？'
+          : selectedCitizen.protesting
+            ? '我们也被挡在墙外头了，寒风往骨头缝里钻！'
+            : selectedCitizen.thought;
 
       if (!userSettings.customAiBaseUrl) {
-        selectedCitizen.bubbleText = fallback;
-        selectedCitizen.bubbleUntilSec = st.totalElapsedSec + 6.5;
-        selectedCitizen.bubbleTone = selectedCitizen.warmth < 35 ? 'cold' : 'normal';
+        setCitizenLiveSpeech(
+          selectedCitizen,
+          msg ? `听到你说「${msg}」，${fallback}` : fallback,
+          st.totalElapsedSec,
+          selectedCitizen.frostbitten || selectedCitizen.downed
+            ? 'cold'
+            : selectedCitizen.protesting
+              ? 'warn'
+              : 'normal',
+          9,
+        );
         setHudTick((v) => v + 1);
         return;
       }
@@ -284,11 +539,22 @@ export function LivingSettlementGame({
           playerMotto: st.playerMotto,
           citySkyPct: Math.round(st.citySkyRatio * 100),
           mutationDActive: st.mossUnlockedMutationD,
+          scenarioTitle: getScenarioTitle(st.scenarioId, st.customThing),
           playerMessage: msg || undefined,
         });
-        selectedCitizen.bubbleText = res?.line || fallback;
-        selectedCitizen.bubbleUntilSec = st.totalElapsedSec + 8;
-        selectedCitizen.bubbleTone = st.mossUnlockedMutationD ? 'wonder' : 'normal';
+        setCitizenLiveSpeech(
+          selectedCitizen,
+          res?.line || fallback,
+          st.totalElapsedSec,
+          st.mossUnlockedMutationD
+            ? 'wonder'
+            : selectedCitizen.frostbitten || selectedCitizen.downed
+              ? 'cold'
+              : selectedCitizen.protesting
+                ? 'warn'
+                : 'normal',
+          9.5,
+        );
       } finally {
         setChatBusy(false);
         setHudTick((v) => v + 1);
@@ -316,7 +582,7 @@ export function LivingSettlementGame({
       setClosingBusy(true);
       try {
         const res = await callFinalStoryEpiphany(userSettings, {
-          storyTitle: '碗口大的天',
+          storyTitle: getScenarioTitle(st.scenarioId, st.customThing),
           controllingIdea: BOWL_SKY_CONTROLLING_IDEA,
           playerName: st.playerName,
           playerRole: st.playerRole,
@@ -366,24 +632,73 @@ export function LivingSettlementGame({
       {!started && (
         <div
           data-testid="settlement-intro-overlay"
-          className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#050810]/52"
+          className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#050810]/68"
         >
           <form
             onSubmit={handleStart}
-            className="w-full max-w-[460px] bg-[#080D18]/92 backdrop-blur-xs border border-[#D9B166]/65 p-6 shadow-[0_28px_90px_rgba(0,0,0,0.88)] space-y-4"
+            className="w-full max-w-[500px] bg-[#080D18]/96 border border-[#D9B166]/65 p-5 sm:p-6 shadow-[0_28px_90px_rgba(0,0,0,0.88)] space-y-3.5"
           >
             <div>
               <h1
                 className="text-3xl sm:text-4xl font-semibold tracking-[0.06em] text-[#FAF6EC]"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                《碗口大的天》
+                {introScenarioId === 'bowl_sky'
+                  ? '《碗口大的天》'
+                  : getScenarioTitle(introScenarioId, introCustomThing)}
               </h1>
-              <p className="mt-2 text-sm text-[#DCE3EF] leading-relaxed">
-                暴雪封死河岸。你必须亲手在雪地上砌起陶窑与厚墙熬过寒冬。
-                五代人之后，回头看看自己亲手留下的天空还剩多大。
+              <p className="mt-1.5 text-xs sm:text-sm text-[#DCE3EF] leading-relaxed">
+                {SETTLEMENT_SCENARIOS.find((s) => s.id === introScenarioId)?.thesis}
               </p>
             </div>
+
+            {/* Scenario / Counterfactual Sandbox Switcher */}
+            <div className="space-y-1.5">
+              <div className="text-[10.5px] font-mono text-[#94A3B8]">
+                选择活体聚落剧本（同一 2.5D 实时世界）
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {SETTLEMENT_SCENARIOS.map((sc) => {
+                  const active = introScenarioId === sc.id;
+                  return (
+                    <button
+                      key={sc.id}
+                      type="button"
+                      data-testid={`scenario-btn-${sc.id}`}
+                      onClick={() => handleSelectIntroScenario(sc.id)}
+                      className={`px-2.5 py-2 border text-left cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[#1D1609] border-[#FDE68A] text-[#FAF6EC]'
+                          : 'bg-[#0C1220] hover:bg-[#141F33] border-[#F4EFE3]/14 text-[#CBD5E1]'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold">{sc.title}</div>
+                      <div className="text-[10px] text-[#94A3B8] mt-0.5 truncate">
+                        {sc.subtitle}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {introScenarioId === 'custom' && (
+              <label className="block space-y-1">
+                <span className="text-[11px] font-mono text-[#5EEAD4]">
+                  自由反证：抽掉什么现代发明？
+                </span>
+                <input
+                  id="settlement-custom-thing-input"
+                  name="customThing"
+                  data-testid="settlement-custom-thing-input"
+                  maxLength={18}
+                  value={introCustomThing}
+                  onChange={(e) => setIntroCustomThing(e.target.value)}
+                  placeholder="例如：玻璃 / 纸币 / 煤炭 / 混凝土"
+                  className="w-full px-2.5 py-1.5 bg-[#060A13] border border-[#5EEAD4]/55 text-sm text-[#FAF6EC] focus:outline-none focus:border-[#5EEAD4]"
+                />
+              </label>
+            )}
 
             <div className="grid grid-cols-2 gap-2.5">
               <label className="block space-y-1">
@@ -395,7 +710,7 @@ export function LivingSettlementGame({
                   maxLength={6}
                   value={introName}
                   onChange={(e) => setIntroName(e.target.value)}
-                  className="w-full px-2.5 py-2 bg-[#060A13] border border-[#D9B166]/40 text-sm text-[#FAF6EC] focus:outline-none focus:border-[#5EEAD4]"
+                  className="w-full px-2.5 py-1.5 bg-[#060A13] border border-[#D9B166]/40 text-sm text-[#FAF6EC] focus:outline-none focus:border-[#5EEAD4]"
                 />
               </label>
               <label className="block space-y-1">
@@ -407,7 +722,7 @@ export function LivingSettlementGame({
                   maxLength={12}
                   value={introRole}
                   onChange={(e) => setIntroRole(e.target.value)}
-                  className="w-full px-2.5 py-2 bg-[#060A13] border border-[#D9B166]/40 text-sm text-[#FAF6EC] focus:outline-none focus:border-[#5EEAD4]"
+                  className="w-full px-2.5 py-1.5 bg-[#060A13] border border-[#D9B166]/40 text-sm text-[#FAF6EC] focus:outline-none focus:border-[#5EEAD4]"
                 />
               </label>
             </div>
@@ -423,7 +738,7 @@ export function LivingSettlementGame({
                 maxLength={28}
                 value={introMotto}
                 onChange={(e) => setIntroMotto(e.target.value)}
-                className="w-full px-2.5 py-2 bg-[#060A13] border border-[#5EEAD4]/40 text-sm text-[#FAF6EC] focus:outline-none focus:border-[#5EEAD4]"
+                className="w-full px-2.5 py-1.5 bg-[#060A13] border border-[#5EEAD4]/40 text-sm text-[#FAF6EC] focus:outline-none focus:border-[#5EEAD4]"
               />
             </label>
 
@@ -434,13 +749,15 @@ export function LivingSettlementGame({
             <button
               type="submit"
               data-testid="settlement-start-btn"
-              className="w-full py-3 bg-[#D9B166] hover:bg-[#E7C47D] text-[#090D16] font-bold text-sm tracking-[0.05em] flex items-center justify-center gap-2 cursor-pointer shadow-[0_12px_32px_rgba(217,177,102,0.28)]"
+              className="w-full py-2.5 bg-[#D9B166] hover:bg-[#E7C47D] text-[#090D16] font-bold text-sm tracking-[0.05em] flex items-center justify-center gap-2 cursor-pointer shadow-[0_12px_32px_rgba(217,177,102,0.28)]"
             >
               <Flame className="w-4 h-4" />
-              <span>点燃第一座窑火</span>
+              <span>
+                {introScenarioId === 'bowl_sky' ? '点燃第一座窑火' : '开启活体反证沙盘'}
+              </span>
             </button>
 
-            <div className="flex items-center justify-between pt-1 text-[11px]">
+            <div className="flex items-center justify-between pt-0.5 text-[11px]">
               <button
                 type="button"
                 onClick={onOpenSettings}
@@ -467,59 +784,146 @@ export function LivingSettlementGame({
       {started && (
         <header
           data-testid="settlement-topbar"
-          className="fixed top-0 inset-x-0 z-20 h-12 bg-[#080C16]/90 backdrop-blur-xs border-b border-[#D9B166]/30 px-3 sm:px-4 flex items-center justify-between gap-2"
+          className="fixed top-0 inset-x-0 z-20 h-12 bg-[#080C16]/96 border-b border-[#D9B166]/30 px-2.5 sm:px-4 flex items-center justify-between gap-2"
         >
-          {/* Left: Generation & Leader + Advance */}
-          <div className="flex items-center gap-2.5 min-w-0">
+          {/* Left: Generation & Leader + Advance (gated) / Reopen Epiphany */}
+          <div className="flex items-center gap-2 min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-mono shrink-0">
               <span className="px-1.5 py-0.5 bg-[#D9B166] text-[#090D16] font-bold text-[11px]">
                 第{st.generation}代
               </span>
-              <span className="text-[#FAF6EC] font-semibold">
+              <span className="text-[#FAF6EC] font-semibold hidden md:inline">
                 {getSettlementLeaderName(st)}
               </span>
-              <span className="text-[#64748B] hidden sm:inline">
+              <span className="text-[#64748B] hidden lg:inline">
                 +{st.yearsElapsed}年
               </span>
             </div>
 
-            {st.generation < 5 && (
-              <button
-                type="button"
-                data-testid="settlement-next-gen-btn"
-                onClick={handleAdvanceGeneration}
-                className="h-8 px-2.5 bg-[#D9B166] hover:bg-[#E7C47D] text-[#090D16] font-bold text-[11.5px] flex items-center gap-1 cursor-pointer whitespace-nowrap"
-              >
-                <span>{st.generation === 4 ? '双岛照见 · 120年后' : '熬过寒夜 → 30年后'}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+            {st.generation < 5 ? (
+              <div className="flex items-center gap-1.5 min-w-0">
+                <button
+                  type="button"
+                  data-testid="settlement-next-gen-btn"
+                  disabled={!st.canAdvanceGeneration}
+                  onClick={handleAdvanceGeneration}
+                  title={advanceBlockReason ?? '寒潮已过且火窑点燃，点击推进下一代'}
+                  className={`h-8 px-2.5 font-bold text-[11.5px] flex items-center gap-1 whitespace-nowrap border transition-colors ${
+                    st.canAdvanceGeneration
+                      ? 'bg-[#D9B166] hover:bg-[#E7C47D] border-[#FDE68A] text-[#090D16] cursor-pointer'
+                      : 'bg-[#111827] border-[#475569]/60 text-[#64748B] cursor-not-allowed'
+                  }`}
+                >
+                  <span>{st.generation === 4 ? '双岛照见 · 120年后' : '熬过寒夜 → 30年后'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                {!st.canAdvanceGeneration && advanceBlockReason && (
+                  <span
+                    data-testid="settlement-next-gen-block-reason"
+                    className="hidden xl:inline-block text-[10px] font-mono text-[#94A3B8] truncate max-w-[180px]"
+                  >
+                    {advanceBlockReason}
+                  </span>
+                )}
+              </div>
+            ) : (
+              epiphanyCollapsed && (
+                <button
+                  type="button"
+                  data-testid="settlement-reopen-epiphany-btn"
+                  onClick={() => setEpiphanyCollapsed(false)}
+                  className="h-8 px-2.5 bg-[#D9B166] hover:bg-[#E7C47D] border border-[#FDE68A] text-[#090D16] font-bold text-[11.5px] flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>展开双岛照见</span>
+                </button>
+              )
             )}
           </div>
 
-          {/* Center: Pure Survival Resources (Frostpunk style) */}
-          <div className="flex items-center gap-3 sm:gap-5 font-mono text-xs tabular-nums">
-            <span className="flex items-center gap-1 text-[#7DD3FC]">
-              <Snowflake className="w-3.5 h-3.5" />
-              <strong>{Math.round(st.ambientTemp)}°C</strong>
-            </span>
-            <span className="flex items-center gap-1 text-[#FDE68A]">
+          {/* Center: Pure Survival Resources + Cold Snap Meter */}
+          <div className="flex items-center gap-2.5 sm:gap-4 font-mono text-xs tabular-nums min-w-0">
+            {/* Cold Snap Countdown & Peak Temperature Strip (Pure Weather!) */}
+            {st.generation < 5 && (
+              <div
+                data-testid="cold-snap-meter"
+                className="flex items-center gap-1.5 px-2 py-1 bg-[#0C1424] border border-[#38BDF8]/30 shrink-0"
+                title={`当前气温 ${Math.round(st.ambientTemp)}°C，本代寒潮峰值 ${Math.round(st.coldSnapPeakTemp)}°C`}
+              >
+                <Snowflake
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    st.coldSnapSurvived ? 'text-[#34D399]' : 'text-[#7DD3FC]'
+                  }`}
+                />
+                <strong
+                  className={`text-[11px] ${
+                    st.ambientTemp <= st.coldSnapPeakTemp + 4 ? 'text-[#38BDF8]' : 'text-[#E0F2FE]'
+                  }`}
+                >
+                  {Math.round(st.ambientTemp)}°C
+                </strong>
+                <div className="hidden sm:block w-14 h-1.5 bg-[#1E293B] overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-200 ${
+                      st.coldSnapSurvived ? 'bg-[#34D399]' : 'bg-[#38BDF8]'
+                    }`}
+                    style={{ width: `${coldPct}%` }}
+                  />
+                </div>
+                <span className="text-[10px] text-[#94A3B8] hidden md:inline">
+                  {st.coldSnapSurvived ? '寒潮已过' : `峰${Math.round(st.coldSnapPeakTemp)}° · ${coldRemainingSec}s`}
+                </span>
+              </div>
+            )}
+
+            <span className="flex items-center gap-1 text-[#FDE68A] shrink-0" title="木柴">
               <Trees className="w-3.5 h-3.5" />
               <strong>{Math.round(st.wood)}</strong>
             </span>
-            <span className="flex items-center gap-1 text-[#FDBA74]">
+            <span className="flex items-center gap-1 text-[#FDBA74] shrink-0" title="陶泥">
               <span className="inline-block w-2.5 h-2.5 bg-[#D97742]" />
               <strong>{Math.round(st.clay)}</strong>
             </span>
-            <span className="hidden sm:flex items-center gap-1 text-[#E2E8F0]">
+            <span className="hidden sm:flex items-center gap-1 text-[#E2E8F0] shrink-0" title="存活居民（可劳作/总数）">
               <Users className="w-3.5 h-3.5 text-[#94A3B8]" />
-              <strong>{st.aliveCount}</strong>
+              <strong>
+                {st.workingCitizenCount}/{st.aliveCount}
+              </strong>
             </span>
+
+            {/* Compact Physical Alert Badges */}
+            {!st.kilnLit && (
+              <span
+                data-testid="kiln-out-badge"
+                className="flex items-center gap-1 px-1.5 py-0.5 bg-[#450A0A] border border-[#F87171]/70 text-[#FECACA] text-[10px] font-bold shrink-0"
+              >
+                <FlameKindling className="w-3 h-3" />
+                <span>余柴耗尽·火窑熄灭</span>
+              </span>
+            )}
+            {st.rotCount > 0 && (
+              <span
+                data-testid="rot-alert-badge"
+                className="hidden lg:flex items-center gap-1 px-1.5 py-0.5 bg-[#2E1065] border border-[#C084FC]/60 text-[#E9D5FF] text-[10px] shrink-0"
+              >
+                孢子 {st.rotCount}
+              </span>
+            )}
+            {st.protestCount > 0 && (
+              <span
+                data-testid="protest-alert-badge"
+                className="hidden lg:flex items-center gap-1 px-1.5 py-0.5 bg-[#4C0519] border border-[#FB7185]/60 text-[#FFE4E6] text-[10px] shrink-0"
+              >
+                抗议 {st.protestCount}
+              </span>
+            )}
           </div>
 
           {/* Right: Speed / Sound / Settings / Legacy Sandbox */}
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              data-testid="settlement-speed-btn"
               onClick={() => {
                 st.speed = st.speed === 1 ? 2 : 1;
                 setHudTick((v) => v + 1);
@@ -549,7 +953,7 @@ export function LivingSettlementGame({
               type="button"
               data-testid="open-legacy-sandbox-btn"
               onClick={onOpenLegacySandbox}
-              className="h-7 px-2 bg-[#11192A] hover:bg-[#1E2B45] border border-[#F4EFE3]/18 text-[10.5px] font-mono text-[#CBD5E1] hover:text-[#FDE68A] cursor-pointer whitespace-nowrap"
+              className="h-7 px-2 bg-[#11192A] hover:bg-[#1E2B45] border border-[#F4EFE3]/18 text-[10.5px] font-mono text-[#CBD5E1] hover:text-[#FDE68A] cursor-pointer whitespace-nowrap hidden sm:block"
             >
               旧版实验沙盘
             </button>
@@ -557,29 +961,55 @@ export function LivingSettlementGame({
         </header>
       )}
 
+      {/* SUBTLE MOBILE / COMPACT BLOCK REASON PILL (when screen < xl) */}
+      {started && st.generation < 5 && !st.canAdvanceGeneration && advanceBlockReason && (
+        <div
+          data-testid="settlement-block-reason-pill"
+          className="xl:hidden fixed top-14 left-3 z-20 px-2.5 py-1 bg-[#090F1D]/92 border border-[#475569]/65 text-[10.5px] font-mono text-[#CBD5E1] flex items-center gap-1.5 pointer-events-none"
+        >
+          <AlertTriangle className="w-3 h-3 text-[#FDE68A]" />
+          <span>{advanceBlockReason}</span>
+        </div>
+      )}
+
       {/* SUBTLE NON-BLOCKING TOAST */}
       {started && toastMsg && (
         <div
           data-testid="settlement-toast"
-          className="fixed top-14 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 bg-[#090F1D]/94 border border-[#D9B166]/65 text-xs text-[#FDE68A] shadow-[0_12px_32px_rgba(0,0,0,0.75)] pointer-events-none whitespace-nowrap max-w-[92vw] truncate"
+          className="fixed top-14 inset-x-0 mx-auto w-fit z-30 px-4 py-1.5 bg-[#090F1D]/96 border border-[#D9B166]/65 text-xs text-[#FDE68A] shadow-[0_12px_32px_rgba(0,0,0,0.75)] pointer-events-none whitespace-nowrap max-w-[92vw] truncate"
         >
           {toastMsg}
         </div>
       )}
 
-      {/* SELECTED CITIZEN COMPACT CARD (Click with 查看 tool to talk via MiniCPM5) */}
+      {/* SELECTED CITIZEN COMPACT CARD (Right-click under ANY tool or left-click with 查看) */}
       {started && selectedCitizen && st.generation < 5 && (
         <div
           data-testid="settlement-citizen-card"
-          className="fixed bottom-20 right-4 z-20 w-[280px] bg-[#080D18]/94 border border-[#5EEAD4]/55 p-3 shadow-[0_18px_50px_rgba(0,0,0,0.85)] space-y-2"
+          className="fixed bottom-20 right-4 z-20 w-[290px] bg-[#080D18]/96 border border-[#5EEAD4]/55 p-3 shadow-[0_18px_50px_rgba(0,0,0,0.85)] space-y-2"
         >
           <div className="flex items-start justify-between gap-2">
             <div>
-              <div className="text-sm font-semibold text-[#FAF6EC]">
-                {selectedCitizen.name}
-                <span className="ml-1.5 text-[10.5px] font-mono text-[#94A3B8]">
+              <div className="text-sm font-semibold text-[#FAF6EC] flex flex-wrap items-center gap-1.5">
+                <span>{selectedCitizen.name}</span>
+                <span className="text-[10.5px] font-mono text-[#94A3B8]">
                   {selectedCitizen.role}
                 </span>
+                {selectedCitizen.downed && (
+                  <span className="px-1 py-0.5 bg-[#0C4A6E] border border-[#38BDF8] text-[#E0F2FE] text-[9.5px] font-mono">
+                    冻倒待救
+                  </span>
+                )}
+                {!selectedCitizen.downed && selectedCitizen.frostbitten && (
+                  <span className="px-1 py-0.5 bg-[#0C4A6E]/80 border border-[#7DD3FC]/70 text-[#BAE6FD] text-[9.5px] font-mono">
+                    冻伤
+                  </span>
+                )}
+                {selectedCitizen.protesting && (
+                  <span className="px-1 py-0.5 bg-[#4C0519] border border-[#FB7185] text-[#FFE4E6] text-[9.5px] font-mono">
+                    墙外抗议
+                  </span>
+                )}
               </div>
               <div className="text-[10.5px] font-mono text-[#CBD5E1] mt-0.5">
                 体温 {Math.round(selectedCitizen.warmth)}° · 心情 {Math.round(selectedCitizen.mood)}
@@ -595,7 +1025,10 @@ export function LivingSettlementGame({
             </button>
           </div>
 
-          <p className="text-xs text-[#DCE3EF] leading-snug">
+          <p
+            data-testid="citizen-card-thought"
+            className="text-xs text-[#DCE3EF] leading-snug"
+          >
             「{selectedCitizen.bubbleText || selectedCitizen.thought}」
           </p>
 
@@ -603,6 +1036,7 @@ export function LivingSettlementGame({
             <input
               id="citizen-chat-input"
               name="citizenChat"
+              data-testid="citizen-chat-input"
               maxLength={40}
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
@@ -611,6 +1045,7 @@ export function LivingSettlementGame({
             />
             <button
               type="submit"
+              data-testid="citizen-chat-submit"
               disabled={chatBusy}
               className="px-2 py-1 bg-[#5EEAD4] hover:bg-[#99F6E4] text-[#071412] font-bold text-[11px] flex items-center gap-0.5 cursor-pointer disabled:opacity-50"
             >
@@ -618,6 +1053,9 @@ export function LivingSettlementGame({
               <span>{chatBusy ? '…' : '搭话'}</span>
             </button>
           </form>
+          <div className="text-[9.5px] font-mono text-[#64748B]">
+            提示：任意建造工具下右键点击居民也可直接搭话
+          </div>
         </div>
       )}
 
@@ -625,7 +1063,7 @@ export function LivingSettlementGame({
       {started && st.generation < 5 && (
         <nav
           data-testid="settlement-toolbar"
-          className="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[96vw] overflow-x-auto bg-[#080C16]/92 backdrop-blur-xs border border-[#D9B166]/45 p-1.5 flex items-center gap-1.5 shadow-[0_14px_44px_rgba(0,0,0,0.85)]"
+          className="fixed bottom-3 inset-x-0 mx-auto w-fit z-20 max-w-[96vw] overflow-x-auto bg-[#080C16]/96 border border-[#D9B166]/45 p-1.5 flex items-center gap-1.5 shadow-[0_14px_44px_rgba(0,0,0,0.85)]"
         >
           {availableTools.map((tool) => {
             const active = activeTool === tool.id;
@@ -667,7 +1105,7 @@ export function LivingSettlementGame({
       {started && st.generation === 5 && epiphany && !epiphanyCollapsed && (
         <section
           data-testid="settlement-epiphany-panel"
-          className="fixed inset-x-0 bottom-0 z-30 max-h-[45vh] overflow-y-auto bg-[#070B14]/95 backdrop-blur-xs border-t border-[#D9B166]/65 px-4 sm:px-6 py-3.5 shadow-[0_-22px_70px_rgba(0,0,0,0.88)]"
+          className="fixed inset-x-0 bottom-0 z-30 max-h-[45vh] overflow-y-auto bg-[#070B14]/97 border-t border-[#D9B166]/65 px-4 sm:px-6 py-3.5 shadow-[0_-22px_70px_rgba(0,0,0,0.88)]"
         >
           <div className="max-w-[1260px] mx-auto space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F4EFE3]/12 pb-2">
@@ -748,41 +1186,84 @@ export function LivingSettlementGame({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-              <div className="flex flex-wrap items-center gap-2">
+            {/* Free Counterfactual Sandbox Switcher right inside Act 5 (stays in 60fps 2.5D!) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#F4EFE3]/10">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10.5px] font-mono text-[#94A3B8] mr-1">
+                  自由历史反证：
+                </span>
+                <button
+                  type="button"
+                  data-testid="epiphany-switch-bazaar-btn"
+                  onClick={() => launchScenario({ scenarioId: 'no_money_bazaar' })}
+                  className="px-2.5 py-1 bg-[#1A1408] hover:bg-[#2A200B] border border-[#F59E0B]/60 text-[#FDE68A] text-[11px] font-medium cursor-pointer"
+                >
+                  无纸币市集
+                </button>
+                <button
+                  type="button"
+                  data-testid="epiphany-switch-pneumatic-btn"
+                  onClick={() => launchScenario({ scenarioId: 'no_fossil_pneumatic' })}
+                  className="px-2.5 py-1 bg-[#1A1208] hover:bg-[#2A1D0B] border border-[#D97706]/60 text-[#FDBA74] text-[11px] font-medium cursor-pointer"
+                >
+                  无化石气动城
+                </button>
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    data-testid="epiphany-custom-thing-input"
+                    maxLength={16}
+                    value={epiphanyCustomThing}
+                    onChange={(e) => setEpiphanyCustomThing(e.target.value)}
+                    placeholder="抽掉某物…"
+                    className="w-24 px-2 py-1 bg-[#060A13] border border-[#5EEAD4]/40 text-[11px] text-[#FAF6EC] focus:outline-none focus:border-[#5EEAD4]"
+                  />
+                  <button
+                    type="button"
+                    data-testid="epiphany-switch-custom-btn"
+                    onClick={() =>
+                      launchScenario({ scenarioId: 'custom', customThing: epiphanyCustomThing })
+                    }
+                    className="px-2 py-1 bg-[#0D2523] hover:bg-[#133834] border border-[#5EEAD4]/55 text-[#99F6E4] text-[11px] font-medium cursor-pointer"
+                  >
+                    开玩
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   data-testid="settlement-rewind-gen2-btn"
                   onClick={() => handleRewindGen(2)}
-                  className="px-3 py-1.5 bg-[#1B1509] hover:bg-[#2B200B] border border-[#D9B166]/60 text-[#FDE68A] text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                  className="px-2.5 py-1 bg-[#1B1509] hover:bg-[#2B200B] border border-[#D9B166]/60 text-[#FDE68A] text-[11px] font-medium flex items-center gap-1 cursor-pointer"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>回到第二代 · 重修这座城</span>
+                  <RotateCcw className="w-3 h-3" />
+                  <span>回第2代</span>
                 </button>
                 <button
                   type="button"
                   data-testid="settlement-rewind-gen3-btn"
                   onClick={() => handleRewindGen(3)}
-                  className="px-3 py-1.5 bg-[#11192A] hover:bg-[#1B2844] border border-[#F4EFE3]/20 text-[#E2E8F0] text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                  className="px-2.5 py-1 bg-[#11192A] hover:bg-[#1B2844] border border-[#F4EFE3]/20 text-[#E2E8F0] text-[11px] font-medium flex items-center gap-1 cursor-pointer"
                 >
-                  <RotateCcw className="w-3.5 h-3.5 text-[#5EEAD4]" />
-                  <span>回到第三代 · 再看小禾</span>
+                  <RotateCcw className="w-3 h-3 text-[#5EEAD4]" />
+                  <span>回第3代</span>
                 </button>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  data-testid="settlement-collapse-epiphany-btn"
                   onClick={() => setEpiphanyCollapsed(true)}
-                  className="px-3 py-1.5 bg-[#11192A] hover:bg-[#1E2B45] border border-[#F4EFE3]/20 text-[#CBD5E1] text-xs cursor-pointer"
+                  className="px-2.5 py-1 bg-[#11192A] hover:bg-[#1E2B45] border border-[#F4EFE3]/20 text-[#CBD5E1] text-[11px] cursor-pointer"
                 >
                   收起面板看双岛
                 </button>
                 <button
                   type="button"
                   onClick={onOpenLegacySandbox}
-                  className="px-3 py-1.5 bg-[#D9B166] hover:bg-[#E7C47D] text-[#090D16] font-bold text-xs cursor-pointer"
+                  className="px-2.5 py-1 bg-[#D9B166] hover:bg-[#E7C47D] text-[#090D16] font-bold text-[11px] cursor-pointer"
                 >
-                  进入旧版自由沙盘
+                  旧版自由沙盘
                 </button>
               </div>
             </div>

@@ -31,6 +31,14 @@ function buildSpawnEnv(binaryPath) {
 function classifyGgufModel(filename) {
   const name = String(filename || '').toLowerCase();
   if (name.includes('minicpm')) {
+    if (name.includes('0.5b') || name.includes('0_5b')) {
+      return {
+        family: 'minicpm',
+        isMiniCpm: true,
+        recommendedLabel: 'MiniCPM · 手机级超轻',
+        priority: 0,
+      };
+    }
     if (name.includes('minicpm5-2b') || name.includes('minicpm-5-2b') || name.includes('2b')) {
       return {
         family: 'minicpm',
@@ -384,7 +392,13 @@ function createLocalLlmManager({ appRoot, userDataDir, resourcesPath }) {
       }
     }
 
-    const threads = Math.max(4, Math.min(12, (os.cpus().length || 4) - 2));
+    const envThreads = Number(process.env.LOCAL_LLM_THREADS);
+    const threads =
+      Number.isInteger(envThreads) && envThreads > 0
+        ? envThreads
+        : Math.max(2, Math.min(4, Math.floor((os.cpus().length || 4) / 2)));
+    const envCtx = Number(process.env.LOCAL_LLM_CTX);
+    const ctxSize = Number.isInteger(envCtx) && envCtx >= 256 ? envCtx : 1024;
     const filename = path.basename(resolvedModel);
     const meta = classifyGgufModel(filename);
     const args = [
@@ -395,7 +409,11 @@ function createLocalLlmManager({ appRoot, userDataDir, resourcesPath }) {
       '--port',
       String(port),
       '-c',
-      '4096',
+      String(ctxSize),
+      '-np',
+      '1',
+      '-b',
+      '256',
       '-t',
       String(threads),
       '--n-gpu-layers',

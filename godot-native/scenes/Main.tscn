@@ -1,0 +1,233 @@
+[gd_scene load_steps=4 format=3 uid="uid://c6b0w1sky1414"]
+
+[ext_resource type="Script" path="res://scripts/MainController.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/IsometricRenderer.gd" id="2_renderer"]
+[ext_resource type="Script" path="res://scripts/LocalMiniCpmClient.gd" id="3_ai"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="Camera2D" type="Camera2D" parent="."]
+position = Vector2(640, 360)
+enabled = true
+
+[node name="IsometricRenderer" type="Node2D" parent="."]
+script = ExtResource("2_renderer")
+
+[node name="LocalMiniCpmClient" type="Node" parent="."]
+script = ExtResource("3_ai")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="TopBar" type="PanelContainer" parent="HUD"]
+anchors_preset = 10
+anchor_right = 1.0
+offset_left = 12.0
+offset_top = 10.0
+offset_right = -12.0
+offset_bottom = 52.0
+grow_horizontal = 2
+
+[node name="HBox" type="HBoxContainer" parent="HUD/TopBar"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="GenLabel" type="Label" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "第 1 代 · 0年 (沈元)"
+
+[node name="WoodLabel" type="Label" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "柴 42"
+
+[node name="ClayLabel" type="Label" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "陶 46"
+
+[node name="TempLabel" type="Label" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "-18°C"
+
+[node name="ColdSnapBar" type="ProgressBar" parent="HUD/TopBar/HBox"]
+custom_minimum_size = Vector2(100, 18)
+layout_mode = 2
+size_flags_vertical = 4
+max_value = 100.0
+show_percentage = false
+
+[node name="SkyLabel" type="Label" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "核心天空 90%"
+
+[node name="KilnAlert" type="Label" parent="HUD/TopBar/HBox"]
+visible = false
+modulate = Color(0.984, 0.443, 0.522, 1)
+layout_mode = 2
+text = "火窑熄灭"
+
+[node name="Spacer" type="Control" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="AiBadge" type="Label" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "AI 离线"
+
+[node name="SpeedBtn" type="Button" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "1x"
+
+[node name="PauseBtn" type="Button" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+text = "暂停"
+
+[node name="AdvanceBtn" type="Button" parent="HUD/TopBar/HBox"]
+layout_mode = 2
+disabled = true
+text = "寒潮峰值未过"
+
+[node name="ReopenEpiphanyBtn" type="Button" parent="HUD/TopBar/HBox"]
+visible = false
+layout_mode = 2
+text = "展开双岛照见"
+
+[node name="EventBanner" type="PanelContainer" parent="HUD"]
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -360.0
+offset_top = 58.0
+offset_right = 360.0
+offset_bottom = 88.0
+grow_horizontal = 2
+
+[node name="EventLabel" type="Label" parent="HUD/EventBanner"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "右键任意居民可直接搭话；左键拖拽建造。"
+
+[node name="Toolbar" type="PanelContainer" parent="HUD"]
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 12.0
+offset_top = -54.0
+offset_right = -12.0
+offset_bottom = -10.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="ToolButtons" type="HBoxContainer" parent="HUD/Toolbar"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 8
+
+[node name="CitizenCard" type="PanelContainer" parent="HUD"]
+visible = false
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -336.0
+offset_top = 98.0
+offset_right = -16.0
+offset_bottom = 264.0
+grow_horizontal = 0
+
+[node name="VBox" type="VBoxContainer" parent="HUD/CitizenCard"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="HeaderRow" type="HBoxContainer" parent="HUD/CitizenCard/VBox"]
+layout_mode = 2
+
+[node name="CitizenTitle" type="Label" parent="HUD/CitizenCard/VBox/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "老陶匠 · 制陶长工"
+
+[node name="CloseBtn" type="Button" parent="HUD/CitizenCard/VBox/HeaderRow"]
+layout_mode = 2
+text = "关闭"
+
+[node name="CitizenStats" type="Label" parent="HUD/CitizenCard/VBox"]
+layout_mode = 2
+text = "体温 72  |  心情 66  |  状态：正常"
+
+[node name="CitizenThought" type="Label" parent="HUD/CitizenCard/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = "「雪越下越紧，先把窑边围暖。」"
+
+[node name="InputRow" type="HBoxContainer" parent="HUD/CitizenCard/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="CitizenInput" type="LineEdit" parent="HUD/CitizenCard/VBox/InputRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "和居民说一句话…"
+
+[node name="SendBtn" type="Button" parent="HUD/CitizenCard/VBox/InputRow"]
+layout_mode = 2
+text = "搭话"
+
+[node name="EpiphanyPanel" type="PanelContainer" parent="HUD"]
+visible = false
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 120.0
+offset_top = -258.0
+offset_right = -120.0
+offset_bottom = -64.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="VBox" type="VBoxContainer" parent="HUD/EpiphanyPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="VerdictTitle" type="Label" parent="HUD/EpiphanyPanel/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "双岛照见"
+
+[node name="VerdictSubtitle" type="Label" parent="HUD/EpiphanyPanel/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+autowrap_mode = 3
+text = ""
+
+[node name="StatsLabel" type="Label" parent="HUD/EpiphanyPanel/VBox"]
+layout_mode = 2
+horizontal_alignment = 1
+autowrap_mode = 3
+text = ""
+
+[node name="LetterLabel" type="Label" parent="HUD/EpiphanyPanel/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+text = ""
+
+[node name="BtnRow" type="HBoxContainer" parent="HUD/EpiphanyPanel/VBox"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 12
+
+[node name="CollapseBtn" type="Button" parent="HUD/EpiphanyPanel/VBox/BtnRow"]
+layout_mode = 2
+text = "收起面板看双岛"
+
+[node name="RewindG2Btn" type="Button" parent="HUD/EpiphanyPanel/VBox/BtnRow"]
+layout_mode = 2
+text = "回溯第 2 代"
+
+[node name="RewindG3Btn" type="Button" parent="HUD/EpiphanyPanel/VBox/BtnRow"]
+layout_mode = 2
+text = "回溯第 3 代"
+
+[node name="RestartBtn" type="Button" parent="HUD/EpiphanyPanel/VBox/BtnRow"]
+layout_mode = 2
+text = "重新开局"
