@@ -5,7 +5,9 @@ extends RefCounted
 ## 对齐 src/settlement/settlementEngine.ts 的核心规则与反剧透设计。
 
 const GRID_SIZE: int = 14
-const COLD_SNAP_CYCLE_SEC: float = 35.0
+const COLD_SNAP_CYCLE_SEC: float = 75.0
+const DOWNED_DEATH_SEC: float = 22.0
+const COMPLETED_FLAG_PATH: String = "user://civbio_completed.flag"
 const CONTROLLING_IDEA: String = "所谓必然，是人类把权宜之计当成永恒边界、把意外清理干净后剩下的窄路；而那个险些被你掐死的意外，才是破局的裂缝。"
 
 const GEN_GIVEN_NAMES: Dictionary = {
@@ -164,6 +166,9 @@ const BUILD_TOOLS: Array[Dictionary] = [
 ]
 
 # 基础身份与时代状态
+var scenario_id: String = "no_glass"
+var seed_value: int = 4821
+var latest_bio_state: Dictionary = {}
 var generation: int = 1
 var years_elapsed: int = 0
 var player_name: String = "沈元"
@@ -190,8 +195,11 @@ var speed: int = 1
 # 地图、居民、粒子与日志
 var tiles: Array = []          # Array of Array of Dictionary
 var citizens: Array[Dictionary] = []
+var fallen_citizens: Array[Dictionary] = []  # 记录冻毙居民 {name, role, gen, sec}
+var active_laws: Array[Dictionary] = []      # 记录生效中的长期祖训 {command, law_title, gen, fuel_mult, gather_mult, block_auto_purge, mood_bias}
 var particles: Array[Dictionary] = []
 var events_log: Array[Dictionary] = []
+var decree_history: Array[Dictionary] = []
 var snapshots: Dictionary = {} # 2 / 3 -> snapshot Dictionary
 
 # 剧情与物理标志
@@ -210,6 +218,7 @@ var city_sky_ratio: float = 0.9
 var xiaohe_sky_ratio: float = 0.9
 var vault_count: int = 0
 var ancient_vault_count: int = 0
+var demolished_ancient_count: int = 0
 var leaf_dome_count: int = 0
 var moss_count: int = 0
 var rot_count: int = 0
@@ -230,6 +239,9 @@ var _crisis_seq: int = 0
 var _moss_spawn_timer: float = 6.5
 var _rot_spread_timer: float = 9.0
 var _resource_tick_timer: float = 0.0
+var _cor_feedback_timer: float = 18.0
+var _eco_warn_timer: float = 20.0
+var _auto_purge_timer: float = 16.0
 var mutation_flash_sec: float = 0.0
 var _rng_state: int = 4821
 
@@ -251,6 +263,18 @@ func _push_log(text: String, tone: String = "info") -> void:
 		"text": text,
 		"tone": tone,
 	})
+
+
+func record_decree(command_text: String, action_enum: String, summary: String, verdict_tag: String = "decree") -> void:
+	decree_history.append({
+		"gen": generation,
+		"sec": int(total_elapsed_sec),
+		"command": command_text.strip_edges().left(60),
+		"action_enum": action_enum,
+		"summary": summary.strip_edges().left(120),
+		"verdict_tag": verdict_tag,
+	})
+	_push_log("口令「%s」→ %s" % [command_text.strip_edges().left(24), summary.strip_edges().left(48)], "wonder" if verdict_tag == "kind" else ("warn" if verdict_tag == "rejected" else "info"))
 	if events_log.size() > 24:
 		events_log.pop_front()
 
@@ -272,11 +296,94 @@ func get_leader_name() -> String:
 	return "%s%s" % [surname, str(GEN_GIVEN_NAMES.get(generation, "余"))]
 
 
+static func mark_run_completed() -> void:
+	var fa: FileAccess = FileAccess.open(COMPLETED_FLAG_PATH, FileAccess.WRITE)
+	if fa != null:
+		fa.store_string("completed")
+		fa.close()
+
+
+static func is_any_run_completed() -> bool:
+	return FileAccess.file_exists(COMPLETED_FLAG_PATH)
+
+
+func has_completed_any_run() -> bool:
+	return SettlementEngine.is_any_run_completed()
+
+
+func get_active_bio_effects() -> Array[String]:
+	var out: Array[String] = []
+	var raw: Variant = latest_bio_state.get("active_effects", [])
+	if typeof(raw) == TYPE_ARRAY:
+		for item: Variant in (raw as Array):
+			out.append(str(item))
+	return out
+
+
+func _get_law_modifiers() -> Dictionary:
+	var fuel_mult: float = 1.0
+	var gather_mult: float = 1.0
+	var mood_bias: float = 0.0
+	var block_auto_purge: bool = false
+	for law: Dictionary in active_laws:
+		fuel_mult *= float(law.get("fuel_mult", 1.0))
+		gather_mult *= float(law.get("gather_mult", 1.0))
+		mood_bias += float(law.get("mood_bias", 0.0))
+		if bool(law.get("block_auto_purge", false)):
+			block_auto_purge = true
+	return {
+		"fuel_mult": clampf(fuel_mult, 0.70, 1.40),
+		"gather_mult": clampf(gather_mult, 0.65, 1.40),
+		"mood_bias": clampf(mood_bias, -4.0, 4.0),
+		"block_auto_purge": block_auto_purge,
+	}
+
+
 func get_tool_spec(tool_id: String) -> Dictionary:
 	for spec: Dictionary in BUILD_TOOLS:
 		if spec["id"] == tool_id:
 			return spec
 	return {}
+
+
+func get_scenario_tool_spec(tool_id: String) -> Dictionary:
+	var base: Dictionary = get_tool_spec(tool_id)
+	if base.is_empty():
+		return {}
+	var spec: Dictionary = base.duplicate(true)
+	var sc: Dictionary = ScenarioCatalog.get_scenario(scenario_id)
+	var vault_n: String = str(sc.get("vault_name", "厚壁陶拱"))
+	var kiln_n: String = str(sc.get("kiln_name", "红陶火窑"))
+	var moss_n: String = str(sc.get("moss_name", "墙缝湿苔"))
+	var dome_n: String = str(sc.get("dome_name", "发光叶膜穹顶"))
+	var tower_n: String = str(sc.get("tower_name", "玻璃硅片高塔"))
+	var corridor_n: String = str(sc.get("corridor_name", "天窗连廊"))
+	var wall_n: String = str(sc.get("wall_name", "隔离高墙"))
+	match tool_id:
+		"clay_vault":
+			spec["name"] = vault_n
+		"kiln":
+			spec["name"] = kiln_n
+		"sky_corridor":
+			spec["name"] = corridor_n
+		"segregation_wall":
+			spec["name"] = wall_n
+		"bio_leaf_dome":
+			spec["name"] = dome_n
+		"a_prime_tower":
+			spec["name"] = tower_n
+	for field_key: String in ["short_desc", "effect_detail", "tradeoff_detail"]:
+		var txt: String = str(spec.get(field_key, ""))
+		txt = txt.replace("厚壁陶拱", vault_n)
+		txt = txt.replace("红陶火窑", kiln_n)
+		txt = txt.replace("墙缝湿苔", moss_n)
+		txt = txt.replace("湿苔", moss_n)
+		txt = txt.replace("发光叶膜穹顶", dome_n)
+		txt = txt.replace("玻璃硅片高塔", tower_n)
+		txt = txt.replace("天窗连廊", corridor_n)
+		txt = txt.replace("隔离高墙", wall_n)
+		spec[field_key] = txt
+	return spec
 
 
 func is_tool_available(tool_id: String) -> bool:
@@ -301,6 +408,14 @@ func get_tile(x: int, y: int) -> Dictionary:
 func get_tile_hover_label(tile: Dictionary) -> String:
 	if tile.is_empty():
 		return ""
+	var sc: Dictionary = ScenarioCatalog.get_scenario(scenario_id)
+	var vault_n: String = str(sc.get("vault_name", "厚壁陶拱"))
+	var kiln_n: String = str(sc.get("kiln_name", "红陶火窑"))
+	var moss_n: String = str(sc.get("moss_name", "墙缝湿苔"))
+	var dome_n: String = str(sc.get("dome_name", "发光叶膜穹顶"))
+	var tower_n: String = str(sc.get("tower_name", "玻璃硅片高塔"))
+	var corridor_n: String = str(sc.get("corridor_name", "天窗连廊"))
+	var wall_n: String = str(sc.get("wall_name", "隔离高墙"))
 	var kind: String = str(tile["kind"])
 	match kind:
 		"snow":
@@ -311,29 +426,29 @@ func get_tile_hover_label(tile: Dictionary) -> String:
 			return "河岸泥坑（可挖陶土）"
 		"kiln":
 			if not kiln_lit:
-				return "熄灭的红陶火窑（缺柴）"
-			return "老红陶火窑 · 持续供暖" if bool(tile["ancient"]) else "红陶火窑 · 持续供暖"
+				return "熄灭的%s（缺柴）" % kiln_n
+			return "老%s · 持续供暖" % kiln_n if bool(tile["ancient"]) else "%s · 持续供暖" % kiln_n
 		"clay_vault":
-			return "老城厚壁陶拱 · 锁温无窗" if bool(tile["ancient"]) else "厚壁陶拱 · 锁温 +14°C / 遮天光"
+			return "老城%s · 锁温无窗" % vault_n if bool(tile["ancient"]) else "%s · 锁温 +14°C / 遮天光" % vault_n
 		"sky_corridor":
-			return "天窗连廊 · 透光 +士气 / 微漏风"
+			return "%s · 透光 +士气 / 微漏风" % corridor_n
 		"segregation_wall":
-			return "隔离高墙 · 挡风 / 阻断寻路"
+			return "%s · 挡风 / 阻断寻路" % wall_n
 		"moss_patch":
 			# 严禁在第 1/2 代剧透突变 D
 			if moss_unlocked_mutation_d:
 				return "发光菌丝苔膜 · 自发保温 +4°C / 透微光"
-			return "墙缝湿苔 · 整洁 -2 / 微保温 +1°C"
+			return "%s · 整洁 -2 / 微保温 +1°C" % moss_n
 		"lime_washed":
 			return "石灰白灰地 · 整洁干燥"
 		"bio_leaf_dome":
-			return "发光叶膜穹顶 · 保温 +16°C / 100% 透星光"
+			return "%s · 保温 +16°C / 100%% 透星光" % dome_n
 		"rot_spore":
 			return "休眠灰斑孢子（可刷净）" if bool(tile.get("dormant", false)) else "腐败怨气孢子 · 会向邻格蔓延"
 		"a_prime_stake":
-			return "A′ 商团施工桩 · 可用「拆除」拔除或建高塔"
+			return "A′ 商团施工桩 · 可用「拆除」拔除或建%s" % tower_n
 		"a_prime_tower":
-			return "玻璃硅片高塔 · 高产高温 / 高墙阴影"
+			return "%s · 高产高温 / 高墙阴影" % tower_n
 		_:
 			return kind
 
@@ -395,6 +510,7 @@ func _make_citizen(
 		"is_envoy": is_envoy,
 		"frostbitten": false,
 		"downed": false,
+		"downed_sec": 0.0,
 		"protesting": false,
 	}
 
@@ -417,6 +533,7 @@ func init_settlement(
 		player_motto = "先活过今晚再说"
 
 	_rng_state = seed_val
+	seed_value = seed_val
 	generation = 1
 	years_elapsed = 0
 	wood = 42.0
@@ -441,15 +558,22 @@ func init_settlement(
 	xiaohe_spoke = false
 	order_score = 52.0
 	cleanliness_score = 58.0
+	demolished_ancient_count = 0
 	last_build_feedback = {}
 	last_crisis_event = {}
 	_crisis_seq = 0
 	_moss_spawn_timer = 6.5
 	_rot_spread_timer = 9.0
 	_resource_tick_timer = 0.0
+	_cor_feedback_timer = 18.0
+	_eco_warn_timer = 20.0
+	_auto_purge_timer = 16.0
 	mutation_flash_sec = 0.0
+	fallen_citizens.clear()
+	active_laws.clear()
 	particles.clear()
 	events_log.clear()
+	decree_history.clear()
 	snapshots.clear()
 
 	tiles = _make_empty_grid(seed_val)
@@ -496,6 +620,26 @@ func init_settlement(
 	citizens[0]["bubble_until_sec"] = 6.5
 
 	_push_log("第 1 代 · %s（%s）点燃第一座窑火，口头禅：「%s」" % [player_name, player_role, player_motto], "info")
+	recompute_fields()
+
+
+func init_with_scenario(
+	p_scenario_id: String,
+	p_name: String = "沈元",
+	p_role: String = "掌灶人",
+	p_motto: String = "先活过今晚再说",
+	seed_val: int = 4821
+) -> void:
+	var sc: Dictionary = ScenarioCatalog.get_scenario(p_scenario_id)
+	scenario_id = str(sc["id"])
+	init_settlement(p_name, p_role, p_motto, seed_val)
+	base_ambient_temp = float(sc["initial_temp"])
+	ambient_temp = base_ambient_temp
+	wood = float(sc["initial_wood"])
+	clay = float(sc["initial_clay"])
+	order_score = float(sc["initial_order"])
+	cleanliness_score = float(sc["initial_cleanliness"])
+	_push_log("剧本【%s】载入：%s（挑战种子 %d）" % [str(sc["title"]), str(sc["subtitle"]), seed_val], "wonder")
 	recompute_fields()
 
 
@@ -686,6 +830,8 @@ func recompute_fields() -> void:
 		if bool(c.get("protesting", false)):
 			protesting_count += 1
 
+	latest_bio_state = CivBioKernel.evaluate(self, ScenarioCatalog.get_scenario(scenario_id))
+
 
 func find_citizen_by_id(cid: String) -> Dictionary:
 	for c: Dictionary in citizens:
@@ -779,6 +925,36 @@ func apply_tool(x: int, y: int, tool_id: String) -> Dictionary:
 			return {"ok": true, "changed_kind": "snow"}
 		if kind == "kiln" and kiln_count <= 1:
 			return {"ok": false, "reason": "至少保留一座火窑"}
+		if bool(tile.get("ancient", false)) and kind in ["clay_vault", "segregation_wall", "sky_corridor"]:
+			var old_label: String = str(get_scenario_tool_spec(kind).get("name", kind))
+			tile["kind"] = "snow"
+			tile["ancient"] = false
+			wood = maxf(0.0, wood - 2.0)
+			clay += 1.0
+			order_score = clampf(order_score - 9.0, 0.0, 100.0)
+			demolished_ancient_count += 1
+			var nearest_id: String = ""
+			var nearest_dist: float = INF
+			for c: Dictionary in citizens:
+				c["mood"] = clampf(float(c["mood"]) - 6.0, 8.0, 100.0)
+				if bool(c.get("is_envoy", false)):
+					continue
+				var d: float = Vector2(float(c["x"]) - float(x), float(c["y"]) - float(y)).length()
+				if not bool(c.get("downed", false)) and d < nearest_dist:
+					nearest_dist = d
+					nearest_id = str(c["id"])
+			if nearest_id.is_empty():
+				for c: Dictionary in citizens:
+					if not bool(c.get("is_envoy", false)):
+						nearest_id = str(c["id"])
+						break
+			if not nearest_id.is_empty():
+				set_citizen_live_speech(nearest_id, "那是祖辈留下的老砖，强拆会惹寒怨的！", "warn", 6.5)
+			_emit_crisis("ancient_demolish", x, y, "强拆老%s！耗柴 2、仅退 1 陶，秩序 -9、全城心情 -6。" % old_label)
+			_push_log("⚠ 拆毁前代固化老%s：木柴 -2，陶土 +1，秩序 -9，全城心情 -6。" % old_label, "warn")
+			last_build_feedback = {"x": x, "y": y, "text": "强拆老砖 -2柴 +1陶 -9秩序", "until_sec": total_elapsed_sec + 2.4}
+			recompute_fields()
+			return {"ok": true, "changed_kind": "snow"}
 		tile["kind"] = "snow"
 		tile["ancient"] = false
 		wood += 1.0
@@ -823,31 +999,35 @@ func apply_tool(x: int, y: int, tool_id: String) -> Dictionary:
 	tile["ancient"] = false
 	tile["dormant"] = false
 
+	var sc_build: Dictionary = ScenarioCatalog.get_scenario(scenario_id)
 	match tool_id:
 		"clay_vault":
 			order_score = clampf(order_score + 2.0, 0.0, 100.0)
-			last_build_feedback = {"x": x, "y": y, "text": "砌成厚壁陶拱 · 保温 +14°C", "until_sec": total_elapsed_sec + 1.8}
+			last_build_feedback = {"x": x, "y": y, "text": "砌成%s · 保温 +14°C" % str(sc_build.get("vault_name", "厚壁陶拱")), "until_sec": total_elapsed_sec + 1.8}
 		"kiln":
 			if wood >= 4.0:
 				kiln_lit = true
-			last_build_feedback = {"x": x, "y": y, "text": "点燃红陶火窑", "until_sec": total_elapsed_sec + 1.8}
-			_push_log("新点一座红陶火窑（消耗 6陶 4柴）。", "info")
+			var kiln_n: String = str(sc_build.get("kiln_name", "红陶火窑"))
+			last_build_feedback = {"x": x, "y": y, "text": "点燃%s" % kiln_n, "until_sec": total_elapsed_sec + 1.8}
+			_push_log("新点一座%s（消耗 6陶 4柴）。" % kiln_n, "info")
 		"sky_corridor":
-			last_build_feedback = {"x": x, "y": y, "text": "架设天窗连廊 · 净化邻格", "until_sec": total_elapsed_sec + 1.8}
+			last_build_feedback = {"x": x, "y": y, "text": "架设%s · 净化邻格" % str(sc_build.get("corridor_name", "天窗连廊")), "until_sec": total_elapsed_sec + 1.8}
 			_purify_adjacent_rot(x, y)
 		"segregation_wall":
 			order_score = clampf(order_score + 4.0, 0.0, 100.0)
-			last_build_feedback = {"x": x, "y": y, "text": "筑起隔离高墙", "until_sec": total_elapsed_sec + 1.8}
+			last_build_feedback = {"x": x, "y": y, "text": "筑起%s" % str(sc_build.get("wall_name", "隔离高墙")), "until_sec": total_elapsed_sec + 1.8}
 		"bio_leaf_dome":
-			last_build_feedback = {"x": x, "y": y, "text": "铺设发光叶膜穹顶 · 透星光", "until_sec": total_elapsed_sec + 2.2}
-			_push_log("你铺下一座发光叶膜穹顶——没有玻璃，头顶却亮如晴夜。", "wonder")
+			var dome_n: String = str(sc_build.get("dome_name", "发光叶膜穹顶"))
+			last_build_feedback = {"x": x, "y": y, "text": "铺设%s · 透星光" % dome_n, "until_sec": total_elapsed_sec + 2.2}
+			_push_log("你铺下一座%s——没有玻璃，头顶却亮如晴夜。" % dome_n, "wonder")
 		"a_prime_tower":
+			var tower_n: String = str(sc_build.get("tower_name", "玻璃硅片高塔"))
 			a_prime_accepted = true
 			order_score = clampf(order_score + 10.0, 0.0, 100.0)
 			wood = minf(200.0, wood + 8.0)
 			clay = minf(200.0, clay + 6.0)
-			last_build_feedback = {"x": x, "y": y, "text": "竖起玻璃硅片高塔 +效率", "until_sec": total_elapsed_sec + 2.4}
-			_push_log("A′ 玻璃硅片高塔拔地而起——效率暴涨，阴影也重新划分了贵贱。", "warn")
+			last_build_feedback = {"x": x, "y": y, "text": "竖起%s +效率" % tower_n, "until_sec": total_elapsed_sec + 2.4}
+			_push_log("%s拔地而起——效率暴涨，阴影也重新划分了贵贱。" % tower_n, "warn")
 
 	recompute_fields()
 	if built_over_moss and moss_count == 0 and not moss_unlocked_mutation_d:
@@ -886,9 +1066,12 @@ func _purify_adjacent_rot(x: int, y: int) -> void:
 func _trigger_mutation_d() -> void:
 	if moss_unlocked_mutation_d or moss_count == 0:
 		return
+	var sc: Dictionary = ScenarioCatalog.get_scenario(scenario_id)
+	var moss_n: String = str(sc.get("moss_name", "墙缝湿苔"))
+	var dome_n: String = str(sc.get("dome_name", "发光叶膜穹顶"))
 	moss_unlocked_mutation_d = true
 	mutation_flash_sec = 4.5
-	_push_log("⚡ 深夜异变：当年未清净的墙缝湿苔突然绽放冷绿荧光，解锁「发光叶膜穹顶」！", "wonder")
+	_push_log("⚡ 深夜异变：当年未清净的%s突然绽放冷绿荧光，解锁「%s」！" % [moss_n, dome_n], "wonder")
 
 	var first_moss: Dictionary = {}
 	for y in range(GRID_SIZE):
@@ -908,10 +1091,10 @@ func _trigger_mutation_d() -> void:
 				tiles[ny][nx]["kind"] = "moss_patch"
 				tiles[ny][nx]["glow"] = 1.0
 				break
-		_emit_crisis("mutation_d", mx, my, "墙缝里的湿苔竟然在寒夜里绽放冷绿荧光！")
+		_emit_crisis("mutation_d", mx, my, "%s竟然在寒夜里绽放冷绿荧光！" % moss_n)
 
 	if not find_citizen_by_id("c_xiaohe").is_empty():
-		set_citizen_live_speech("c_xiaohe", "爹，快看！墙缝里的绿苔自己在发光！", "wonder", 8.5)
+		set_citizen_live_speech("c_xiaohe", "快看！那撮%s自己在发光！" % moss_n, "wonder", 8.5)
 	if not find_citizen_by_id("c_potter").is_empty():
 		set_citizen_live_speech("c_potter", "当年差点一铲子埋掉的东西，居然亮起来了……", "wonder", 8.0)
 	recompute_fields()
@@ -995,6 +1178,78 @@ func is_wall_at(fx: float, fy: float) -> bool:
 	return str(tiles[gy][gx]["kind"]) == "segregation_wall"
 
 
+func _step_bio_feedback(dt: float, sc: Dictionary, law_mods: Dictionary) -> void:
+	var hormones: Dictionary = latest_bio_state.get("hormones", {})
+	var debts: Dictionary = latest_bio_state.get("debts", {})
+	var enzymes: Array = latest_bio_state.get("enzymes", [])
+	var cor_val: float = float(hormones.get("cor", 50.0))
+	var eco_debt: float = float(debts.get("eco", 0.0))
+	var moss_n: String = str(sc.get("moss_name", "墙缝湿苔"))
+
+	if cor_val >= 68.0:
+		_cor_feedback_timer -= dt
+		if _cor_feedback_timer <= 0.0:
+			_cor_feedback_timer = 18.0
+			var spawned_rot: bool = false
+			if wall_count > 0 and rot_count < 8:
+				for y in range(1, GRID_SIZE - 1):
+					for x in range(1, GRID_SIZE - 1):
+						var t: Dictionary = tiles[y][x]
+						if str(t["kind"]) == "snow" and float(t["temperature"]) < -4.0:
+							t["kind"] = "rot_spore"
+							t["dormant"] = false
+							_emit_crisis("cor_stress", x, y, "高压皮质醇 (COR %.0f) 在墙外寒地滋生了腐败孢子！" % cor_val)
+							_push_log("⚠ 高压焦虑 (COR %.0f)：墙外滋生一格腐败孢子，且采集效率降至 75%%。" % cor_val, "warn")
+							recompute_fields()
+							spawned_rot = true
+							break
+					if spawned_rot:
+						break
+			if not spawned_rot:
+				for c: Dictionary in citizens:
+					if not bool(c.get("is_child", false)) and not bool(c.get("is_envoy", false)) and not bool(c.get("downed", false)):
+						set_citizen_live_speech(str(c["id"]), "规矩绷得太紧了，大家快喘不过气！", "warn", 6.5)
+						_push_log("⚠ 高压焦虑 (COR %.0f)：%s 发出抗议，全城采集效率降至 75%%。" % [cor_val, str(c["name"])], "warn")
+						break
+	else:
+		_cor_feedback_timer = minf(18.0, _cor_feedback_timer + dt * 0.5)
+
+	if eco_debt >= 62.0:
+		_eco_warn_timer -= dt
+		if _eco_warn_timer <= 0.0:
+			_eco_warn_timer = 20.0
+			_push_log("⚠ 生态熵债过高 (%.0f)：松林与泥源枯竭，采集产出降至 65%%。" % eco_debt, "warn")
+	else:
+		_eco_warn_timer = minf(20.0, _eco_warn_timer + dt * 0.5)
+
+	if enzymes.has("purification_purge") and not bool(law_mods.get("block_auto_purge", false)) and moss_count > 0:
+		_auto_purge_timer -= dt
+		if _auto_purge_timer <= 0.0:
+			_auto_purge_timer = 16.0
+			var target_moss: Dictionary = _find_nearest_tile(6.5, 6.5, ["moss_patch"])
+			if not target_moss.is_empty():
+				var mx: int = int(target_moss["x"])
+				var my: int = int(target_moss["y"])
+				target_moss["kind"] = "lime_washed"
+				target_moss["glow"] = 0.0
+				cleanliness_score = clampf(cleanliness_score + 5.0, 0.0, 100.0)
+				var speaker: Dictionary = find_citizen_by_id("c_inspector")
+				if speaker.is_empty():
+					for c: Dictionary in citizens:
+						if not bool(c.get("is_child", false)) and not bool(c.get("is_envoy", false)) and not bool(c.get("downed", false)):
+							speaker = c
+							break
+				if not speaker.is_empty():
+					set_citizen_live_speech(str(speaker["id"]), "为了绝对洁净，无需请示！", "warn", 7.0)
+				_emit_crisis("auto_purge", mx, my, "纯化冲动擅自将一格%s刷成了石灰白地！" % moss_n)
+				_push_log("⚠ 变构纯化：%s 未经请示，自动刷净一格%s。" % [str(speaker.get("name", "市政管事")), moss_n], "warn")
+				recompute_fields()
+				if moss_count == 0 and not moss_unlocked_mutation_d:
+					moss_ever_purged_all = true
+	else:
+		_auto_purge_timer = 16.0
+
+
 func step_tick(raw_dt: float) -> void:
 	if paused:
 		return
@@ -1007,7 +1262,23 @@ func step_tick(raw_dt: float) -> void:
 	if mutation_flash_sec > 0.0:
 		mutation_flash_sec = maxf(0.0, mutation_flash_sec - dt)
 
-	# 寒潮峰谷进度（每代 35s，0.55..0.85 为寒潮峰值）
+	var sc_phys: Dictionary = ScenarioCatalog.get_scenario(scenario_id)
+	var law_mods: Dictionary = _get_law_modifiers()
+	var cold_mult: float = float(sc_phys.get("cold_damage_mult", 1.0))
+	var wood_yield_mult: float = float(sc_phys.get("wood_yield_mult", 1.0))
+	var bio_hormones: Dictionary = latest_bio_state.get("hormones", {})
+	var bio_debts: Dictionary = latest_bio_state.get("debts", {})
+	var bio_enzymes: Array = latest_bio_state.get("enzymes", [])
+	var enlightenment_active: bool = bio_enzymes.has("enlightenment_breaker")
+	var gather_mult: float = float(law_mods["gather_mult"])
+	if float(bio_hormones.get("cor", 50.0)) >= 68.0:
+		gather_mult *= 0.75
+	if float(bio_debts.get("eco", 0.0)) >= 62.0:
+		gather_mult *= 0.65
+	if enlightenment_active:
+		gather_mult *= 1.15
+
+	# 寒潮峰谷进度（每代 75s，0.55..0.85 为寒潮峰值）
 	if generation < 5:
 		cold_snap_progress = clampf(gen_elapsed_sec / COLD_SNAP_CYCLE_SEC, 0.0, 1.0)
 		if cold_snap_progress >= 0.85 and not cold_snap_survived:
@@ -1041,31 +1312,34 @@ func step_tick(raw_dt: float) -> void:
 	_resource_tick_timer += dt
 	if _resource_tick_timer >= 3.0:
 		_resource_tick_timer = 0.0
+		var fuel_mult: float = float(sc_phys.get("fuel_drain_mult", 1.0)) * float(law_mods["fuel_mult"])
 		var burn: float = maxf(
 			0.5,
-			float(kiln_count) * 1.15 + float(corridor_count) * 0.35 - float(leaf_dome_count) * 0.4
+			(float(kiln_count) * 1.15 + float(corridor_count) * 0.35 - float(leaf_dome_count) * 0.4) * fuel_mult
 		)
 		if kiln_lit:
 			wood = maxf(0.0, roundf((wood - burn) * 10.0) / 10.0)
 			if wood <= 0.0:
 				kiln_lit = false
-				_emit_crisis("kiln_out", 6, 6, "余柴耗尽，红陶火窑熄火了！快等居民砍柴补足 4 柴复燃！")
+				_emit_crisis("kiln_out", 6, 6, "余柴耗尽，%s熄火了！快等居民砍柴补足 4 柴复燃！" % str(sc_phys.get("kiln_name", "红陶火窑")))
 				_push_log("⚠ 余柴耗尽，火窑熄灭！供暖归零，补足 4 柴后自动复燃。", "warn")
 		elif wood >= 4.0:
 			kiln_lit = true
-			_push_log("🔥 木柴已回补至 4 捆以上，红陶火窑重新燃起暖火！", "wonder")
+			_push_log("🔥 木柴已回补至 4 捆以上，%s重新燃起暖火！" % str(sc_phys.get("kiln_name", "红陶火窑")), "wonder")
 
 		if tower_count > 0:
 			wood = minf(200.0, wood + float(tower_count) * 2.5)
 			clay = minf(200.0, clay + float(tower_count) * 2.5)
 		recompute_fields()
 
-	# 第 3 代核心剧情节点：小禾提问 + 契诃夫之苔触发突变 D
+	# 第 3 代核心剧情节点：孩童提问 + 契诃夫之苔触发突变 D
+	var child_n: String = str(sc_phys.get("child_name", "小禾"))
+	var child_q: String = str(sc_phys.get("child_question", "爹，外面的天，本来就只有碗口大吗？"))
 	if generation == 3 and not xiaohe_spoke and (gen_elapsed_sec >= 2.8 or xiaohe_sky_ratio < 0.65):
 		xiaohe_spoke = true
 		if not find_citizen_by_id("c_xiaohe").is_empty():
-			set_citizen_live_speech("c_xiaohe", "爹，外面的天，本来就只有碗口大吗？", "wonder", 10.0)
-		_push_log("小禾仰着头问：「爹，外面的天，本来就只有碗口大吗？」", "wonder")
+			set_citizen_live_speech("c_xiaohe", child_q, "wonder", 10.0)
+		_push_log("%s仰着头问：「%s」" % [child_n, child_q], "wonder")
 		if moss_count > 0:
 			_trigger_mutation_d()
 		else:
@@ -1075,31 +1349,40 @@ func step_tick(raw_dt: float) -> void:
 		_trigger_mutation_d()
 
 	# 步进居民物理与 AI
-	for c: Dictionary in citizens:
+	var fallen_indices: Array[int] = []
+	var mood_bonus_law: float = float(law_mods["mood_bias"]) + (0.45 if enlightenment_active else 0.0)
+	for ci in range(citizens.size()):
+		var c: Dictionary = citizens[ci]
 		var gx: int = clampi(roundi(float(c["x"])), 0, GRID_SIZE - 1)
 		var gy: int = clampi(roundi(float(c["y"])), 0, GRID_SIZE - 1)
 		var tile: Dictionary = tiles[gy][gx]
 		var tile_temp: float = float(tile["temperature"])
 
 		var warmth_delta: float = (tile_temp - 2.0) * 0.16
+		if tile_temp < 2.0:
+			warmth_delta *= cold_mult
+		elif enlightenment_active:
+			warmth_delta *= 1.15
 		var new_warmth: float = clampf(float(c["warmth"]) + warmth_delta * dt, 0.0, 100.0)
 		c["warmth"] = new_warmth
 
 		var sky_bonus: float = (float(tile["sky_open"]) - 0.5) * 1.4
-		var mood_delta: float = (0.8 if new_warmth > 40.0 else -1.8) + sky_bonus
+		var mood_delta: float = (0.8 if new_warmth > 40.0 else -1.8) + sky_bonus + mood_bonus_law
 		c["mood"] = clampf(float(c["mood"]) + mood_delta * dt, 8.0, 100.0)
 
 		# 冻伤、冻倒与暖窑抢救
 		if new_warmth < 15.0 and not bool(c["frostbitten"]):
 			c["frostbitten"] = true
-			_emit_crisis("frostbite", gx, gy, "%s 在寒风里冻伤呼救，快在身边砌陶拱或点燃火窑！" % str(c["name"]))
+			_emit_crisis("frostbite", gx, gy, "%s 在寒风里冻伤呼救，快在身边砌%s或点燃火窑！" % [str(c["name"]), str(sc_phys.get("vault_name", "厚壁陶拱"))])
 		if new_warmth < 6.0 and not bool(c["downed"]):
 			c["downed"] = true
+			c["downed_sec"] = 0.0
 			c["task"] = "downed"
 			set_citizen_live_speech(str(c["id"]), "好冷……手脚动不了了……", "cold", 6.0)
 		elif new_warmth >= 22.0 and (bool(c["downed"]) or bool(c["frostbitten"])):
 			c["downed"] = false
 			c["frostbitten"] = false
+			c["downed_sec"] = 0.0
 
 		# 墙外寒风抗议检测
 		var separated_outside: bool = (wall_count > 0 and tile_temp < -10.0 and not bool(c["is_envoy"]) and not bool(c["downed"]))
@@ -1120,6 +1403,10 @@ func step_tick(raw_dt: float) -> void:
 			c["bubble_text"] = ""
 
 		if bool(c["downed"]):
+			var ds: float = float(c.get("downed_sec", 0.0)) + dt
+			c["downed_sec"] = ds
+			if ds >= DOWNED_DEATH_SEC:
+				fallen_indices.append(ci)
 			continue
 
 		var cur_pos := Vector2(float(c["x"]), float(c["y"]))
@@ -1129,9 +1416,9 @@ func step_tick(raw_dt: float) -> void:
 		if dist < 0.18:
 			var carry: String = str(c["carry"])
 			if carry == "wood":
-				wood = minf(200.0, wood + 3.0)
+				wood = minf(200.0, wood + 3.0 * wood_yield_mult * gather_mult)
 			elif carry == "clay":
-				clay = minf(200.0, clay + 3.0)
+				clay = minf(200.0, clay + 3.0 * gather_mult)
 			c["carry"] = "none"
 
 			if bool(c["is_envoy"]):
@@ -1192,6 +1479,32 @@ func step_tick(raw_dt: float) -> void:
 				c["x"] = next_pos.x
 				c["y"] = next_pos.y
 			c["walk_phase"] = float(c["walk_phase"]) + dt * (8.5 if bool(c["is_child"]) else 6.5)
+
+	# 结算永久冻毙（倒序移除防下标错位）
+	if not fallen_indices.is_empty():
+		for fi in range(fallen_indices.size() - 1, -1, -1):
+			var idx: int = fallen_indices[fi]
+			var victim: Dictionary = citizens[idx]
+			var vgx: int = clampi(roundi(float(victim["x"])), 0, GRID_SIZE - 1)
+			var vgy: int = clampi(roundi(float(victim["y"])), 0, GRID_SIZE - 1)
+			var vname: String = str(victim["name"])
+			var vrole: String = str(victim["role"])
+			citizens.remove_at(idx)
+			fallen_citizens.append({
+				"name": vname,
+				"role": vrole,
+				"gen": generation,
+				"sec": int(total_elapsed_sec),
+			})
+			for survivor: Dictionary in citizens:
+				survivor["mood"] = clampf(float(survivor["mood"]) - 12.0, 8.0, 100.0)
+			order_score = clampf(order_score - 6.0, 0.0, 100.0)
+			_emit_crisis("frost_death", vgx, vgy, "%s 因失温过久不幸冻毙于寒夜！全城士气重创。" % vname)
+			_push_log("✝ 哀耗：%s（%s）冻倒超过 %.0fs 未获抢救而冻毙，全城心情 -12，秩序 -6。" % [vname, vrole, DOWNED_DEATH_SEC], "warn")
+		recompute_fields()
+
+	# L1 CivBioKernel 双向反噬 L2 仿真
+	_step_bio_feedback(dt, sc_phys, law_mods)
 
 	# 暴雪、荧光孢子与腐败粒子
 	var is_peak: bool = (cold_snap_progress >= 0.48 and cold_snap_progress <= 0.84 and generation < 5)
@@ -1260,6 +1573,9 @@ func _save_snapshot(gen: int) -> void:
 		"gen": gen,
 		"tiles": _clone_tiles(tiles),
 		"citizens": _clone_citizens(citizens),
+		"fallen_citizens": fallen_citizens.duplicate(true),
+		"active_laws": active_laws.duplicate(true),
+		"demolished_ancient_count": demolished_ancient_count,
 		"wood": wood,
 		"clay": clay,
 		"kiln_lit": kiln_lit,
@@ -1279,6 +1595,7 @@ func advance_generation(force: bool = false) -> bool:
 	if not force and not can_advance_generation():
 		return false
 
+	var sc: Dictionary = ScenarioCatalog.get_scenario(scenario_id)
 	var next_gen: int = generation + 1
 	for y in range(GRID_SIZE):
 		for x in range(GRID_SIZE):
@@ -1292,9 +1609,9 @@ func advance_generation(force: bool = false) -> bool:
 	gen_elapsed_sec = 0.0
 	cold_snap_progress = 0.0
 	cold_snap_survived = false
-	wood = minf(180.0, wood + 24.0)
-	clay = minf(180.0, clay + 28.0)
-	kiln_lit = true
+	wood = minf(180.0, wood + 10.0)
+	clay = minf(180.0, clay + 12.0)
+	kiln_lit = (wood >= 4.0)
 
 	match next_gen:
 		2:
@@ -1302,15 +1619,19 @@ func advance_generation(force: bool = false) -> bool:
 			cold_snap_peak_temp = -31.0
 			if not moss_ever_spawned or moss_count == 0:
 				_try_spawn_moss()
-			citizens.append(_make_citizen("c_inspector", "洁净巡查官", "市政管事", "e2e8f0", 8.6, 6.4, "这面老墙缝长满湿苔，该用生石灰刷干净了！"))
-			set_citizen_live_speech("c_inspector", "生石灰车到巷口了！刷净青苔，整洁又安稳。", "warn", 9.0)
-			_push_log("30 年后 · 第 2 代「%s」掌事，前代陶拱已固化成老城砖；解锁「生石灰刷」。" % get_leader_name(), "info")
+			var insp_name: String = str(sc.get("inspector_name", "洁净巡查官"))
+			var insp_line: String = str(sc.get("inspector_line", "生石灰车到巷口了！刷净墙缝湿苔，整洁又安稳。"))
+			citizens.append(_make_citizen("c_inspector", insp_name, "市政管事", "e2e8f0", 8.6, 6.4, insp_line))
+			set_citizen_live_speech("c_inspector", insp_line, "warn", 9.0)
+			_push_log("30 年后 · 第 2 代「%s」掌事，前代%s已固化成老城砖；解锁「生石灰刷」。" % [get_leader_name(), str(sc.get("vault_name", "厚壁陶拱"))], "info")
 			_save_snapshot(2)
 		3:
 			base_ambient_temp = -12.0
 			cold_snap_peak_temp = -32.0
-			citizens.append(_make_citizen("c_xiaohe", "小禾", "7岁孩童", "34d399", 6.8, 7.1, "为什么屋顶上的光只有一点点？", true, false))
-			_push_log("60 年后 · 第 3 代「%s」掌事，7 岁的小禾长大了。" % get_leader_name(), "wonder")
+			var child_name: String = str(sc.get("child_name", "小禾"))
+			var child_role: String = str(sc.get("child_role", "7岁孩童"))
+			citizens.append(_make_citizen("c_xiaohe", child_name, child_role, "34d399", 6.8, 7.1, "为什么屋顶上的光只有一点点？", true, false))
+			_push_log("60 年后 · 第 3 代「%s」掌事，%s（%s）长大了。" % [get_leader_name(), child_name, child_role], "wonder")
 			_save_snapshot(3)
 		4:
 			base_ambient_temp = -10.0
@@ -1324,9 +1645,12 @@ func advance_generation(force: bool = false) -> bool:
 					sy = int(free_tile["y"])
 			tiles[sy][sx]["kind"] = "a_prime_stake"
 			a_prime_stake_placed = true
-			citizens.append(_make_citizen("c_envoy", "A′ 商团总办", "使者", "38bdf8", float(sx) + 0.3, float(sy) + 0.3, "你先祖都说「%s」，不如建高塔！" % player_motto, false, true))
-			set_citizen_live_speech("c_envoy", "「%s」——这可是你们先祖亲口说的！" % player_motto, "warn", 10.0)
-			_push_log("90 年后 · A′ 商团闯进广场立下施工桩，搬出了你当年的「%s」。" % player_motto, "warn")
+			var env_name: String = str(sc.get("envoy_name", "A′ 商团总办"))
+			var env_line: String = str(sc.get("envoy_line", "效率与规范胜过一切摸索，不如即刻竖起高塔。"))
+			var env_speech: String = "「%s」——%s" % [player_motto, env_line]
+			citizens.append(_make_citizen("c_envoy", env_name, "使者", "38bdf8", float(sx) + 0.3, float(sy) + 0.3, env_speech, false, true))
+			set_citizen_live_speech("c_envoy", env_speech, "warn", 10.0)
+			_push_log("90 年后 · %s闯进广场立下施工桩，搬出了你当年的「%s」。" % [env_name, player_motto], "warn")
 		5:
 			base_ambient_temp = -8.0
 			cold_snap_survived = true
@@ -1347,6 +1671,15 @@ func rewind_to_generation(target_gen: int) -> bool:
 	cold_snap_survived = false
 	tiles = _clone_tiles(snap["tiles"])
 	citizens = _clone_citizens(snap["citizens"])
+	fallen_citizens.clear()
+	for raw_f: Variant in snap.get("fallen_citizens", []):
+		if typeof(raw_f) == TYPE_DICTIONARY:
+			fallen_citizens.append((raw_f as Dictionary).duplicate(true))
+	active_laws.clear()
+	for raw_l: Variant in snap.get("active_laws", []):
+		if typeof(raw_l) == TYPE_DICTIONARY:
+			active_laws.append((raw_l as Dictionary).duplicate(true))
+	demolished_ancient_count = int(snap.get("demolished_ancient_count", 0))
 	wood = float(snap["wood"])
 	clay = float(snap["clay"])
 	kiln_lit = bool(snap["kiln_lit"])
@@ -1452,26 +1785,37 @@ func get_labor_summary() -> Dictionary:
 
 
 func build_epiphany() -> Dictionary:
+	var sc: Dictionary = ScenarioCatalog.get_scenario(scenario_id)
+	var vault_n: String = str(sc.get("vault_name", "厚壁陶拱"))
+	var dome_n: String = str(sc.get("dome_name", "发光叶膜穹顶"))
+	var moss_n: String = str(sc.get("moss_name", "青苔"))
+	var corridor_n: String = str(sc.get("corridor_name", "天窗连廊"))
+	var child_n: String = str(sc.get("child_name", "小禾"))
+	var envoy_n: String = str(sc.get("envoy_name", "A′ 商团"))
 	var descendant_name: String = "%s%s" % [surname, str(GEN_GIVEN_NAMES[5])]
 	var sky_pct: int = roundi(city_sky_ratio * 100.0)
 	var moss_end: String = "爆发突变 D" if moss_unlocked_mutation_d else ("生石灰刷净" if moss_ever_purged_all else "残存未爆发")
 	var stake_end: String = "已建成高塔" if a_prime_accepted else ("已亲手拔除" if a_prime_demolished else "僵持未决")
 	var stats: Array[Dictionary] = [
 		{"label": "核心区天空开放率", "value": "%d%%" % sky_pct},
-		{"label": "亲手砌筑厚壁陶拱", "value": "%d 格" % vault_count},
-		{"label": "发光叶膜穹顶", "value": "%d 座" % leaf_dome_count},
-		{"label": "青苔与石灰结局", "value": moss_end},
-		{"label": "A′ 商团施工桩", "value": stake_end},
+		{"label": "亲手砌筑%s" % vault_n, "value": "%d 格" % vault_count},
+		{"label": dome_n, "value": "%d 座" % leaf_dome_count},
+		{"label": "%s与石灰结局" % moss_n, "value": moss_end},
+		{"label": "%s施工桩" % envoy_n, "value": stake_end},
 	]
+	if not fallen_citizens.is_empty():
+		stats.append({"label": "寒夜冻毙人数", "value": "%d 人" % fallen_citizens.size()})
+	if demolished_ancient_count > 0:
+		stats.append({"label": "强拆老城砖次数", "value": "%d 次" % demolished_ancient_count})
 
 	if moss_unlocked_mutation_d and not a_prime_accepted:
 		return {
 			"verdict": "breakthrough",
 			"verdict_title": "破壁之城 · 头顶是一整片会呼吸的银河",
-			"verdict_subtitle": "你没有在第二代把那几格看似脏污的青苔全部刷净",
+			"verdict_subtitle": "你没有在第二代把那几格看似脏污的%s全部刷净" % moss_n,
 			"controlling_idea": CONTROLLING_IDEA,
 			"descendant_name": descendant_name,
-			"descendant_words": "%s，我是你 120 年后的后人%s。今天城里有 %d 座发光叶膜穹顶，小禾的孙女抬头就能看到 %d%% 的天空。左边 0 号地球把所有「多余的东西」都刷得干干净净，所以他们只剩下了玻璃高塔与隔离墙。" % [player_name, descendant_name, leaf_dome_count, sky_pct],
+			"descendant_words": "%s，我是你 120 年后的后人%s。今天城里有 %d 座%s，%s的孙女抬头就能看到 %d%% 的天空。左边 0 号地球把所有「多余的东西」都刷得干干净净，所以他们只剩下了玻璃高塔与隔离墙。" % [player_name, descendant_name, leaf_dome_count, dome_n, child_n, sky_pct],
 			"stats": stats,
 		}
 
@@ -1479,10 +1823,10 @@ func build_epiphany() -> Dictionary:
 		return {
 			"verdict": "austere_defiance",
 			"verdict_title": "清冷天窗 · 错失神迹却仍守住了天空",
-			"verdict_subtitle": "没有发光叶膜捷径，你仍靠天窗连廊与拆桩守住了尊严",
+			"verdict_subtitle": "没有%s捷径，你仍靠%s与拆桩守住了尊严" % [dome_n, corridor_n],
 			"controlling_idea": CONTROLLING_IDEA,
 			"descendant_name": descendant_name,
-			"descendant_words": "%s，我是%s。当年你把墙缝刷得太干净，我们没能等来发光叶膜；冬夜确实更冷、更费柴，但至少你拆掉了 A′ 商团的桩子，核心区仍保留了 %d%% 的天空。" % [player_name, descendant_name, sky_pct],
+			"descendant_words": "%s，我是%s。当年你把墙缝刷得太干净，我们没能等来%s；冬夜确实更冷、更费柴，但至少你拆掉了%s的桩子，核心区仍保留了 %d%% 的天空。" % [player_name, descendant_name, dome_n, envoy_n, sky_pct],
 			"stats": stats,
 		}
 
@@ -1493,6 +1837,119 @@ func build_epiphany() -> Dictionary:
 		"verdict_subtitle": "每一步都情有可原，连起来却悄悄改写了后代头顶的天",
 		"controlling_idea": CONTROLLING_IDEA,
 		"descendant_name": descendant_name,
-		"descendant_words": "%s，我是%s。你亲手砌下的 %d 格厚壁陶拱早已变成老城砖，%s。城门上刻着你当年的话：「%s」。" % [player_name, descendant_name, vault_count, sky_desc, player_motto],
+		"descendant_words": "%s，我是%s。你亲手砌下的 %d 格%s早已变成老城砖，%s。城门上刻着你当年的话：「%s」。" % [player_name, descendant_name, vault_count, vault_n, sky_desc, player_motto],
 		"stats": stats,
 	}
+
+
+func serialize_run() -> Dictionary:
+	return {
+		"version": 2,
+		"scenario_id": scenario_id,
+		"seed_value": seed_value,
+		"generation": generation,
+		"years_elapsed": years_elapsed,
+		"player_name": player_name,
+		"player_role": player_role,
+		"player_motto": player_motto,
+		"surname": surname,
+		"wood": wood,
+		"clay": clay,
+		"base_ambient_temp": base_ambient_temp,
+		"ambient_temp": ambient_temp,
+		"cold_snap_progress": cold_snap_progress,
+		"cold_snap_survived": cold_snap_survived,
+		"kiln_lit": kiln_lit,
+		"order_score": order_score,
+		"cleanliness_score": cleanliness_score,
+		"moss_ever_spawned": moss_ever_spawned,
+		"moss_unlocked_mutation_d": moss_unlocked_mutation_d,
+		"moss_ever_purged_all": moss_ever_purged_all,
+		"a_prime_stake_placed": a_prime_stake_placed,
+		"a_prime_accepted": a_prime_accepted,
+		"a_prime_demolished": a_prime_demolished,
+		"demolished_ancient_count": demolished_ancient_count,
+		"tiles": _clone_tiles(tiles),
+		"citizens": _clone_citizens(citizens),
+		"fallen_citizens": fallen_citizens.duplicate(true),
+		"active_laws": active_laws.duplicate(true),
+		"decree_history": decree_history.duplicate(true),
+		"events_log": events_log.duplicate(true),
+	}
+
+
+func deserialize_run(data: Dictionary) -> bool:
+	if data.is_empty() or not data.has("tiles") or not data.has("citizens"):
+		return false
+	scenario_id = str(data.get("scenario_id", "no_glass"))
+	seed_value = int(data.get("seed_value", 4821))
+	generation = clampi(int(data.get("generation", 1)), 1, 5)
+	years_elapsed = int(data.get("years_elapsed", (generation - 1) * 30))
+	player_name = str(data.get("player_name", "沈元"))
+	player_role = str(data.get("player_role", "掌灶人"))
+	player_motto = str(data.get("player_motto", "先活过今晚再说"))
+	surname = str(data.get("surname", player_name.left(1)))
+	wood = float(data.get("wood", 42.0))
+	clay = float(data.get("clay", 46.0))
+	base_ambient_temp = float(data.get("base_ambient_temp", -18.0))
+	ambient_temp = float(data.get("ambient_temp", base_ambient_temp))
+	cold_snap_progress = float(data.get("cold_snap_progress", 0.0))
+	cold_snap_survived = bool(data.get("cold_snap_survived", false))
+	kiln_lit = bool(data.get("kiln_lit", true))
+	order_score = float(data.get("order_score", 52.0))
+	cleanliness_score = float(data.get("cleanliness_score", 58.0))
+	moss_ever_spawned = bool(data.get("moss_ever_spawned", true))
+	moss_unlocked_mutation_d = bool(data.get("moss_unlocked_mutation_d", false))
+	moss_ever_purged_all = bool(data.get("moss_ever_purged_all", false))
+	a_prime_stake_placed = bool(data.get("a_prime_stake_placed", false))
+	a_prime_accepted = bool(data.get("a_prime_accepted", false))
+	a_prime_demolished = bool(data.get("a_prime_demolished", false))
+	demolished_ancient_count = int(data.get("demolished_ancient_count", 0))
+	tiles = _clone_tiles(data["tiles"])
+	citizens.clear()
+	for raw_c: Variant in data["citizens"]:
+		if typeof(raw_c) == TYPE_DICTIONARY:
+			citizens.append((raw_c as Dictionary).duplicate(true))
+	fallen_citizens.clear()
+	for raw_f: Variant in data.get("fallen_citizens", []):
+		if typeof(raw_f) == TYPE_DICTIONARY:
+			fallen_citizens.append((raw_f as Dictionary).duplicate(true))
+	active_laws.clear()
+	for raw_l: Variant in data.get("active_laws", []):
+		if typeof(raw_l) == TYPE_DICTIONARY:
+			active_laws.append((raw_l as Dictionary).duplicate(true))
+	decree_history.clear()
+	for raw_d: Variant in data.get("decree_history", []):
+		if typeof(raw_d) == TYPE_DICTIONARY:
+			decree_history.append((raw_d as Dictionary).duplicate(true))
+	events_log.clear()
+	for raw_e: Variant in data.get("events_log", []):
+		if typeof(raw_e) == TYPE_DICTIONARY:
+			events_log.append((raw_e as Dictionary).duplicate(true))
+	recompute_fields()
+	return true
+
+
+static func save_autosave(eng: SettlementEngine, path: String = "user://civbio_run_autosave.json") -> bool:
+	if eng == null:
+		return false
+	var fa: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if fa == null:
+		return false
+	fa.store_string(JSON.stringify(eng.serialize_run()))
+	fa.close()
+	return true
+
+
+static func load_autosave(path: String = "user://civbio_run_autosave.json") -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var fa: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if fa == null:
+		return {}
+	var j := JSON.new()
+	var ok: int = j.parse(fa.get_as_text())
+	fa.close()
+	if ok == OK and typeof(j.data) == TYPE_DICTIONARY:
+		return j.data as Dictionary
+	return {}
